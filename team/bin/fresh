@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# team/bin/fresh: restart one agent with an empty context, inside its task's
+# git worktree (TEAM-7). The first thing the new session reads is the poke.
+#   team/bin/fresh <name> <task>
+source "$(dirname "$0")/lib.sh"
+
+who=$1
+task=$2
+pane=$(pane_of "$who")
+[ -n "$pane" ] || die "$who has no pane: is the team up?"
+case $task in
+	''|-|*/*|*..*|-*) die "bad task name '$task'" ;;
+esac
+
+wt=$(wt_path "$task")
+if [ ! -d "$wt" ]; then
+	if git -C "$REPO" rev-parse -q --verify "refs/heads/$task" >/dev/null; then
+		git -C "$REPO" worktree add -q "$wt" "$task"
+	else
+		git -C "$REPO" worktree add -q -b "$task" "$wt" "$BASE"
+	fi
+fi
+link_shared "$wt"
+
+role=$(roster_field "$who" 2)
+harness=$(roster_field "$who" 3)
+model=$(roster_field "$who" 4)
+command=$(roster_field "$who" 5)
+t respawn-pane -k -t "$pane" -c "$wt" \
+	"env $(envs "$who") TEAM_TASK='$task' '$TEAM_HOME/harness/$harness' \
+	'$role' '$model' '$command' '$(poke_line "$who")'"
+echo running > "$TEAM_HOME/run/$who.state"

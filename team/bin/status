@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# team/bin/status: one line per agent: role, state, unread mail, task.
+source "$(dirname "$0")/lib.sh"
+
+printf '%-10s %-8s %-8s %-7s %s\n' NAME ROLE STATE UNREAD TASK
+for who in $(roster_names); do
+	unread=$(ls "$TEAM_HOME/mail/$who/new" 2>/dev/null | wc -l)
+	task=$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null || echo -)
+	printf '%-10s %-8s %-8s %-7s %s\n' "$who" "$(roster_field "$who" 2)" \
+		"$(state_of "$who")" "$unread" "$task"
+done

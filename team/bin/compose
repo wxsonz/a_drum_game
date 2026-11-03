@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# team/bin/compose: write one message as the human and send it.
+#   team/bin/compose [to]
+source "$(dirname "$0")/lib.sh"
+
+command -v gum >/dev/null || die "compose needs gum (or use team/bin/mail)"
+to=${1:-}
+if [ -z "$to" ] || [ "$to" = human ]; then
+	to=$(roster_names | grep -vx human | gum choose --header "To") || exit 0
+fi
+subject=$(gum choose --header "Subject" note card report problem) || exit 0
+task=$(gum input --header "Task (empty for none)" --placeholder "move-03") \
+	|| exit 0
+body=$(gum write --header "Message to $to (ctrl+d sends, esc cancels)" \
+	--width 80 --height 15) || exit 0
+[ -n "$body" ] || exit 0
+printf '%s\n' "$body" | TEAM_AGENT=human "$TEAM_HOME/bin/mail" "$to" \
+	"$subject" "${task:--}"
+sleep 1

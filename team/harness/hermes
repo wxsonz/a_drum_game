@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# team/harness/hermes: Hermes, or a profile wrapper around it (fuka = the
+# DeepSeek profile, fumika = the GLM profile). Workers and QA start with the
+# project rules off (TEAM-7) and run unattended (--yolo: safe only inside a
+# task worktree, checked by the scope check).
+#   hermes <role> <model> <command> [first message]
+role=$1
+model=$2
+cmd=${3:--}
+first=${4:-}
+if [ "$cmd" = - ]; then
+	cmd=hermes
+fi
+args=(chat)
+if [ "$model" != - ]; then
+	args+=(-m "$model")
+fi
+if [ "$role" = worker ] || [ "$role" = qa ]; then
+	args+=(--ignore-rules --yolo)
+fi
+if [ -n "$first" ]; then
+	args+=(-q "$first")
+fi
+exec "$cmd" "${args[@]}"

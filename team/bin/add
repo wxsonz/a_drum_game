@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# team/bin/add: put one more agent on the team and give it a pane.
+#   team/bin/add                                    asks, with menus (gum)
+#   team/bin/add <name> <role> <harness> <model> <command>
+source "$(dirname "$0")/lib.sh"
+
+if [ $# -eq 5 ]; then
+	name=$1
+	role=$2
+	harness=$3
+	model=$4
+	cmd=$5
+else
+	command -v gum >/dev/null || die "add needs gum to ask, or all 5 fields"
+	role=$(gum choose --header "Role" worker qa manager) || exit 0
+	harness=$(ls "$TEAM_HOME/harness" | gum choose --header "Harness") \
+		|| exit 0
+	case $harness in
+		hermes)
+			cmd=$( { echo hermes; ls "$HOME/.hermes/profiles" 2>/dev/null; } \
+				| gum choose --header "Command (a Hermes profile)") || exit 0
+			model=-
+			;;
+		claude)
+			cmd=$( { echo claude
+				for d in "$HOME"/.claude-*/; do
+					[ -d "$d" ] && basename "$d" | sed 's/^\.//'
+				done; } | gum choose --header "Command (a Claude account)") \
+				|| exit 0
+			model=$(printf '%s\n' - opus sonnet haiku \
+				| gum choose --header "Model (- = the account's default)") \
+				|| exit 0
+			;;
+		agy)
+			cmd=agy
+			model=$( { echo -; agy models 2>/dev/null \
+				| awk -F'\t' 'NF > 1 { print $1 }'; } \
+				| gum choose --header "Model") || exit 0
+			;;
+		*)
+			cmd=-
+			model=-
+			;;
+	esac
+	n=1
+	while [ -n "$(roster_field "$role-$n" 1)" ]; do
+		n=$((n + 1))
+	done
+	name=$(gum input --header "Name" --value "$role-$n") || exit 0
+fi
+
+[ -n "$name" ] || die "no name"
+[ -z "$(roster_field "$name" 1)" ] || die "'$name' is already on the team"
+case "$name$role$harness$model$cmd" in
+	*[[:space:]]*) die "no spaces inside a field" ;;
+esac
+if [ "$harness" != none ] && [ ! -x "$TEAM_HOME/harness/$harness" ]; then
+	die "no launcher team/harness/$harness"
+fi
+printf '%-11s %-8s %-8s %-24s %s\n' "$name" "$role" "$harness" "$model" \
+	"$cmd" >> "$TEAM_HOME/roster"
+echo "added $name"
+if t has-session -t "$SESSION" 2>/dev/null; then
+	"$TEAM_HOME/bin/sync" >/dev/null
+fi

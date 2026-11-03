@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# team/bin/idle: what an agent's pane shows until its first card arrives.
+echo "$1: waiting for a card"
+exec sleep infinity

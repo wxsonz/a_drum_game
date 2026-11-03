@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# team/bin/panel: the team's control panel, in the top pane. It shows every
+# agent and the postman's last lines, redrawn every second, and acts on
+# single keys (? for help). Bigger actions open in a tmux popup over the
+# panes, so the agents stay in view.
+source "$(dirname "$0")/lib.sh"
+set +e
+
+LAYOUTS=(main-horizontal tiled main-vertical)
+sel=1
+msg=
+names=()
+
+help_page() {
+	cat <<'HELP'
+team panel keys
+
+  j / k, arrows, 1-9   pick an agent
+  enter or z           zoom its pane to read it; prefix z zooms back
+  t                    talk: go to the manager's pane
+  g                    go to its pane, to type into it
+  m                    read its mail (nothing gets marked read)
+  s                    send a message to it, as the human
+  r                    restart it with an empty context (redoes its card)
+  a                    add an agent       (asks, then opens a pane)
+  e                    edit team/roster   (panes follow when you save)
+  d                    drop it from the team
+  l                    next layout: panel on top, tiled, panel at left
+  q                    leave (back to your last session); the team keeps running
+  Q                    stop the whole team (team/bin/down)
+
+press any key
+HELP
+	read -rsn1
+}
+
+if [ "${1:-}" = --help ]; then
+	help_page
+	exit 0
+fi
+
+# popup <command>: run a command in a tmux popup over the panes
+popup() {
+	t display-popup -E -w 90% -h 85% -d "$REPO" \
+		"env $(envs human) EDITOR='${EDITOR:-vi}' $1" 2>/dev/null \
+		|| msg="popups need an attached tmux client"
+}
+
+row() {
+	local i=$1 who=$2 state unread task color line
+	state=$(state_of "$who")
+	if [ "$(roster_field "$who" 3)" = none ]; then
+		state=-
+	fi
+	unread=$(ls "$TEAM_HOME/mail/$who/new" 2>/dev/null | wc -l)
+	task=$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null || echo -)
+	case $state in
+		running) color='\033[32m' ;;
+		done) color='\033[36m' ;;
+		*) color='\033[2m' ;;
+	esac
+	line=$(printf ' %-2s %-10s %-8s %-8s %-10s %-24s' "$i" "$who" \
+		"$(roster_field "$who" 2)" "$(roster_field "$who" 3)" \
+		"$(roster_field "$who" 5)" "$(roster_field "$who" 4)")
+	if [ "$i" -eq "$sel" ]; then
+		printf '\033[7m%s\033[0m' "$line"
+	else
+		printf '%s' "$line"
+	fi
+	printf " ${color}%-8s\033[0m" "$state"
+	if [ "$unread" -gt 0 ]; then
+		printf ' \033[33m%-5s\033[0m' "$unread"
+	else
+		printf ' %-5s' "$unread"
+	fi
+	printf ' %s\033[K\n' "$task"
+}
+
+draw() {
+	local i
+	mapfile -t names < <(roster_names)
+	if [ "$sel" -gt "${#names[@]}" ]; then
+		sel=${#names[@]}
+	fi
+	if [ "$sel" -lt 1 ]; then
+		sel=1
+	fi
+	printf '\033[H'
+	printf ' \033[1mteam\033[0m %s   %s   \033[33m%s\033[0m\033[K\n' \
+		"$SESSION" "$(date +%H:%M:%S)" "$msg"
+	printf ' \033[2m%-2s %-10s %-8s %-8s %-10s %-24s %-8s %-5s %s\033[0m\033[K\n' \
+		'#' NAME ROLE HARNESS COMMAND MODEL STATE MAIL TASK
+	for i in "${!names[@]}"; do
+		row $((i + 1)) "${names[$i]}"
+	done
+	printf '\033[K\n'
+	tail -n 3 "$TEAM_HOME/run/postman.log" 2>/dev/null \
+		| cut -c "1-$(( $(tput cols 2>/dev/null || echo 80) - 2 ))" \
+		| while IFS= read -r l; do
+			printf ' \033[2m%s\033[0m\033[K\n' "$l"
+		done
+	printf ' \033[2mt talk  j/k pick  enter zoom  g go  m mail  s send  r restart'
+	printf '  a add  e edit  d drop  l layout  ? help  q leave\033[0m\033[K\n'
+	printf '\033[J'
+}
+
+next_layout() {
+	local now i
+	now=$(cat "$TEAM_HOME/run/layout" 2>/dev/null || echo main-horizontal)
+	for i in "${!LAYOUTS[@]}"; do
+		if [ "${LAYOUTS[$i]}" = "$now" ]; then
+			relayout "${LAYOUTS[$(( (i + 1) % ${#LAYOUTS[@]} ))]}"
+			return
+		fi
+	done
+	relayout main-horizontal
+}
+
+act() {
+	local key=$1 who pane
+	who=${names[$((sel - 1))]:-}
+	pane=$(pane_of "$who")
+	msg=
+	case $key in
+		j|B) sel=$((sel + 1)) ;;
+		k|A) sel=$((sel - 1)) ;;
+		[1-9]) sel=$key ;;
+		''|z)
+			if pane_alive "$pane"; then
+				t resize-pane -Z -t "$pane"
+			else
+				msg="$who has no pane"
+			fi
+			;;
+		t)
+			pane=$(pane_of "$(manager_name)")
+			if pane_alive "$pane"; then
+				t select-pane -t "$pane"
+			else
+				msg="no manager pane"
+			fi
+			;;
+		g)
+			if pane_alive "$pane"; then
+				t select-pane -t "$pane"
+			else
+				msg="$who has no pane"
+			fi
+			;;
+		m) popup "'$TEAM_HOME/bin/mailview' '$who'" ;;
+		s) popup "'$TEAM_HOME/bin/compose' '$who'" ;;
+		r) popup "'$TEAM_HOME/bin/restart' '$who'; sleep 2" ;;
+		a) popup "'$TEAM_HOME/bin/add'; sleep 1" ;;
+		e) popup "\$EDITOR '$TEAM_HOME/roster'; '$TEAM_HOME/bin/sync'" ;;
+		d) popup "'$TEAM_HOME/bin/drop' '$who'; sleep 1" ;;
+		l) next_layout ;;
+		'?') popup "'$TEAM_HOME/bin/panel' --help" ;;
+		q) t switch-client -l 2>/dev/null || t detach-client ;;
+		Q) popup "gum confirm 'Stop the whole team?' && '$TEAM_HOME/bin/down'" ;;
+	esac
+}
+
+trap 'printf "\033[?25h"' EXIT
+printf '\033[?25l\033[2J'
+while true; do
+	draw
+	if IFS= read -rsn1 -t 1 key; then
+		if [ "$key" = $'\e' ]; then
+			IFS= read -rsn2 -t 0.05 rest
+			key=${rest:1:1}
+		fi
+		act "$key"
+	fi
+done

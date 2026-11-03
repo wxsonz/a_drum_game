@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# team/bin/up: start the team in one tmux session and open it. The panel is
+# on top, one pane per agent below it, and the postman has its own window.
+# If the team is already up, this just opens it. See TEAM.md.
+source "$(dirname "$0")/lib.sh"
+
+open_team() {
+	if [ ! -t 1 ] || [ -n "${TEAM_TMUX_SOCKET:-}" ]; then
+		echo "team up: tmux attach -t $SESSION"
+		return 0
+	fi
+	if [ -n "${TMUX:-}" ]; then
+		exec tmux switch-client -t "$SESSION"
+	fi
+	exec tmux attach -t "$SESSION"
+}
+
+if t has-session -t "$SESSION" 2>/dev/null; then
+	open_team
+	exit 0
+fi
+git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1 \
+	|| die "$REPO is not a git repo (the team works in git worktrees)"
+mkdir -p "$TEAM_HOME/run"
+rm -f "$TEAM_HOME"/run/*
+
+# 1. the panel, in the first pane. destroy-unattached is turned off in the
+# same tmux command: with it on, a detached session dies at once.
+t new-session -d -s "$SESSION" -n team -x 240 -y 60 -c "$REPO" \
+	"env $(envs human) '$TEAM_HOME/bin/panel'" \; \
+	set-option -t "$SESSION" destroy-unattached off
+t select-pane -t "$SESSION:team" -T panel
+t set-option -w -t "$SESSION:team" pane-border-status top
+t set-option -w -t "$SESSION:team" pane-border-format ' #{pane_title} '
+
+# 2. the postman, in its own window (its last lines show in the panel)
+t new-window -d -t "$SESSION" -n postman -c "$REPO" \
+	"env $(envs postman) '$TEAM_HOME/bin/postman'"
+
+# 3. one pane per agent
+for who in $(roster_names); do
+	start_pane "$who"
+done
+relayout main-horizontal
+
+# 4. the cursor starts in the manager's pane: just type what you want
+mgr_pane=$(pane_of "$(manager_name)")
+if pane_alive "$mgr_pane"; then
+	t select-pane -t "$mgr_pane"
+else
+	t select-pane -t "$SESSION:team.0"
+fi
+open_team

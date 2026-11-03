@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# team/bin/down: stop the team. The mail and the worktrees stay.
+source "$(dirname "$0")/lib.sh"
+
+t kill-session -t "$SESSION" 2>/dev/null || die "the team is not up"
+rm -f "$TEAM_HOME"/run/*
+echo "team down. Worktrees are kept: git worktree list"

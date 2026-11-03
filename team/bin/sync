@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# team/bin/sync: make the panes match team/roster: a pane for every agent,
+# none for agents that left. The panel runs it after every roster change.
+source "$(dirname "$0")/lib.sh"
+
+t has-session -t "$SESSION" 2>/dev/null || die "the team is not up"
+for who in $(roster_names); do
+	if [ "$(roster_field "$who" 3)" = none ]; then
+		mkdir -p "$TEAM_HOME/mail/$who/tmp" "$TEAM_HOME/mail/$who/new" \
+			"$TEAM_HOME/mail/$who/cur"
+		continue
+	fi
+	if ! pane_alive "$(pane_of "$who")"; then
+		start_pane "$who"
+		echo "pane for $who"
+	fi
+done
+for f in "$TEAM_HOME"/run/*.pane; do
+	[ -e "$f" ] || continue
+	who=$(basename "$f" .pane)
+	if [ -z "$(roster_field "$who" 1)" ]; then
+		t kill-pane -t "$(cat "$f")" 2>/dev/null || true
+		rm -f "$TEAM_HOME/run/$who".*
+		echo "closed $who"
+	fi
+done
+relayout

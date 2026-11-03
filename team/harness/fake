@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# team/harness/fake: a stand-in agent, for testing the team without spending
+# tokens. Every line typed into it (a poke) makes it read its mail, and it
+# answers every card with a report to whoever sent it.
+#   fake <role> <model> <command> [first message]
+role=$1
+first=${4:-}
+
+handle() {
+	local out task from
+	echo "> $1"
+	out=$("$TEAM_HOME/bin/inbox" "$TEAM_AGENT")
+	echo "$out"
+	if printf '%s\n' "$out" | grep -q '^Subject: card'; then
+		task=$(printf '%s\n' "$out" | sed -n 's/^Task: //p' | head -n 1)
+		from=$(printf '%s\n' "$out" | sed -n 's/^From: //p' | head -n 1)
+		printf 'TASK      %s\nRESULT    done (fake agent)\n' "$task" \
+			| "$TEAM_HOME/bin/mail" "$from" report "$task"
+	fi
+}
+
+echo "fake $TEAM_AGENT ($role) in $(pwd)"
+if [ -n "$first" ]; then
+	handle "$first"
+fi
+while IFS= read -r line; do
+	handle "$line"
+done

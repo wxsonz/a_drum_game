@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# team/bin/postman: delivers the team's mail, and nothing else. Every second,
+# for each agent with unread mail:
+#   - a new card for a worker or QA restarts it fresh in the task's worktree,
+#     but only once it is done with its last card (TEAM-7)
+#   - any other new mail: the agent is poked once its pane is idle
+#   - the human gets a notification instead of a poke
+# Unread mail is poked about again every TEAM_REPOKE seconds. The postman
+# reads only the Subject and Task lines: it never decides anything.
+source "$(dirname "$0")/lib.sh"
+
+REPOKE=${TEAM_REPOKE:-120}
+declare -A seen poked
+
+log() {
+	local line
+	line="$(date +%H:%M:%S) $*"
+	echo "$line"
+	echo "$line" >> "$TEAM_HOME/run/postman.log"
+}
+
+header() { sed -n "s/^$2: //p" "$1" | head -n 1; }
+
+notify() {
+	if [ "${TEAM_NOTIFY:-1}" = 1 ] && command -v notify-send >/dev/null; then
+		notify-send "team" "new mail for $1" || true
+	fi
+	t display-message -t "$SESSION" "team: new mail for $1" 2>/dev/null || true
+}
+
+deliver() {
+	local who=$1 box first newest now subject task role pane
+	box=$TEAM_HOME/mail/$who/new
+	first=$(ls "$box" 2>/dev/null | sort | head -n 1)
+	[ -n "$first" ] || return 0
+	newest=$(ls "$box" | sort | tail -n 1)
+	now=$(date +%s)
+	if [ "$newest" = "${seen[$who]:-}" ] \
+		&& [ $((now - ${poked[$who]:-0})) -lt "$REPOKE" ]; then
+		return 0
+	fi
+
+	if [ "$(roster_field "$who" 3)" = none ]; then
+		log "new mail for $who"
+		notify "$who"
+		seen[$who]=$newest
+		poked[$who]=$now
+		return 0
+	fi
+	pane=$(pane_of "$who")
+	[ -n "$pane" ] || return 0
+	subject=$(header "$box/$first" Subject)
+	task=$(header "$box/$first" Task)
+	role=$(roster_field "$who" 2)
+
+	# 1. a card nobody started yet: fresh session in the task's worktree
+	if [ "$subject" = card ] && [ "$role" != manager ] \
+		&& [ "$(cat "$TEAM_HOME/run/$who.card" 2>/dev/null)" != "$first" ]; then
+		if [ "$(state_of "$who")" = running ]; then
+			return 0
+		fi
+		log "card $task for $who: fresh start"
+		if "$TEAM_HOME/bin/fresh" "$who" "$task"; then
+			echo "$first" > "$TEAM_HOME/run/$who.card"
+			echo "$task" > "$TEAM_HOME/run/$who.task"
+		else
+			log "could not start $who for $task"
+		fi
+		seen[$who]=$newest
+		poked[$who]=$now
+		return 0
+	fi
+
+	# 2. other mail: poke, but only an agent whose harness is running
+	if [ "$(state_of "$who")" = waiting ]; then
+		return 0
+	fi
+	pane_idle "$pane" || return 0
+	log "poke $who"
+	"$TEAM_HOME/bin/poke" "$who" || log "could not poke $who"
+	seen[$who]=$newest
+	poked[$who]=$now
+}
+
+log "postman up"
+while true; do
+	for who in $(roster_names); do
+		deliver "$who"
+	done
+	sleep 1
+done

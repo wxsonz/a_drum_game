@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# team/bin/poke: type one short line into an agent's pane, telling it to read
+# its mail. The text goes first and Enter after a pause, because some
+# terminal apps drop an Enter that arrives together with the text.
+source "$(dirname "$0")/lib.sh"
+
+who=$1
+pane=$(pane_of "$who")
+[ -n "$pane" ] || die "$who has no pane: is the team up?"
+t send-keys -t "$pane" -l "$(poke_line "$who")"
+sleep 0.5
+t send-keys -t "$pane" Enter

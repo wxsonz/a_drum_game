@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# team/bin/restart: start an agent again with an empty context, for when it
+# is stuck. A worker or QA gets its last card again (moved back to new/), in
+# the same worktree. The manager just starts again.
+#   team/bin/restart <name> [--yes]
+source "$(dirname "$0")/lib.sh"
+
+who=${1:-}
+[ -n "$(roster_field "$who" 1)" ] || die "nobody called '$who' on the team"
+if [ "${2:-}" != --yes ] && command -v gum >/dev/null; then
+	gum confirm "Restart $who? It loses its context." || exit 0
+fi
+pane=$(pane_of "$who")
+pane_alive "$pane" || die "$who has no pane"
+
+if [ "$(roster_field "$who" 2)" = manager ]; then
+	t respawn-pane -k -t "$pane" -c "$REPO" \
+		"env $(envs "$who") '$TEAM_HOME/harness/$(roster_field "$who" 3)' \
+		manager '$(roster_field "$who" 4)' '$(roster_field "$who" 5)'"
+	echo "restarted $who"
+	exit 0
+fi
+
+card=$(cat "$TEAM_HOME/run/$who.card" 2>/dev/null || true)
+task=$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null || true)
+[ -n "$card" ] && [ -n "$task" ] || die "$who has no card yet: nothing to redo"
+box=$TEAM_HOME/mail/$who
+if [ -f "$box/cur/$card" ]; then
+	mv "$box/cur/$card" "$box/new/$card"
+fi
+"$TEAM_HOME/bin/fresh" "$who" "$task"
+echo "restarted $who on $task"

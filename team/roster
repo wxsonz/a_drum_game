@@ -1,0 +1,13 @@
+# team/roster: who is on the team for this game (TEAM.md). Edit it here, or
+# from the panel (a add, e edit, d drop).
+# One agent per line, no spaces inside a field, "-" for an unused field.
+#   harness: which launcher in team/harness/ starts it
+#   model:   "-" means the command's own default model
+#   command: what to run: a Hermes profile (fuka), a Claude account (claude-b)
+# name      role     harness  model                    command
+manager     manager  claude   opus                     claude
+worker-1    worker   hermes   -                        fuka
+worker-2    worker   hermes   -                        fumika
+worker-3    worker   agy      gemini-3.8-flash-medium  agy
+qa-1        qa       claude   -                        claude-b
+human       human    none     -                        -

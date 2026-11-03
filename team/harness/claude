@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# team/harness/claude: Claude Code. The command picks the account:
+# "claude" is the main one, "claude-b" runs with CLAUDE_CONFIG_DIR=~/.claude-b
+# (the same as the claude-b alias in ~/.bashrc).
+# A worker or QA starts blind (TEAM-7): no CLAUDE.md, no AGENTS.md, no
+# rules, and it may reach the mail folder.
+#   claude <role> <model> <command> [first message]
+role=$1
+model=$2
+cmd=${3:--}
+first=${4:-}
+if [ "$cmd" = - ]; then
+	cmd=claude
+fi
+if [ "$cmd" != claude ]; then
+	if [ ! -d "$HOME/.$cmd" ]; then
+		echo "team: no Claude account folder ~/.$cmd for '$cmd'" >&2
+		exec sleep infinity
+	fi
+	export CLAUDE_CONFIG_DIR=$HOME/.$cmd
+fi
+
+blind='{"pluginConfigs":{"cc-plugin-agents-md@builtin":{"options":
+{"instructionFiles":"managed-only"}}},
+"claudeMdExcludes":["**/CLAUDE.md","**/AGENTS.md","**/CLAUDE.local.md"]}'
+
+args=()
+if [ "$role" = manager ] || [ "$role" = architect ]; then
+	args+=(--append-system-prompt "You are '${TEAM_AGENT:-manager}', the \
+manager of this game's team, working with the human in this tmux pane. \
+Follow AGENTS.md: for a new game rules/roles/architect.md, after that \
+rules/roles/manager.md. The team is in team/roster. Your tools: \
+team/bin/status; team/bin/mail <to> <card|note> <task> < file; \
+team/bin/inbox ${TEAM_AGENT:-manager}. When a line says you have new mail, \
+read it with team/bin/inbox ${TEAM_AGENT:-manager}.")
+fi
+if [ "$model" != - ]; then
+	args+=(--model "$model")
+fi
+if [ "$role" = worker ] || [ "$role" = qa ]; then
+	args+=(--settings "$blind" --permission-mode auto --add-dir "$TEAM_HOME")
+fi
+if [ -n "$first" ]; then
+	args+=("$first")
+fi
+exec claude "${args[@]}"

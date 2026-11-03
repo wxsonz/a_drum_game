@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# team/bin/drop: take an agent off the team. Its pane closes and its roster
+# line goes; its mailbox stays.   team/bin/drop <name> [--yes]
+source "$(dirname "$0")/lib.sh"
+
+who=${1:-}
+[ -n "$(roster_field "$who" 1)" ] || die "nobody called '$who' on the team"
+[ "$(roster_field "$who" 2)" != manager ] \
+	|| die "the manager stays (edit the roster to replace it)"
+if [ "${2:-}" != --yes ]; then
+	command -v gum >/dev/null || die "add --yes to drop without asking"
+	gum confirm "Drop $who from the team?" || exit 0
+fi
+awk -v n="$who" '$1 != n' "$TEAM_HOME/roster" > "$TEAM_HOME/roster.tmp"
+mv "$TEAM_HOME/roster.tmp" "$TEAM_HOME/roster"
+pane=$(pane_of "$who")
+if pane_alive "$pane"; then
+	t kill-pane -t "$pane"
+fi
+rm -f "$TEAM_HOME/run/$who".*
+if t has-session -t "$SESSION" 2>/dev/null; then
+	relayout
+fi
+echo "dropped $who"

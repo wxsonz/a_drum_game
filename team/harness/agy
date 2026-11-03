@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# team/harness/agy: Antigravity CLI (Gemini). It may edit without asking
+# (accept-edits) and can reach the mail folder (--add-dir).
+#   agy <role> <model> <command> [first message]
+model=$2
+cmd=${3:--}
+first=${4:-}
+if [ "$cmd" = - ]; then
+	cmd=agy
+fi
+args=(--mode accept-edits --add-dir "$TEAM_HOME")
+if [ "$model" != - ]; then
+	args+=(--model "$model")
+fi
+if [ -n "$first" ]; then
+	args+=(-i "$first")
+fi
+exec "$cmd" "${args[@]}"

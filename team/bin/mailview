@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# team/bin/mailview: all of one agent's mail, newest first, in a pager.
+# Looking doesn't mark anything read.   team/bin/mailview <name>
+source "$(dirname "$0")/lib.sh"
+
+who=${1:-}
+box=$TEAM_HOME/mail/$who
+[ -d "$box" ] || die "no mailbox for '$who'"
+{
+	for f in $( { ls "$box/new" | sed 's#^#new/#'
+		ls "$box/cur" | sed 's#^#cur/#'; } 2>/dev/null | sort -t/ -k2 -r); do
+		echo "===== $f"
+		cat "$box/$f"
+		echo
+	done
+} | if command -v gum >/dev/null; then gum pager; else less; fi

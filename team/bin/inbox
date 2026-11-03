@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# team/bin/inbox: print your unread mail, oldest first, then mark it read
+# (move it from new/ to cur/).   team/bin/inbox <your name>
+source "$(dirname "$0")/lib.sh"
+
+me=${1:-${TEAM_AGENT:-}}
+[ -n "$me" ] || die "usage: inbox <your name>"
+box=$TEAM_HOME/mail/$me
+count=0
+for id in $(ls "$box/new" 2>/dev/null | sort); do
+	echo "===== mail $id"
+	cat "$box/new/$id"
+	echo
+	mv "$box/new/$id" "$box/cur/$id"
+	count=$((count + 1))
+done
+if [ "$count" -eq 0 ]; then
+	echo "no new mail for $me"
+fi

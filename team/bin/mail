@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# team/bin/mail: send one message; the body comes from stdin.
+#   team/bin/mail <to> <card|report|problem|note> [task] < body
+# Maildir delivery: write in tmp/, then rename into new/, so the postman
+# never sees half a message. Sending a report or problem marks you done.
+source "$(dirname "$0")/lib.sh"
+
+[ $# -ge 2 ] || die "usage: mail <to> <card|report|problem|note> [task] < body"
+to=$1
+subject=$2
+task=${3:--}
+from=${TEAM_AGENT:-human}
+case $subject in
+	card|report|problem|note) ;;
+	*) die "unknown subject '$subject' (card, report, problem, note)" ;;
+esac
+[ -n "$(roster_field "$to" 1)" ] || die "nobody called '$to' in team/roster"
+
+box=$TEAM_HOME/mail/$to
+mkdir -p "$box/tmp" "$box/new" "$box/cur"
+id=$(date +%Y%m%d-%H%M%S)-$from-$$
+{
+	printf 'From: %s\nTo: %s\nTask: %s\nSubject: %s\nDate: %s\n\n' \
+		"$from" "$to" "$task" "$subject" "$(date -Iseconds)"
+	cat
+} > "$box/tmp/$id"
+mv "$box/tmp/$id" "$box/new/$id"
+
+if [ "$subject" = report ] || [ "$subject" = problem ]; then
+	if [ -d "$TEAM_HOME/run" ]; then
+		echo done > "$TEAM_HOME/run/$from.state"
+	fi
+fi
+echo "sent to $to: $id"
