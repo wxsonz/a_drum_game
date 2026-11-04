@@ -4,4 +4,4 @@ set input.start.course Ura
 set input.has_start 1
 run run_update 1
 expect run.course 4
-expect run.end_s 10.5
+expect run.end_s 11

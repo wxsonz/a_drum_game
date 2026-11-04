@@ -1,7 +1,7 @@
 // tests/run/run_a.tja: made for the run tests (core/run/CONTRACT.md).
 // 120 BPM, 4/4: a measure is 2 s, measure 1 starts at 0 s. OFFSET -1.5.
 // course index: 0 Easy, 1 Normal, 2 Oni (first), 3 Oni (last), 4 Edit,
-// 5 Hard P1, 6 Hard P2. end_s: 5, 6.5, 2, 11, 9.5, 4, 6.
+// 5 Hard P1, 6 Hard P2. end_s: 6, 8, 4, 12, 10, 6, 8.
 TITLE:run a
 BPM:120
 OFFSET:-1.5

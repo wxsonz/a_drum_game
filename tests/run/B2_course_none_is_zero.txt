@@ -7,5 +7,5 @@ run run_update 1
 expect run.course 0
 expect run.phase 1
 expect run.started_now 1
-# Easy: end_s 5 + end_pad_s 1
-expect run.end_s 6
+# Easy: end_s 6 + end_pad_s 1
+expect run.end_s 7

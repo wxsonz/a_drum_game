@@ -1,8 +1,8 @@
-# B3: to 6 = the last measure: no measure m > 6, so end_s = 11 + 1
+# B3: to 6 = the last measure: no measure m > 6, so end_s = 12 + 1
 chart tests/run/run_a.tja
 set input.start.course Oni
 set input.start.to 6
 set input.has_start 1
 run run_update 1
 expect run.to 6
-expect run.end_s 12
+expect run.end_s 13

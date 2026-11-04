@@ -6,4 +6,4 @@ set input.has_start 1
 run run_update 1
 expect run.start_s 8
 expect run.now_s 8
-expect run.end_s 12
+expect run.end_s 13

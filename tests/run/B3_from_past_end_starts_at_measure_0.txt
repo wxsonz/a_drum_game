@@ -8,5 +8,5 @@ run run_update 1
 expect run.from 7
 expect run.start_s -2
 expect run.now_s -2
-expect run.end_s 12
+expect run.end_s 13
 expect run.phase 1

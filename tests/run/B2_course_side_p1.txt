@@ -5,4 +5,4 @@ set input.start.course Hard P1
 set input.has_start 1
 run run_update 1
 expect run.course 5
-expect run.end_s 5
+expect run.end_s 7

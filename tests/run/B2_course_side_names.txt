@@ -4,6 +4,6 @@ set input.start.course Hard P2
 set input.has_start 1
 run run_update 1
 expect run.course 6
-# Hard P2 has 4 measures: end_s 6, plus 1; its base Hard clears at 70
-expect run.end_s 7
+# Hard P2 has 4 measures: end_s 8, plus 1; its base Hard clears at 70
+expect run.end_s 9
 expect run.clear_pct 70

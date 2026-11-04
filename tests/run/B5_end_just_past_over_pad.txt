@@ -1,13 +1,13 @@
-# B5: now_s just past end_s + over_pad_s (12.5 + 0.25): OVER, ended_now 1, not a forfeit
+# B5: now_s just past end_s + over_pad_s (13.5 + 0.25): OVER, ended_now 1, not a forfeit
 chart tests/run/run_a.tja
 set input.start.course Oni
 set input.has_start 1
 run run_update 1
 set input.has_start 0
 set input.has_now 1
-set input.now_audio_s 14.25
+set input.now_audio_s 15.25
 run run_update 1
-expect run.now_s 12.75
+expect run.now_s 13.75
 expect run.phase 2
 expect run.ended_now 1
 expect run.forfeit 0

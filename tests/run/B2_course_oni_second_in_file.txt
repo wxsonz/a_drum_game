@@ -4,5 +4,5 @@ set input.start.course Oni
 set input.has_start 1
 run run_update 1
 expect run.course 1
-# 3 measures: end_s 4 + 1
-expect run.end_s 5
+# 3 measures: end_s 6 + 1
+expect run.end_s 7

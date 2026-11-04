@@ -18,7 +18,7 @@ expect run.to 0
 expect run.speed 0.5
 expect run.autoplay 0
 expect run.start_s 2
-expect run.end_s 12
+expect run.end_s 13
 expect run.now_s 2
 expect run.started_now 0
 expect run.phase 1
