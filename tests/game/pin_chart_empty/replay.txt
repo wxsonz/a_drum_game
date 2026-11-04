@@ -1,0 +1,3 @@
+build pin
+seed 0
+chart chart.tja

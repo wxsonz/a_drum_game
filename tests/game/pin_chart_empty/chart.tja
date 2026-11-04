@@ -1,0 +1,16 @@
+// pin_chart_empty: a course with #START and no notes is kept, next to a normal one
+TITLE:empty
+BPM:120
+COURSE:Easy
+LEVEL:3
+#START
+#END
+COURSE:Oni
+LEVEL:7
+#START
+1020,
+#END
+COURSE:Edit
+LEVEL:9
+#START
+#END
