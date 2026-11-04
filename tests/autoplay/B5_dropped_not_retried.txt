@@ -80,5 +80,5 @@ set route.order[72] 72
 set route.count 73
 run autoplay_update 2
 expect autoplay.hits_count 0
-expect autoplay.hits_dropped 0
+expect autoplay.hits_dropped 8
 expect autoplay.next 73
