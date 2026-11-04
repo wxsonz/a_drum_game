@@ -42,7 +42,7 @@ Everything. Read functions: `chart/chart_read.h`, `route_hand_shown`.
 - **B6** `marks`: append the `score.marks` it doesn't have yet.
 - **B7** On `run.started_now`: t0 = t of the first measure with m >= from
   (0 with none), t1 = max(end_s, t0 + 1.0), `span0_s` t0, `span1_s` t1.
-  counts[b] + 1 for each hit note, b = (int)((t - t0) / (t1 - t0) * 110),
+  counts[b] + 1 for each hit note in `route.order` (the old `r.hits`), b = (int)((t - t0) / (t1 - t0) * 110),
   0 <= b < 110. `density[i]` = (counts[max(0, i-1)] + counts[i] * 2.0 +
   counts[min(109, i+1)]) / 4.0 / ((t1 - t0) / 110).
 - **B8** On `run.ended_now`, once: `result` = score's counts, points,
