@@ -22,21 +22,21 @@ Several need the real library.
 
 | Old part | What it does | Goes to | Pin tests | Status |
 |---|---|---|---|---|
-| `scripts/tja.gd` `parse`, `_build`, `read_file` | reads a TJA chart for a run | `core/chart/` | `tests/game/pin_chart_*` (+ the library check, below) | todo |
-| `scripts/tja.gd` `path`, `assign_hands` | the branch route and the hands | `core/route/` | `tests/game/pin_run_*` | todo |
-| `scripts/player.gd` `setup`, `start`, `chart_now`, end in `_process`, Esc | course, span, song time, end | `core/run/` | `tests/game/pin_run_*` | todo |
-| `scripts/player.gd` `_lay_notes`, `_hand_of`, the flip in `_judge` | the notes in play, hand labels | `core/route/` | `tests/game/pin_run_*` | todo |
-| `scripts/player.gd` `if autoplay:` in `_process` | autoplay | `core/autoplay/` | `tests/game/pin_run_auto_*` | todo |
-| `scripts/player.gd` `_hit`, `_advance`, misses in `_process` | judging | `core/judge/` | `tests/game/pin_run_*` | todo |
-| `scripts/player.gd` `_decide` | branch choice | `core/branch/` | `tests/game/pin_run_branch_*` | todo |
-| `scripts/player.gd` `_judge` stats, `summary`, numbers in `_finish` | combo, gauge, score, slips, timing | `core/score/` | `tests/game/pin_run_*` | todo |
-| `scripts/player.gd` `_branch_at`, what `_draw_all` reads, the record in `_finish` | what the screen and the record get | `core/view/` | `tests/game/pin_run_*` | todo |
+| `scripts/tja.gd` `parse`, `_build`, `read_file` | reads a TJA chart for a run | `core/chart/` | `tests/game/pin_chart_*` (+ the library check, below) | ported |
+| `scripts/tja.gd` `path`, `assign_hands` | the branch route and the hands | `core/route/` | `tests/game/pin_run_*` | ported |
+| `scripts/player.gd` `setup`, `start`, `chart_now`, end in `_process`, Esc | course, span, song time, end | `core/run/` | `tests/game/pin_run_*` | ported |
+| `scripts/player.gd` `_lay_notes`, `_hand_of`, the flip in `_judge` | the notes in play, hand labels | `core/route/` | `tests/game/pin_run_*` | ported |
+| `scripts/player.gd` `if autoplay:` in `_process` | autoplay | `core/autoplay/` | `tests/game/pin_run_auto_*` | ported |
+| `scripts/player.gd` `_hit`, `_advance`, misses in `_process` | judging | `core/judge/` | `tests/game/pin_run_*` | ported |
+| `scripts/player.gd` `_decide` | branch choice | `core/branch/` | `tests/game/pin_run_branch_*` | ported |
+| `scripts/player.gd` `_judge` stats, `summary`, numbers in `_finish` | combo, gauge, score, slips, timing | `core/score/` | `tests/game/pin_run_*` | ported |
+| `scripts/player.gd` `_branch_at`, what `_draw_all` reads, the record in `_finish` | what the screen and the record get | `core/view/` | `tests/game/pin_run_*` | ported |
 | `scripts/player.gd` drawing, sounds, key reading, debug report | the play screen | engine side, stays; switched to `TaikoCore` | `tests/bridge_test.gd` | todo (switch) |
-| `scripts/hud.gd` `prepare` (density) | the song bar's density | `core/view/` | `tests/game/pin_run_*` | todo |
+| `scripts/hud.gd` `prepare` (density) | the song bar's density | `core/view/` | `tests/game/pin_run_*` | ported |
 | `scripts/hud.gd` the rest | drawing around the lane | engine side, stays | - | kept: drawing |
-| `scripts/history.gd` `timing_hist` | the run's histogram | `core/score/` | `tests/game/pin_run_*` | todo |
+| `scripts/history.gd` `timing_hist` | the run's histogram | `core/score/` | `tests/game/pin_run_*` | ported |
 | `scripts/history.gd` the rest | saved runs, progress numbers | engine side, stays | `tests/history_test.gd` | kept: G-002 |
-| `scripts/note_log.gd` `rows_from` | per-note rows of a run | `core/view/` (`result.rows`) | `tests/game/pin_run_*` | todo |
+| `scripts/note_log.gd` `rows_from` | per-note rows of a run | `core/view/` (`result.rows`) | `tests/game/pin_run_*` | ported |
 | `scripts/note_log.gd` the rest | note log files, report import | engine side, stays | `tests/diagnosis_test.gd` | kept: G-002 |
 | `scripts/song_clock.gd` | the song clock | engine side, stays | - | kept: engine-owned clock, G-001 |
 | `scripts/diagnosis.gd` | what's going wrong | engine side, stays | `tests/diagnosis_test.gd` | kept: G-002 |
