@@ -35,6 +35,8 @@
 | mem-02 | scripts/browser.gd, play.sh | worker-1 | - | done | cover decodes capped at 4 in flight; trim from _process; MALLOC_ARENA_MAX |
 | preview-01 | scripts/browser.gd | worker-1 | - | done | pause / resume the browser preview (M, and a button) |
 | pv-01 | scripts/browser.gd | worker-3 | - | done | a null "pv" in the catalog throws in _preview_pos |
+| swipe-01 | scripts/main.gd | worker-3 | - | doing | Progress opens without the page swipe |
+| lean-01 | scripts/browser.gd | worker-1 | - | doing | nav buttons left, playback panel top right, leaner song panel (approved mockup) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
