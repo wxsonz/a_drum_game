@@ -41,6 +41,7 @@
 | lean-02 | scripts/browser.gd | worker-1 | - | done | radar always shown; nav as one icon row beside the title |
 | mock-01 | tools/mock_browser.gd | worker-4 | - | done | three street-print mockups of the browser (PNG), for the human to pick |
 | mock-02 | tools/mock_browser.gd | worker-4 | - | done | mockup D: B poster + A difficulty slab + C bottom band |
+| mock-03 | tools/mock_browser.gd | worker-4 | - | doing | mockup E: clean top (no scattered dots), courses and facts moved up under the title |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
