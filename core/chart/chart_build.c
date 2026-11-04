@@ -161,6 +161,7 @@ static void	chart_apply(t_chart_build *b, const char *cmd, uint32_t len)
 	scan.done = false;
 	arg.ptr = cmd + len;
 	arg.len = 0;
+	/* 1. the name and the one argument a split at single spaces gives */
 	if (!chart_scan_next(&scan, &name))
 		return ;
 	if (!chart_scan_next(&scan, &arg))
@@ -168,6 +169,7 @@ static void	chart_apply(t_chart_build *b, const char *cmd, uint32_t len)
 		arg.ptr = cmd + len;
 		arg.len = 0;
 	}
+	/* 2. what each command changes */
 	if (chart_text_span_is(name, "BPMCHANGE"))
 	{
 		b->bpm = chart_text_num(arg, b->bpm);
@@ -256,7 +258,9 @@ static void	chart_note_end(t_chart_build *b)
 	if (b->grp < 0 || b->branch == CHART_BRANCH_NONE)
 		return ;
 	g = &b->groups[b->group_base + b->grp];
-	if (b->t > g->end_s)
+	/* 1. the group ends where its last note stands, as maxf sums it:
+	   maxf(a, b) is a > b ? a : b, so a NaN never wins */
+	if (!(g->end_s > b->t))
 		g->end_s = b->t;
 	if (b->m > g->end_m)
 		g->end_m = b->m;
@@ -354,18 +358,20 @@ static void	chart_flush(t_chart_build *b)
 static void	chart_branch_start(t_chart_build *b, t_chart_scan *rest)
 {
 	t_chart_group	*g;
-	char			type[CHART_NUMBER_CAP];
-	char			x[CHART_NUMBER_CAP];
-	char			y[CHART_NUMBER_CAP];
-	t_chart_span	part;
+	t_chart_span	type;
+	t_chart_span	x;
+	t_chart_span	y;
+	char			buf[CHART_PIECE_CAP];
 	bool			has_type;
 	bool			has_x;
 	bool			has_y;
 
+	/* 1. the commands queued before the jump act, the open group closes */
 	chart_settle(b);
 	chart_close_group(b);
 	if (b->failed)
 		return ;
+	/* 2. the caps, the course's first */
 	if (b->group_count >= GROUP_CAP)
 	{
 		chart_fail_course(b, "groups", GROUP_CAP);
@@ -376,9 +382,10 @@ static void	chart_branch_start(t_chart_build *b, t_chart_scan *rest)
 		chart_fail_file(b, "groups", CHART_GROUP_CAP);
 		return ;
 	}
-	has_type = chart_scan_piece(rest, type, sizeof type);
-	has_x = chart_scan_piece(rest, x, sizeof x);
-	has_y = chart_scan_piece(rest, y, sizeof y);
+	/* 3. the type and the two thresholds, read whole, spaces dropped */
+	has_type = chart_scan_span(rest, &type);
+	has_x = chart_scan_span(rest, &x);
+	has_y = chart_scan_span(rest, &y);
 	g = &b->groups[b->group_base + b->group_count];
 	memset(g, 0, sizeof *g);
 	g->t_s = b->t;
@@ -392,21 +399,16 @@ static void	chart_branch_start(t_chart_build *b, t_chart_scan *rest)
 	g->section_s = b->prev_section_t;
 	if (b->section_t < g->decide_s)
 		g->section_s = b->section_t;
+	/* 4. the type: by_rolls when the lowercased type is "r" */
 	g->first = CHART_BRANCH_NONE;
-	if (has_type && type[0] != '\0' && type[1] == '\0')
-		g->by_rolls = (uint8_t)(type[0] == 'r' || type[0] == 'R');
+	if (has_type)
+		g->by_rolls = (uint8_t)(type.len == 1
+				&& (type.ptr[0] == 'r' || type.ptr[0] == 'R'));
 	if (has_x)
-	{
-		part.ptr = x;
-		part.len = strlen(x);
-		g->x = chart_text_num(part, 0.0);
-	}
+		g->x = chart_text_piece_num(x, buf, sizeof buf);
 	if (has_y)
-	{
-		part.ptr = y;
-		part.len = strlen(y);
-		g->y = chart_text_num(part, 0.0);
-	}
+		g->y = chart_text_piece_num(y, buf, sizeof buf);
+	/* 5. the state a branch starts from, and the group opens */
 	b->save.bpm = b->bpm;
 	b->save.scroll = b->scroll;
 	b->save.num = b->num;
@@ -564,26 +566,31 @@ void	chart_build_finish(t_chart_build *b)
 
 	if (b->failed)
 		return ;
+	/* 1. the last measure left unterminated, then the open group */
 	if (chart_has_notes(b))
 		chart_flush(b);
 	chart_close_group(b);
 	if (b->failed)
 		return ;
+	/* 2. a roll or a balloon still open ends where the course stands */
 	if (b->roll >= 0)
 	{
 		b->notes[b->roll].end_s = b->t;
 		b->notes[b->roll].has_end = 1;
 		b->roll = -1;
 	}
+	/* 3. the course ends at its last note, as maxf sums it: maxf(a, b)
+	   is a > b ? a : b, so a NaN end never survives a note's time */
 	end = b->t;
 	for (i = 0; i < b->note_count; i++)
 	{
 		n = &b->notes[b->note_base + i];
-		if (n->has_end && n->end_s > end)
+		if (n->has_end && !(end > n->end_s))
 			end = n->end_s;
-		if (!n->has_end && n->t_s > end)
+		if (!n->has_end && !(end > n->t_s))
 			end = n->t_s;
 	}
+	/* 4. the course's own counts */
 	b->course->end_s = end;
 	b->course->note_count = b->note_count;
 	b->course->measure_count = b->measure_count;

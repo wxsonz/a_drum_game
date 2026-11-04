@@ -138,37 +138,70 @@ bool	chart_scan_next(t_chart_scan *scan, t_chart_span *out)
 }
 
 /* 8. the next comma-separated piece of a text whose spaces a space split
-   dropped. The last piece exists even when it is empty; after it, false */
-bool	chart_scan_piece(t_chart_scan *scan, char *dst, size_t cap)
+   dropped, read whole: no cut at a buffer. The last piece exists even when
+   it is empty; after it, false */
+bool	chart_scan_span(t_chart_scan *scan, t_chart_span *out)
 {
-	size_t	n = 0;
-	char	c;
+	size_t	from;
+	size_t	to;
 
 	if (scan->done)
 		return (false);
-	while (scan->at < scan->len)
-	{
-		c = scan->ptr[scan->at];
+	while (scan->at < scan->len && scan->ptr[scan->at] == ' ')
 		scan->at++;
-		if (c == ' ')
-			continue ;
-		if (c == ',')
-		{
-			dst[n] = '\0';
-			return (true);
-		}
-		if (n + 1 < cap)
-		{
-			dst[n] = c;
-			n++;
-		}
+	from = scan->at;
+	to = from;
+	while (scan->at < scan->len && scan->ptr[scan->at] != ',')
+	{
+		if (scan->ptr[scan->at] != ' ')
+			to = scan->at + 1;
+		scan->at++;
 	}
-	dst[n] = '\0';
-	scan->done = true;
+	out->ptr = scan->ptr + from;
+	out->len = to - from;
+	if (scan->at < scan->len)
+		scan->at++;
+	else
+		scan->done = true;
 	return (true);
 }
 
-/* 9. one character of a chart line: its note character, 0 when it is not
+/* 9. a #BRANCHSTART number: the old parser joins its space-split parts
+   back together, so a piece's spaces are gone before the read; a piece
+   without spaces, however long, reads as it stands (F5). A spaced piece
+   longer than the buffer is cut, where the old parser reads it whole */
+double	chart_text_piece_num(t_chart_span piece, char *buf, size_t cap)
+{
+	t_chart_span	value;
+	size_t			i;
+	size_t			n;
+	bool			spaced;
+
+	spaced = false;
+	for (i = 0; i < piece.len; i++)
+	{
+		if (piece.ptr[i] != ' ')
+			continue ;
+		spaced = true;
+		break ;
+	}
+	if (!spaced)
+		return (chart_text_num(piece, 0.0));
+	n = 0;
+	for (i = 0; i < piece.len && n + 1 < cap; i++)
+	{
+		if (piece.ptr[i] == ' ')
+			continue ;
+		buf[n] = piece.ptr[i];
+		n++;
+	}
+	buf[n] = '\0';
+	value.ptr = buf;
+	value.len = n;
+	return (chart_text_num(value, 0.0));
+}
+
+/* 10. one character of a chart line: its note character, 0 when it is not
    one (the ALIAS hand-hit notes and the "0" the old code maps the rest to) */
 char	chart_text_note(char ch)
 {
@@ -183,7 +216,7 @@ char	chart_text_note(char ch)
 	return ('0');
 }
 
-/* 10. a fixed-size copy, cut to cap - 1 bytes (B5) */
+/* 11. a fixed-size copy, cut to cap - 1 bytes (B5) */
 void	chart_text_copy(char *dst, size_t cap, t_chart_span src)
 {
 	size_t	n = src.len;
@@ -194,7 +227,7 @@ void	chart_text_copy(char *dst, size_t cap, t_chart_span src)
 	dst[n] = '\0';
 }
 
-/* 11. append to a 0-terminated text, cut to cap - 1 bytes */
+/* 12. append to a 0-terminated text, cut to cap - 1 bytes */
 void	chart_text_append(char *dst, size_t cap, const char *text)
 {
 	size_t	len = strlen(dst);
@@ -206,7 +239,7 @@ void	chart_text_append(char *dst, size_t cap, const char *text)
 	dst[len + n] = '\0';
 }
 
-/* 12. to_upper in place, ASCII letters only */
+/* 13. to_upper in place, ASCII letters only */
 void	chart_text_upper(char *text)
 {
 	size_t	i;
@@ -216,7 +249,7 @@ void	chart_text_upper(char *text)
 			text[i] = (char)(text[i] - 'a' + 'A');
 }
 
-/* 13. the error text: built by hand, because core writes no formatted
+/* 14. the error text: built by hand, because core writes no formatted
    text and includes no stdio */
 void	chart_err_clear(t_core_error *err)
 {

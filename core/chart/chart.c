@@ -142,7 +142,7 @@ static void	chart_course_next(t_chart_reader *r)
 			chart_span("Oni"));
 		r->course.base[0] = '\0';
 		chart_text_copy(r->course.level, CHART_TEXT_CAP,
-			r->meta.level.len > 0 ? r->meta.level : chart_span("?"));
+			r->meta.has_level ? r->meta.level : chart_span("?"));
 		r->course.bpm = chart_text_num(r->meta.bpm, 120.0);
 		r->balloon_count = 0;
 	}
@@ -178,18 +178,25 @@ static void	chart_balloons(t_chart_reader *r, t_chart_span value)
 			continue ;
 		r->balloons[r->balloon_count] = lib_num_to_int(value.ptr + from,
 				at - from);
+		/* a value above UINT32_MAX counts as UINT32_MAX (B4) */
+		if (r->balloons[r->balloon_count] > (int64_t)UINT32_MAX)
+			r->balloons[r->balloon_count] = (int64_t)UINT32_MAX;
 		r->balloon_count++;
 	}
 }
 
-/* 7. the header keys the chart keeps in `meta` */
+/* 7. the header keys the chart keeps in `meta`: a LEVEL line before any
+   course stands in for the course the site's database named */
 static void	chart_meta_set(t_chart_reader *r, t_chart_span key,
 				t_chart_span value)
 {
 	if (chart_text_span_is(key, "BPM"))
 		r->meta.bpm = value;
 	else if (chart_text_span_is(key, "LEVEL"))
+	{
 		r->meta.level = value;
+		r->meta.has_level = true;
+	}
 	else if (chart_text_span_is(key, "OFFSET"))
 		r->meta.offset = value;
 }
@@ -200,11 +207,15 @@ static void	chart_start(t_chart_reader *r, t_chart_span line)
 	t_chart_span	side;
 	char			buf[CHART_NUMBER_CAP];
 
+	/* 1. a course with no #START of its own: the last course's half,
+	   or the file's course from the site's database */
 	if (!r->live || r->done)
 		chart_course_next(r);
+	/* 2. the name the next half of a double chart takes */
 	if (r->course.base[0] == '\0')
 		chart_text_copy(r->course.base, CHART_TEXT_CAP,
 			chart_span(r->course.name));
+	/* 3. a P1 or P2 side names the course after its base */
 	side.ptr = line.ptr + 6;
 	side.len = line.len - 6;
 	chart_text_strip(side, &side);
@@ -217,6 +228,7 @@ static void	chart_start(t_chart_reader *r, t_chart_span line)
 		chart_text_append(r->course.name, CHART_TEXT_CAP, " ");
 		chart_text_append(r->course.name, CHART_TEXT_CAP, buf);
 	}
+	/* 4. the build reads from where the file stands */
 	r->in_chart = 1;
 	r->build.course = &r->course;
 	r->build.balloon_count = r->balloon_count;
@@ -249,7 +261,9 @@ static void	chart_end(t_chart_reader *r)
 	r->done = 1;
 }
 
-/* 10. a line outside a chart: #START, a key, or nothing */
+/* 10. a line outside a chart: #START, a key, or nothing. The old parser
+   keeps one dict: a LEVEL or BPM line after #END still changes the course
+   it just closed, so it is written through to the stored copy (B1) */
 static void	chart_header(t_chart_reader *r, t_chart_span line)
 {
 	t_chart_span	key;
@@ -271,11 +285,21 @@ static void	chart_header(t_chart_reader *r, t_chart_span line)
 	if (chart_text_span_is(key, "COURSE"))
 		chart_course_name(r, value);
 	else if (r->live && chart_text_span_is(key, "LEVEL"))
+	{
 		chart_text_copy(r->course.level, CHART_TEXT_CAP, value);
+		if (r->done)
+			chart_text_copy(
+				r->courses[r->course_count - 1].level,
+				CHART_TEXT_CAP, value);
+	}
 	else if (r->live && chart_text_span_is(key, "BALLOON"))
 		chart_balloons(r, value);
 	else if (r->live && chart_text_span_is(key, "BPM"))
+	{
 		r->course.bpm = chart_text_num(value, 120.0);
+		if (r->done)
+			r->courses[r->course_count - 1].bpm = r->course.bpm;
+	}
 	else
 		chart_meta_set(r, key, value);
 }
@@ -288,6 +312,7 @@ static void	chart_lines(t_chart_reader *r, t_chart_span text)
 	size_t			from = 0;
 	size_t			cut;
 
+	/* 1. each line: up to its newline, its // comment and its edges gone */
 	while (from <= text.len)
 	{
 		at = from;
@@ -305,6 +330,8 @@ static void	chart_lines(t_chart_reader *r, t_chart_span text)
 		chart_text_strip(line, &line);
 		if (line.len == 0)
 			continue ;
+		/* 2. a line of the chart: #END closes the course, the rest
+		   builds the measure it stands in */
 		if (r->in_chart)
 		{
 			if (chart_text_starts(line, "#END"))
@@ -322,6 +349,7 @@ static void	chart_lines(t_chart_reader *r, t_chart_span text)
 			}
 			continue ;
 		}
+		/* 3. a header line: #START, a key, or nothing */
 		chart_header(r, line);
 		if (r->failed)
 			return ;

@@ -51,15 +51,19 @@ typedef struct s_chart_meta
 	t_chart_span	bpm;
 	t_chart_span	level;
 	t_chart_span	offset;
+	bool			has_level;
 }	t_chart_meta;
 
-/* Two scratch caps of the port, not of the contract: a measure's tokens
-   and a course's BALLOON: list. A measure of CHART_TOKEN_CAP tokens, or a
-   course with more balloons than it may have notes, is past every cap the
-   contract names, so both only fail where a chart is already refused. */
+/* Two scratch caps of the port. CHART_TOKEN_CAP is the 65536-token cap B4
+   names: a measure past it is refused, where the old parser, which has no
+   token cap, reads the measure on — a known difference of the port.
+   CHART_BALLOON_CAP drops the BALLOON: values past a course's note cap;
+   the old parser keeps them, but a course's notes can consume at most
+   NOTE_CAP of them, so the drop never shows. */
 # define CHART_TOKEN_CAP 65536
 # define CHART_BALLOON_CAP NOTE_CAP
 # define CHART_NUMBER_CAP 32
+# define CHART_PIECE_CAP 64
 
 /* one course's running state while its lines are read (tja.gd `s`) */
 typedef struct s_chart_build
@@ -104,7 +108,8 @@ bool	chart_text_key(t_chart_span text, size_t *colon);
 double	chart_text_num(t_chart_span text, double fallback);
 bool	chart_text_utf8_ok(const char *bytes, size_t len);
 bool	chart_scan_next(t_chart_scan *scan, t_chart_span *out);
-bool	chart_scan_piece(t_chart_scan *scan, char *dst, size_t cap);
+bool	chart_scan_span(t_chart_scan *scan, t_chart_span *out);
+double	chart_text_piece_num(t_chart_span piece, char *buf, size_t cap);
 char	chart_text_note(char ch);
 void	chart_text_copy(char *dst, size_t cap, t_chart_span src);
 void	chart_text_append(char *dst, size_t cap, const char *text);
