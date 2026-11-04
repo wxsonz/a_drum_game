@@ -1,10 +1,13 @@
 class_name Transition
 extends CanvasLayer
-## A striped swipe from one page to the next, A to B and nothing in between. swipe() takes a picture of
-## the screen, makes the switch (the callable hides A and shows B, which carries on live underneath), and
-## the picture is wiped away by diagonal stripes sweeping right to left, each band leaving a coloured
-## edge of printed halftone dots (solid at the front, dots shrinking behind it). It eases out (quick at first, then slowing) and takes DURATION, 0.3 s at most. Keys and the
+## A striped wipe from one page to the next, A to B and nothing in between. swipe() / pull() take a picture of
+## the screen, make the switch (the callable hides A and shows B, which carries on live underneath), and
+## the picture is wiped away by a diagonal stripe, which leaves a coloured edge of printed halftone dots
+## (solid at the front, dots shrinking behind it). It eases out (quick at first, then slowing) and takes DURATION, 0.3 s at most. Keys and the
 ## mouse go straight through to the new page; a run started under it gets LEAD extra lead-in.
+## The edge moves the way you are going: sideways for the play flow (swipe: right to left going on, left to
+## right coming back), vertically for the tool pages (pull: down from the top, up from the bottom). The
+## picture is always drawn as the right-to-left wipe in a box, and that box is turned onto the screen.
 
 const DURATION := 0.3  ## s, start to finish, the last stripe included (the default of the "Page swipe" setting)
 const SLANT := 0.42  ## how far the stripes lean: px across per px down
@@ -23,6 +26,8 @@ var _t := 1.0  ## 0..1
 var _len := DURATION
 var _dot_tex: ImageTexture  ## a white disc, drawn tinted: cheaper than tessellating a circle per dot
 var _palette: Array = [[Color.WHITE, 1.0]]  ## [[colour, share]]: the dots' colours, each as common as its share
+var _turn := Transform2D.IDENTITY  ## the wipe's own box (right to left) -> the screen
+var _box := Vector2.ZERO  ## the size of that box: the screen, or the screen on its side
 
 
 func _ready() -> void:
@@ -49,8 +54,19 @@ func running() -> bool:
 	return view.visible
 
 
-## `swap` switches the pages; colors is what the dots are made of, [[colour, share], ...] (a cover's palette)
-func swipe(swap: Callable, colors: Array = []) -> void:
+## The play flow: `swap` switches the pages; colors is what the dots are made of, [[colour, share], ...] (a
+## cover's palette). Going on, the edge moves right to left; `back` (leaving a page the same way) turns it round.
+func swipe(swap: Callable, colors: Array = [], back := false) -> void:
+	_go(swap, colors, Vector2.RIGHT if back else Vector2.LEFT)
+
+
+## The tool pages: dir is the way the edge moves. Vector2.DOWN pulls the new page down from the top (and
+## closing it pushes it back up: Vector2.UP); from the bottom a page rises (UP) and sinks back (DOWN).
+func pull(swap: Callable, colors: Array, dir: Vector2) -> void:
+	_go(swap, colors, dir)
+
+
+func _go(swap: Callable, colors: Array, dir: Vector2) -> void:
 	if view.visible:  # a swipe is still running (a song cut short while the last one plays): just switch
 		swap.call()  # the pages under it; the swipe on screen carries on and uncovers the new one. A fresh
 		return  # picture now would hold that swipe's own stripe, or come out black.
@@ -66,9 +82,27 @@ func swipe(swap: Callable, colors: Array = []) -> void:
 	_palette = colors if not colors.is_empty() else [[Palette.accent, 1.0]]
 	_t = 0.0
 	view.size = view.get_viewport_rect().size
+	_aim(dir)
 	view.visible = true
 	view.queue_redraw()
 	set_process(true)
+
+
+## the wipe is worked out as moving right to left in a box; this turns that box (a rotation, never a mirror)
+## so the edge moves along dir on the screen
+func _aim(dir: Vector2) -> void:
+	var sw := view.size.x
+	var sh := view.size.y
+	_box = Vector2(sw, sh)
+	_turn = Transform2D.IDENTITY
+	if dir == Vector2.RIGHT:
+		_turn = Transform2D(Vector2(-1, 0), Vector2(0, -1), Vector2(sw, sh))
+	elif dir == Vector2.DOWN:
+		_box = Vector2(sh, sw)
+		_turn = Transform2D(Vector2(0, -1), Vector2(1, 0), Vector2(0, sh))
+	elif dir == Vector2.UP:
+		_box = Vector2(sh, sw)
+		_turn = Transform2D(Vector2(0, 1), Vector2(-1, 0), Vector2(sw, 0))
 
 
 func _finish() -> void:
@@ -86,8 +120,9 @@ func _process(delta: float) -> void:
 
 
 func _paint() -> void:
-	var W := view.size.x
-	var H := view.size.y
+	var W := _box.x
+	var H := _box.y
+	view.draw_set_transform_matrix(_turn)
 	var total := 0.0
 	for s in STRIPES:
 		total += s[0]
@@ -105,8 +140,8 @@ func _paint() -> void:
 		var a := PackedVector2Array([Vector2(0, y), Vector2(clampf(top, 0.0, W), y), Vector2(clampf(bot, 0.0, W), y1), Vector2(0, y1)])
 		if UI.area(a) > 1.0:
 			var uv := PackedVector2Array()
-			for q in a:
-				uv.append(Vector2(q.x / W, q.y / H))
+			for q in a:  # where on the picture (the screen) this corner is
+				uv.append(_turn * q / view.size)
 			view.draw_polygon(a, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), uv, _shot)
 		# the coloured edge, over the new page
 		if p < 1.0:

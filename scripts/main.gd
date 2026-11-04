@@ -1,5 +1,9 @@
 extends Node
 ## Screens: song browser -> player / calibration, with a settings panel (F4) over the browser.
+## The way a page comes in says where you are going (transition.gd): the play flow goes sideways (browser ->
+## play -> run page, and back); the tool pages go vertically from the browser: Progress and Diagnose (your
+## data) are pulled down from the top, Skins, Calibrate and Settings (setting things up) rise from the bottom.
+## Leaving a page reverses the way it came.
 ##
 ## Command line (after --): --song ID [--course Oni] [--from M --to M --speed X]  play directly
 ##   --calibrate  open calibration   --progress  open the progress screen   --skin VALUE   --fps N   and test options (settings.gd)
@@ -14,6 +18,7 @@ var transition: Transition
 var _loading := false  ## a song is loading on a worker
 var diagnose_page: DiagnosePage
 var _diagnose_from := ""  ## the screen to go back to
+var _run_way := "side"  ## how the run page was opened: "side" (after a song) or "top" (Progress): leaving reverses it
 var skin_value := "builtin"  ## the base skin in use
 var skin_dialog: FileDialog
 # hot reload: the library is watched while the game runs (see _watch)
@@ -49,7 +54,7 @@ func _ready() -> void:
 	add_child(player)
 	calib = Calibrate.new()
 	calib.visible = false
-	calib.done.connect(_show_browser)
+	calib.done.connect(_close_tool.bind(Vector2.DOWN))
 	add_child(calib)
 	browser = Browser.new()
 	browser.play.connect(func(s, c, stream): _play(s, c, _practice_opts(), stream, browser))
@@ -57,11 +62,11 @@ func _ready() -> void:
 	browser.settings.connect(_toggle_settings)
 	browser.skins.connect(_open_skin_page)
 	browser.progress.connect(_open_progress)
-	browser.diagnose.connect(func(song, c): _open_diagnose(song, c, -1.0, "browser"))
+	browser.diagnose.connect(func(song, c): _open_diagnose(song, c, -1.0, "browser", "", true))
 	add_child(browser)
 	skin_page = SkinPage.new()
 	skin_page.visible = false
-	skin_page.done.connect(_show_browser)
+	skin_page.done.connect(_close_tool.bind(Vector2.DOWN))
 	skin_page.base_picked.connect(func(v): _use_skin(v))
 	skin_page.part_picked.connect(_on_part_picked)
 	skin_page.load_requested.connect(func(dir): _on_skin_picked_dialog(dir))
@@ -79,7 +84,7 @@ func _ready() -> void:
 		if _diagnose_from == "run":
 			progress_page.visible = true
 		else:
-			_show_browser())
+			_close_tool(Vector2.UP))
 	diagnose_page.play.connect(func(d, c, o): _on_page_play(d, c, o, diagnose_page))
 	add_child(progress_page)
 	add_child(diagnose_page)
@@ -105,7 +110,7 @@ func _ready() -> void:
 	if a.has("diagnose"):  # --diagnose [--song ID --course NAME]: the diagnose page
 		var found_d = catalog.filter(func(s): return str(int(s.id)) == str(a.get("song", "")) or s.dir == str(a.get("song", "")))
 		_open_diagnose(found_d[0] if found_d.size() else {}, str(a.get("course", Settings.get_v("course"))), -1.0, "browser")
-		return
+		return  # (no pull: nothing to pull over)
 	if a.has("progress"):  # --progress [--song ID --course NAME]: the progress screen
 		var found = catalog.filter(func(s): return str(int(s.id)) == str(a.get("song", "")) or s.dir == str(a.get("song", "")))
 		_open_progress(found[0] if found.size() else {}, str(a.get("course", Settings.get_v("course"))), false)
@@ -117,7 +122,7 @@ func _ready() -> void:
 				{"from": int(a.get("from", 1)), "to": int(a.get("to", 0)), "speed": float(a.get("speed", 1.0))})
 			return
 	if a.has("calibrate"):
-		_calibrate()
+		_calibrate(false)
 		return
 	_show_browser()
 
@@ -307,10 +312,16 @@ func _build_settings() -> void:
 	add_child(skin_dialog)
 
 
+## the page rises from the bottom over the song list, and sinks back down
 func _toggle_settings() -> void:
-	settings_open = not settings_open
-	browser.set_process_input(not settings_open)  # the song list's own keys rest; its preview keeps playing
-	if settings_open:
+	var opening := not settings_open
+	transition.pull(func(): _set_settings(opening), _swipe_colors(browser.current_cover()), Vector2.UP if opening else Vector2.DOWN)
+
+
+func _set_settings(on: bool) -> void:
+	settings_open = on
+	browser.set_process_input(not on)  # the song list's own keys rest; its preview keeps playing
+	if on:
 		browser.search.release_focus()
 		settings_page.open(browser.current_cover())
 	else:
@@ -347,12 +358,14 @@ func _practice_opts() -> Dictionary:
 
 # ---------- skins ----------
 
+## rises from the bottom (from the song list, or from the settings over it)
 func _open_skin_page() -> void:
-	if settings_open:
-		_toggle_settings()
-	browser.visible = false
-	skin_page.base_value = skin_value
-	skin_page.open()
+	transition.pull(func():
+		if settings_open:
+			_set_settings(false)
+		browser.visible = false
+		skin_page.base_value = skin_value
+		skin_page.open(), _swipe_colors(browser.current_cover()), Vector2.UP)
 
 
 func _on_skin_picked_dialog(dir: bool) -> void:
@@ -396,13 +409,25 @@ func _use_skin(value: String, keep := true) -> void:
 
 # ---------- screens ----------
 
-func _open_diagnose(song: Dictionary, course_name: String, t: float, from: String, key_layout := "") -> void:
-	if settings_open:
-		_toggle_settings()
-	_diagnose_from = from
-	browser.visible = false
-	player.visible = false
-	diagnose_page.open(song, course_name, t, key_layout)
+## from "browser": pulled down from the top (animate); from the run page it just replaces it
+func _open_diagnose(song: Dictionary, course_name: String, t: float, from: String, key_layout := "", animate := false) -> void:
+	var swap := func():
+		if settings_open:
+			_set_settings(false)
+		_diagnose_from = from
+		browser.visible = false
+		player.visible = false
+		diagnose_page.open(song, course_name, t, key_layout)
+	if animate:
+		transition.pull(swap, _swipe_colors(browser.cover_for(str(song.get("dir", "")))) if not song.is_empty() else _swipe_colors(null), Vector2.DOWN)
+	else:
+		swap.call()
+
+
+## a tool page closes the way it came: dir is DOWN for the ones that rose from the bottom (they sink back),
+## UP for the ones pulled down from the top (they are pushed back up)
+func _close_tool(dir: Vector2) -> void:
+	transition.pull(_show_browser, _swipe_colors(browser.current_cover()), dir)
 
 
 func _show_browser() -> void:
@@ -442,7 +467,7 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 			browser.hold_preview = false
 			return
 	if settings_open:
-		_toggle_settings()
+		_set_settings(false)
 	var cover = browser.cover_for(entry.dir)
 	var begin := func():
 		if from:
@@ -476,21 +501,27 @@ func _is_loaded(dir: String, course_name: String) -> bool:
 ## a run ended (or was left early): swipe to the run page with that run selected. The song plays on under it.
 func _on_finished(rec: Dictionary, info: Dictionary) -> void:
 	var cover = browser.cover_for(str(rec.dir))
+	_run_way = "side"
 	transition.swipe(func():
 		player.visible = false
 		browser.visible = false
 		progress_page.open_result(rec, info), _swipe_colors(cover))
 
 
-## Esc on the run page: swipe to the song list
+## Esc on the run page: back to the song list the way the page came: swiped back sideways after a song,
+## pushed back up when it was pulled down from the top (Progress)
 func _leave_run_page() -> void:
 	var r := progress_page._cur()
 	var e := _entry_by_dir(str(r.get("dir", ""))) if not r.is_empty() else {}
 	var cover = browser.cover_for(str(e.get("dir", ""))) if not e.is_empty() else null
-	transition.swipe(func():
+	var swap := func():
 		if not e.is_empty():
 			browser.select_if_shown(e.dir)
-		_show_browser(), _swipe_colors(cover))
+		_show_browser()
+	if _run_way == "top":
+		transition.pull(swap, _swipe_colors(cover), Vector2.UP)
+	else:
+		transition.swipe(swap, _swipe_colors(cover), true)
 
 
 ## the colours the swipe's dots are made of: a cover's palette, or the theme's accent
@@ -516,25 +547,33 @@ func _on_page_play(dir: String, course_name: String, opts: Dictionary, from: Can
 	_play(e, course_name, opts, null, from)
 
 
+## from the song list: pulled down from the top (--progress: nothing to pull over)
 func _open_progress(entry: Dictionary, course_name: String, swipe := true) -> void:
-	if settings_open:
-		_toggle_settings()
 	var cover = browser.cover_for(str(entry.get("dir", ""))) if not entry.is_empty() else null
 	var swap := func():
+		if settings_open:
+			_set_settings(false)
+		_run_way = "top"
 		browser.visible = false
 		player.visible = false
 		player.stop()
 		progress_page.open_progress(entry, course_name)
 	if swipe:
-		transition.swipe(swap, _swipe_colors(cover))
+		transition.pull(swap, _swipe_colors(cover), Vector2.DOWN)
 	else:
 		swap.call()
 
 
-func _calibrate() -> void:
-	if settings_open:
-		_toggle_settings()
-	browser.visible = false
-	player.visible = false
-	calib.visible = true
-	calib.state = "ready"
+## rises from the bottom (from the song list, or from the settings over it)
+func _calibrate(animate := true) -> void:
+	var swap := func():
+		if settings_open:
+			_set_settings(false)
+		browser.visible = false
+		player.visible = false
+		calib.visible = true
+		calib.state = "ready"
+	if animate:
+		transition.pull(swap, _swipe_colors(browser.current_cover()), Vector2.UP)
+	else:
+		swap.call()

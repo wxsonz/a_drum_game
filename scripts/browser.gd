@@ -32,6 +32,7 @@ const CHIPS_H := 38.0  ## the strip of group chips above the wheel
 const ARC := 30.0  ## how far the middle of the wheel sticks out toward the stage
 const LIST_X := 22.0
 const LIST_W := 560.0
+const LIST_BASE := 186.0  ## where the wheel starts (the group chips, when searching, sit above it)
 const STAGE_X := 612.0
 const PREVIEW_DELAY := 0.15  ## s resting on a song before its preview starts
 const PREVIEW_LEN := 22.0
@@ -89,7 +90,7 @@ var _cover_bad := {}  ## song dir -> modified time of a cover that wouldn't load
 var _cover_mtime := {}  ## song dir -> modified time of the loaded cover
 var _cover_used := {}  ## song dir -> when its cover was last asked for (ms), to drop the oldest
 var pending_focus := ""  ## song to show when the browser comes back (clicked notice mid-song)
-const COVER := 184.0
+const COVER := 216.0
 const COVER_MAX := 640  ## px, longest side kept in memory
 ## covers kept loaded at once. Scrolling the whole library used to keep every cover (~1-2 MB
 ## each): memory climbed by hundreds of MB. Past this, the least recently drawn are dropped and
@@ -166,7 +167,7 @@ func _ready() -> void:
 			_wv.draw.connect(_draw_list_layer)
 	search = LineEdit.new()
 	search.placeholder_text = "Search songs, artists, series"
-	search.position = Vector2(LIST_X + 32.0, 40)
+	search.position = Vector2(LIST_X + 32.0, 106)
 	search.size = Vector2(LIST_W - ARC - 4.0 - 72.0, 36)
 	search.add_theme_font_size_override("font_size", 16)
 	search.add_theme_font_override("font", UI.face(UI.REG))
@@ -549,9 +550,6 @@ func _gui_input(event: InputEvent) -> void:
 						_open_menu(h[2], h[3])
 					"nav":
 						match h[2]:
-							"progress":
-								var cur_p = _selected()
-								progress.emit(cur_p if cur_p else {}, course)
 							"diagnose":
 								var cur_d = _selected()
 								diagnose.emit(cur_d if cur_d else {}, course)
@@ -902,6 +900,9 @@ static func density_color(nps: float) -> Color:
 const MARQUEE_PAUSE := 1.4  ## s the start of a long line stays put before it moves
 const MARQUEE_SPEED := 70.0  ## px/s
 const MARQUEE_GAP := 70.0  ## px between the end of the line and its next pass
+const PAN_PAUSE := 1.5  ## s a title that doesn't fit rests at each end before it pans
+const PAN_SPEED := 45.0  ## px/s, its slow ping-pong
+const PAN_FADE := 24.0  ## px of soft fade at both clip edges
 var _glyph_x := {}  ## "size|text" -> x of each character's left edge (+ the total at the end)
 
 
@@ -952,6 +953,59 @@ func _marquee(text: String, pos: Vector2, size: int, col: Color, width: float, f
 				draw_string(fnt, pos + Vector2(gx, 0), text[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(col, col.a * k))
 		if first >= 0:
 			draw_string(fnt, pos + Vector2(ox + xs[first], 0), text.substr(first, last - first + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+## One copy of a line that doesn't fit: it rests at its start, pans slowly to its end, rests,
+## and pans back (ping-pong), fading out at both clip edges. The clock restarts when the
+## selection changes, as the marquee's does.
+func _pan_text(text: String, pos: Vector2, size: int, col: Color, width: float, f := UI.REG) -> void:
+	if text == "":
+		return
+	var total := UI.tw(text, size, f)
+	if total <= width:
+		UI.text(self, text, pos, size, col, f)
+		return
+	var key := "%d|%d|%s" % [f, size, text]
+	var fnt := UI.face(f)
+	if not _glyph_x.has(key):
+		if _glyph_x.size() > 64:
+			_glyph_x.clear()
+		var xs0 := PackedFloat32Array([0.0])
+		var run := 0.0
+		for ch in text:
+			run += fnt.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+			xs0.append(run)
+		_glyph_x[key] = xs0
+	var xs: PackedFloat32Array = _glyph_x[key]
+	var travel := total - width
+	var leg := travel / PAN_SPEED
+	var ph := fposmod(Time.get_ticks_msec() / 1000.0 - changed_at, PAN_PAUSE * 2.0 + leg * 2.0)
+	var off := travel
+	if ph < PAN_PAUSE:
+		off = 0.0
+	elif ph < PAN_PAUSE + leg:
+		off = (ph - PAN_PAUSE) * PAN_SPEED
+	elif ph < PAN_PAUSE * 2.0 + leg:
+		off = travel
+	else:
+		off = travel - (ph - PAN_PAUSE * 2.0 - leg) * PAN_SPEED
+	var first := -1
+	var last := -1
+	for i in text.length():
+		var gx := xs[i] - off
+		var gw := xs[i + 1] - xs[i]
+		if gx + gw < 0.0 or gx > width:
+			continue
+		if gx >= PAN_FADE and gx + gw <= width - PAN_FADE:
+			if first < 0:
+				first = i
+			last = i
+			continue
+		var k := minf(clampf(gx / PAN_FADE, 0.0, 1.0), clampf((width - gx - gw) / PAN_FADE, 0.0, 1.0))
+		if k > 0.0:
+			draw_string(fnt, pos + Vector2(gx, 0), text[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(col, col.a * k))
+	if first >= 0:
+		draw_string(fnt, pos + Vector2(xs[first] - off, 0), text.substr(first, last - first + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 
 func _beat() -> float:
@@ -1013,7 +1067,7 @@ func _grid_built(key: String, g: Dictionary) -> void:
 
 
 func _list_top() -> float:
-	return 118.0 + (CHIPS_H if heads.size() > 1 else 0.0)
+	return LIST_BASE + (CHIPS_H if heads.size() > 1 else 0.0)
 
 
 func _draw_bg_layer() -> void:
@@ -1054,7 +1108,7 @@ func _draw() -> void:
 		_draw_stage(s, W, H, beat)
 	else:
 		UI.text(self, "No songs match. Backspace clears the filters.", Vector2(LIST_X + ARC, H / 2.0), 18, C_MIST)
-	_draw_nav(W)
+	_draw_nav()
 	_draw_menu()
 	_draw_tooltip(W, H)
 	if _help:
@@ -1095,7 +1149,7 @@ func _draw_header(W: float) -> void:
 	UI.text(self, "TAIKO PRACTICE", Vector2(LIST_X + 26, 28), 11, Color(C_PAPER, 0.8), UI.CAPS)
 	var right := LIST_X + LIST_W - ARC - 4.0
 	# the search box
-	var box := Rect2(LIST_X, 40, right - LIST_X, 36)
+	var box := Rect2(LIST_X, 106, right - LIST_X, 36)
 	var focus := search.has_focus()
 	UI.plate(self, box, Color(1, 1, 1, 0.1 if focus else 0.06), Color(C_GOLD, 0.9) if focus else Color(1, 1, 1, 0.16), 8.0)
 	UI.icon(self, "search", box.position + Vector2(17, 18), 15.0, C_GOLD if focus else C_MIST)
@@ -1103,14 +1157,14 @@ func _draw_header(W: float) -> void:
 	if search.text != "":
 		var hot: bool = _hover == "search_clear:0"
 		if hot:
-			draw_rect(Rect2(box.end.x - 34, 44, 28, 28), Color(1, 1, 1, 0.1))
-		UI.icon(self, "close", Vector2(box.end.x - 20, 58), 12.0, C_PAPER if hot else C_MIST)
-		_hits.append([Rect2(box.end.x - 36, 40, 36, 36), "search_clear", 0])
+			draw_rect(Rect2(box.end.x - 34, 110, 28, 28), Color(1, 1, 1, 0.1))
+		UI.icon(self, "close", Vector2(box.end.x - 20, 124), 12.0, C_PAPER if hot else C_MIST)
+		_hits.append([Rect2(box.end.x - 36, 106, 36, 36), "search_clear", 0])
 	elif not focus:
-		UI.keycap(self, "/", "", box.end.x - 32, 63, Color(C_PAPER, 0.6), Color(0, 0, 0, 0))
+		UI.keycap(self, "/", "", box.end.x - 32, 129, Color(C_PAPER, 0.6), Color(0, 0, 0, 0))
 	# the filters: each one a button with a menu
 	var x := LIST_X
-	var y := 84.0
+	var y := 150.0
 	var cc = _selected()
 	var c = _course_of(cc) if cc else null
 	x = _filter_btn(x, y, "course", "course", course.to_upper(), level_color(c.lv) if c else C_MIST, false)
@@ -1134,9 +1188,8 @@ func _draw_header(W: float) -> void:
 		if _hover == "clear:0":
 			draw_rect(cl, Color(1, 1, 1, 0.1))
 		UI.icon(self, "close", cl.get_center(), 10.0, C_PAPER)
-	UI.text(self, UI.grouped(shown.size()), Vector2(right, 96), 13, C_PAPER, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
-	UI.text(self, "SONG" if shown.size() == 1 else "SONGS", Vector2(right, 106), 8, C_MIST, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	draw_line(Vector2(LIST_X, 113), Vector2(right, 113), Color(1, 1, 1, 0.1), 1.0)
+	UI.text(self, "%s %s" % [UI.grouped(shown.size()), "SONG" if shown.size() == 1 else "SONGS"], Vector2(right, 167), 10, Color(C_PAPER, 0.75), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_line(Vector2(LIST_X, 180), Vector2(right, 180), Color(1, 1, 1, 0.1), 1.0)
 
 
 ## a filter button: icon, its value, a chevron. Returns the x after it.
@@ -1274,11 +1327,11 @@ func _draw_menu() -> void:
 		_hits.insert(0, [row, "item", i])
 
 
-# ---------- the buttons top right ----------
+# ---------- the buttons under the title ----------
 
-const NAV := [["progress", "progress", "Progress"], ["diagnose", "diagnose", "Diagnose"], ["skins", "skin", "Skins"], ["calibrate", "calibrate", "Calibrate"], ["settings", "settings", "Settings"], ["help", "help", ""]]
+const NAV := [["diagnose", "diagnose", "Diagnose"], ["skins", "skin", "Skins"], ["calibrate", "calibrate", "Calibrate"], ["settings", "settings", "Settings"], ["help", "help", ""]]
 const TIPS := {
-	"nav:progress": ["Your scores and runs over time", "H"], "nav:diagnose": ["What's really going wrong when you practise", "G"],
+	"nav:diagnose": ["What's really going wrong when you practise", "G"],
 	"nav:skins": ["Change how notes and the lane look", "S"], "nav:calibrate": ["Tap along to set your timing offset", "F2"],
 	"nav:settings": ["Volume, timing, theme and display", "F4"], "nav:help": ["All the keys", "F1"],
 	"menu:course": ["Difficulty", "← →"], "menu:stars": ["Only songs with these star levels", "1–0"], "menu:cat": ["Only songs in one category", "C"],
@@ -1289,21 +1342,18 @@ const TIPS := {
 }
 
 
-func _draw_nav(W: float) -> void:
-	var x := W - 44.0
-	var y := 10.0
-	for i in range(NAV.size() - 1, -1, -1):
+## the other screens, in the left column under the title: two rows, three then two
+func _draw_nav() -> void:
+	for i in NAV.size():
 		var n: Array = NAV[i]
-		var w: float = 34.0 if n[2] == "" else 36.0 + UI.tw(n[2], 13)
-		x -= w
-		var r := Rect2(x, y, w, 30)
+		var w: float = 40.0 if n[2] == "" else 46.0 + UI.tw(n[2], 12)
+		var r := Rect2(LIST_X + (i % 3) * 126.0, 38.0 + (i / 3) * 32.0, w, 28.0)
 		var hot: bool = _hover == "nav:" + n[0]
-		UI.plate(self, r, Color(C_GOLD, 0.2) if hot else Color(C_BG.darkened(0.2), 0.55), Color(C_GOLD, 0.8) if hot else Color(1, 1, 1, 0.14), 6.0)
-		UI.icon(self, n[1], Vector2(x + 17.0, y + 15.0), 15.0, C_GOLD if hot else Color(C_PAPER, 0.85))
+		UI.plate(self, r, Color(C_GOLD, 0.18) if hot else Color(C_BG.darkened(0.2), 0.5), Color(C_GOLD, 0.8) if hot else Color(1, 1, 1, 0.13), 6.0)
+		UI.icon(self, n[1], Vector2(r.position.x + 17.0, r.position.y + 14.0), 14.0, C_GOLD if hot else Color(C_PAPER, 0.85))
 		if n[2] != "":
-			UI.text(self, n[2], Vector2(x + 30.0, y + 20.0), 13, C_PAPER if hot else Color(C_PAPER, 0.8))
+			UI.text(self, n[2], Vector2(r.position.x + 30.0, r.position.y + 19.0), 12, C_PAPER if hot else Color(C_PAPER, 0.8))
 		_hits.append([r, "nav", n[0]])
-		x -= 6.0
 
 
 ## after a short rest on a button: what it does, and its key
@@ -1311,16 +1361,11 @@ func _draw_tooltip(W: float, H: float) -> void:
 	if _help or _hover == "" or _bar_drag or not _menu.is_empty() or Time.get_ticks_msec() / 1000.0 - _hover_since < 0.35:
 		return
 	var tip: Array = TIPS.get(_hover, [])
-	if _hover.begins_with("seek"):
-		tip = ["Click to jump the preview here", ""]
-	elif _hover.begins_with("radar"):
-		var s = _selected()
-		var c = _course_of(s) if s else null
-		if c and c.has("rt"):
-			var parts := PackedStringArray()
-			for i in FACTOR_NAMES.size():
-				parts.append("%s %.1f" % [FACTOR_NAMES[i], c.rt[i + 1]])
-			tip = ["  ·  ".join(parts), ""]
+	if _hover.begins_with("seek"):  # the density bar: its numbers, and that a click jumps the preview
+		var ss = _selected()
+		var sc = _course_of(ss) if ss else null
+		if sc:
+			tip = ["Average %.1f/s  ·  peak %d/s  ·  longest 1/4 %d  ·  click to jump" % [sc.avg, roundi(sc.pk), roundi(sc.st)], ""]
 	if tip.is_empty():
 		return
 	var m := get_local_mouse_position()
@@ -1510,7 +1555,7 @@ func _draw_group_chips() -> void:
 		kinds.append([kind, name, cnt, w])
 	var left := LIST_X + 4.0
 	var right := LIST_X + LIST_W - ARC - 8.0
-	var y := 118.0
+	var y := LIST_BASE
 	var first := 0  # slide until the lit chip fits
 	while first < cur:
 		var used := 0.0
@@ -1795,12 +1840,53 @@ func _cover_art(info: Array, card: Rect2, a: float) -> void:
 		UI.text(self, info[1], card.get_center() + Vector2(0, 30), 96, Color(C_PAPER, 0.8 * a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-const STAGE_DY := -26.0  ## the stage is laid out from y = 80 and drawn this much higher
+const STAGE_PAD := 10.0  ## the playback panel's top edge
+const PANEL_H := 42.0  ## and its height
+const LADDER_H := 58.0  ## a course ladder cell
+const DENSITY_H := 40.0  ## the density bar
+const RUNS_H := 36.0  ## the runs strip
+const PLAY_H := 44.0  ## the PLAY button
 const RADAR_LABELS := ["SPD", "STM", "RHY", "CLR", "RDG", "SPL"]  # FACTOR_NAMES, short
 
 
+## the preview: bars that bounce on the chart's beat while it plays, the song's title, its time,
+## and a pause / resume button (M does the same)
+func _draw_preview_panel(s: Dictionary, x0: float, w: float, beat: float) -> void:
+	var e := _blk(0)
+	var r := Rect2(x0 + (1.0 - e) * 12.0, STAGE_PAD, w, PANEL_H)
+	var live: bool = preview.playing and not preview.stream_paused and not paused and preview_id == int(s.id)
+	UI.plate(self, r, Color(C_BG.darkened(0.2), 0.55 * e), Color(1, 1, 1, 0.12 * e), 10.0)
+	var shape := [1.0, 0.52, 0.78, 0.4, 0.66]
+	for i in shape.size():
+		var k: float = 0.22 if not live else 0.22 + 0.78 * beat * shape[i]
+		var bh := maxf(3.0, 25.0 * k)
+		draw_rect(Rect2(r.position.x + 18.0 + i * 8.0, r.get_center().y - bh / 2.0, 4.5, bh), Color(C_GOLD, (0.95 if live else 0.35) * e))
+	var tx := r.position.x + 18.0 + shape.size() * 8.0 + 10.0
+	_pan_text(s.title, Vector2(tx, r.position.y + 26.0), 14, Color(C_PAPER, (0.95 if live else 0.62) * e), r.end.x - tx - 150.0)
+	var at := _preview_time(s)
+	UI.text(self, "%d:%02d" % [int(at) / 60, int(at) % 60], Vector2(r.end.x - 88.0, r.position.y + 26.0), 15,
+		Color(C_PAPER, (0.95 if live else 0.55) * e), UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+	var pr := Rect2(r.end.x - 54.0, r.position.y + 7.0, 36.0, 28.0)
+	var hot: bool = _hover == "pause:0"
+	_hits.append([pr, "pause", 0])
+	UI.plate(self, pr, Color(C_GOLD, (0.24 if hot else 0.1) * e), Color(C_GOLD, (0.9 if hot else 0.3) * e), 6.0)
+	if paused:
+		UI.icon(self, "play", pr.get_center(), 13.0, Color(C_PAPER, e))
+	else:
+		for i in 2:
+			draw_rect(Rect2(pr.get_center() + Vector2(-5.0 + i * 6.0, -5.0), Vector2(3.4, 10.0)), Color(C_PAPER, e))
+
+
+## where the preview is in the song: the position it holds while it plays or is paused, its own
+## preview point while it isn't
+func _preview_time(s: Dictionary) -> float:
+	if preview_id == int(s.id) and preview.stream != null:
+		return clampf(preview.get_playback_position(), 0.0, maxf(0.0, preview.stream.get_length() - 2.0))
+	var pv = s.get("pv")
+	return maxf(0.0, float(pv) if pv != null else 0.0)
+
+
 func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
-	draw_set_transform(Vector2(0, STAGE_DY))
 	var c = _course_of(s)
 	_ease_stage(0.0, s)  # makes sure _d is there
 	var x0 := STAGE_X
@@ -1810,11 +1896,21 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 	var cv = _cover(s.dir)
 	var key := "%s|%s" % [s.dir, course]
 	var hs: Dictionary = _hist.get(key, {})
+	# the blocks fill the column down to the list's bottom margin, with even gaps: the play row
+	# is anchored there and the song's blocks spread above it
+	var play_y := H - 14.0 - PLAY_H
+	var b_gap := maxf(8.0, (play_y - (STAGE_PAD + PANEL_H) - (COVER + LADDER_H + DENSITY_H + RUNS_H)) / 5.0)
+	var cover_y := STAGE_PAD + PANEL_H + b_gap
+	var ly := cover_y + COVER + b_gap
+	var by := ly + LADDER_H + b_gap
+	var hr_y := by + DENSITY_H + b_gap
+	# the preview, in its panel above the song
+	_draw_preview_panel(s, x0, w, beat)
 	# cover: the next song's art fades in over the one before
-	var e := _blk(0)
-	var card := Rect2(x0 + (1.0 - e) * 22.0, 80.0, COVER, COVER)
-	UI.glow(self, card.get_center(), 260.0, Color(_tint, 0.30 * e))
-	UI.shadow(self, card, 18.0, 0.8 * e)
+	var e := _blk(1)
+	var card := Rect2(x0 + (1.0 - e) * 20.0, cover_y, COVER, COVER)
+	UI.glow(self, card.get_center(), 280.0, Color(_tint, 0.26 * e))
+	UI.shadow(self, card, 16.0, 0.7 * e)
 	var info := [s.dir, str(s.title).left(1).to_upper(), lc]
 	var cst := _xf_touch("cover", info)
 	var ck := _ease_out(cst.t)
@@ -1823,107 +1919,83 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 		_cover_art(info, card, e * ck)
 	else:
 		_cover_art(info, card, e)
-	draw_rect(card, Color(1, 1, 1, 0.22 * e), false, 1.0)
-	UI.brackets(self, card, Color(_tint.lightened(0.2), 0.9 * e), 14.0, 8.0, 2.0)
+	draw_rect(card, Color(1, 1, 1, 0.2 * e), false, 1.0)
+	UI.brackets(self, card, Color(_tint.lightened(0.2), 0.85 * e), 14.0, 8.0, 2.0)
 	# title block: the old title fades out as the new one comes in
-	e = _blk(1)
-	var tx := x0 + COVER + 32.0
-	var tw := w - COVER - 32.0
-	var cat_text := UI.fit(str(s.get("cat", "")).to_upper(), tw - 130.0, 11, UI.CAPS)
-	_xf_text("cat", cat_text, Vector2(tx, 98), 11, Color(C_MIST, e), UI.CAPS)
+	e = _blk(2)
+	var tx := x0 + COVER + 30.0
+	var tw := x0 + w - tx
+	var cat_text := UI.fit(str(s.get("cat", "")).to_upper(), tw - 120.0, 10, UI.CAPS)
+	_xf_text("cat", cat_text, Vector2(tx, cover_y + 20.0), 10, Color(C_MIST, e), UI.CAPS)
 	var prac: float = _d.prac
 	if prac > 0.02:
-		var gx := tx + UI.tw(cat_text, 11, UI.CAPS) + 14.0
-		var tag := Rect2(gx, 84, 92, 19)
+		var gx := tx + UI.tw(cat_text, 10, UI.CAPS) + 12.0
+		var tag := Rect2(gx, cover_y + 8.0, 86, 17)
 		UI.plate(self, tag, Color(C_GOLD, 0.12 * e * prac), Color(C_GOLD, 0.8 * e * prac), 5.0)
-		UI.text(self, "IN PRACTICE", Vector2(gx + 46, 98), 10, Color(C_GOLD, e * prac), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.text(self, "IN PRACTICE", Vector2(gx + 43, cover_y + 20.0), 9, Color(C_GOLD, e * prac), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	var tt := _xf_touch("title", str(s.title))
 	var tk := _ease_out(tt.t)
 	if tk < 1.0:
-		UI.text(self, UI.fit(str(tt.prev), tw, 30, UI.BOLD), Vector2(tx, 142.0 - 6.0 * tk), 30, Color(C_PAPER, e * (1.0 - tk)), UI.BOLD)
-	_marquee(s.title, Vector2(tx, 142.0 + 6.0 * (1.0 - tk)), 30, Color(C_PAPER, e * tk), tw, UI.BOLD)
+		UI.text(self, UI.fit(str(tt.prev), tw, 30, UI.BOLD), Vector2(tx, cover_y + 56.0 - 6.0 * tk), 30, Color(C_PAPER, e * (1.0 - tk)), UI.BOLD)
+	_marquee(s.title, Vector2(tx, cover_y + 56.0 + 6.0 * (1.0 - tk)), 30, Color(C_PAPER, e * tk), tw, UI.BOLD)
 	var st2 := _xf_touch("sub", str(s.get("sub", "")))
 	var sk2 := _ease_out(st2.t)
 	if sk2 < 1.0:
-		UI.text(self, UI.fit(str(st2.prev), tw, 16), Vector2(tx, 169.0 - 4.0 * sk2), 16, Color(C_MIST, e * (1.0 - sk2)))
-	_marquee(s.get("sub", ""), Vector2(tx, 169.0 + 4.0 * (1.0 - sk2)), 16, Color(C_MIST, e * sk2), tw, UI.REG)
-	# ratings and the radar
-	e = _blk(2)
-	UI.text(self, "OFFICIAL", Vector2(tx, 207), 10, Color(C_MIST, e), UI.CAPS)
-	UI.text(self, "★", Vector2(tx, 246), 16, Color(lcd, e))
-	UI.text(self, str(roundi(_d.lv)), Vector2(tx + 22.0, 247), 36, Color(C_PAPER, e), UI.NUM)
-	if c.has("rt"):
-		draw_line(Vector2(tx + 108.0, 196), Vector2(tx + 108.0, 258), Color(1, 1, 1, 0.12 * e), 1.0)
-		UI.text(self, "OUR RATING", Vector2(tx + 128.0, 207), 10, Color(C_MIST, e), UI.CAPS)
-		UI.text(self, "%.1f" % _d.rt0, Vector2(tx + 128.0, 247), 36, Color(C_PAPER, e), UI.NUM)
-		var vals: Array = [_d.rt1, _d.rt2, _d.rt3, _d.rt4, _d.rt5, _d.rt6]
-		_hits.append([Rect2(tx + tw - 150.0, 180.0 + STAGE_DY, 120.0, 110.0), "radar", 0])
-		UI.radar(self, Vector2(tx + tw - 92.0, 232.0), 41.0 * e, vals, RADAR_LABELS, _tint.lightened(0.1), C_PAPER, C_MIST, e)
-	# the difficulty ladder: every course of the song, side by side. Its numbers and bars glide with the
-	# song; the lit cell slides between courses.
+		UI.text(self, UI.fit(str(st2.prev), tw, 15), Vector2(tx, cover_y + 82.0 - 4.0 * sk2), 15, Color(C_MIST, e * (1.0 - sk2)))
+	_marquee(s.get("sub", ""), Vector2(tx, cover_y + 82.0 + 4.0 * (1.0 - sk2)), 15, Color(C_MIST, e * sk2), tw, UI.REG)
+	# the rating on one line — level and course, then ours; resting on it brings the radar
 	e = _blk(3)
-	var ly := 294.0
-	var gap := 6.0
-	var cw := (w - gap * 4.0) / 5.0
+	var ry := cover_y + 120.0
+	var lv_text := str(roundi(_d.lv))
+	UI.text(self, "★", Vector2(tx, ry), 14, Color(lcd, e))
+	UI.text(self, lv_text, Vector2(tx + 18.0, ry + 2.0), 26, Color(C_PAPER, e), UI.NUM)
+	var xr := tx + 18.0 + UI.tw(lv_text, 26, UI.NUM) + 8.0
+	UI.text(self, course.to_upper(), Vector2(xr, ry), 11, Color(C_MIST, e), UI.CAPS)
+	if c.has("rt"):
+		xr += UI.tw(course.to_upper(), 11, UI.CAPS) + 20.0
+		draw_line(Vector2(xr - 10.0, ry - 21.0), Vector2(xr - 10.0, ry + 3.0), Color(1, 1, 1, 0.12 * e), 1.0)
+		UI.text(self, "◆", Vector2(xr, ry - 1.0), 14, Color(_tint.lightened(0.25), e))
+		UI.text(self, "%.1f" % _d.rt0, Vector2(xr + 18.0, ry + 2.0), 26, Color(C_PAPER, e), UI.NUM)
+		_hits.append([Rect2(tx, ry - 30.0, xr - tx + 80.0, 40.0), "rating", 0])
+	# length · BPM · notes, on the line under it
+	var bpm_text: String = str(roundi(_d.b0)) if roundi(_d.b0) == roundi(_d.b1) else "%d–%d" % [roundi(_d.b0), roundi(_d.b1)]
+	var len_s := roundi(_d.len)
+	UI.text(self, "%d:%02d  ·  %s BPM  ·  %d NOTES" % [len_s / 60, len_s % 60, bpm_text, roundi(_d.n)], Vector2(tx, cover_y + 148.0), 12, Color(C_MIST, e), UI.CAPS)
+	# the difficulty ladder: every course of the song side by side, lighter than it was. Its numbers
+	# glide with the song; the lit cell slides between courses.
+	e = _blk(4)
+	var gap := 8.0
+	var cw := (w - gap * (COURSES.size() - 1)) / COURSES.size()
 	for j in COURSES.size():
 		var name: String = COURSES[j]
 		var cc = s.courses.get(name)
 		var dl: Dictionary = _dl.get(name, {"lv": 1.0, "rt": 0.0, "avail": 0.0, "sky": PackedFloat32Array()})
 		var av: float = dl.avail  # 0..1: how much this song has this course
-		var rect := Rect2(x0 + j * (cw + gap), ly + (1.0 - e) * 10.0, cw, 76.0)
+		var rect := Rect2(x0 + j * (cw + gap), ly + (1.0 - e) * 8.0, cw, LADDER_H)
 		var kon: float = _ladder_on.get(name, 0.0)  # 0..1: how lit this course's cell is
 		var hov: bool = cc != null and _hover == "chip:" + name
 		var ccol: Color = C_MIST.lerp(level_color(dl.lv), av)
 		if cc:
-			_hits.append([Rect2(rect.position + Vector2(0, STAGE_DY), rect.size), "chip", name])
-		var base := Color.WHITE.lerp(ccol, kon)
-		var fill_a := lerpf((0.08 if hov else 0.035) * av, 0.34, kon)
-		var line_a := lerpf(lerpf(0.05, 0.2 if hov else 0.09, av), 0.9, kon)
-		UI.plate(self, rect, Color(base, fill_a * e), Color(base, line_a * e), 8.0, Color(base, lerpf(fill_a, 0.06, kon) * e))
+			_hits.append([rect, "chip", name])
+		UI.plate(self, rect, Color(ccol, lerpf(0.03 if not hov else 0.09, 0.17, kon) * av * e), Color(ccol, lerpf(0.1 if hov else 0.06, 0.7, kon) * e), 7.0)
 		if kon > 0.02:
-			draw_rect(Rect2(rect.position.x, rect.position.y, (rect.size.x - 8.0) * kon, 2.0), Color(ccol.lightened(0.2), kon * e))
-		UI.text(self, name.to_upper(), Vector2(rect.position.x + 12, rect.position.y + 20), 11, Color(C_MIST.lerp(C_PAPER, kon), lerpf(0.4, 1.0, av) * e), UI.CAPS)
+			draw_rect(Rect2(rect.position.x, rect.position.y, (rect.size.x - 6.0) * kon, 2.0), Color(ccol.lightened(0.2), kon * e))
+		UI.text(self, name.to_upper(), Vector2(rect.position.x + 12, rect.position.y + 18), 10, Color(C_MIST.lerp(C_PAPER, kon), lerpf(0.45, 1.0, av) * e), UI.CAPS)
 		if av < 0.98:
-			UI.text(self, "—", Vector2(rect.position.x + 12, rect.position.y + 56), 26, Color(C_MIST, 0.3 * (1.0 - av) * e), UI.NUM)
+			UI.text(self, "—", Vector2(rect.position.x + 12, rect.position.y + 46), 22, Color(C_MIST, 0.3 * (1.0 - av) * e), UI.NUM)
 		if av < 0.02:
 			continue
 		var ia := av * e
-		UI.text(self, "★", Vector2(rect.position.x + 12, rect.position.y + 55), 12, Color(ccol, lerpf(0.8, 1.0, kon) * ia))
-		UI.text(self, str(roundi(dl.lv)), Vector2(rect.position.x + 28, rect.position.y + 58), 30, Color(C_PAPER, lerpf(0.8, 1.0, kon) * ia), UI.NUM)
+		UI.text(self, "★", Vector2(rect.position.x + 12, rect.position.y + 45), 10, Color(ccol, lerpf(0.8, 1.0, kon) * ia))
+		UI.text(self, str(roundi(dl.lv)), Vector2(rect.position.x + 26, rect.position.y + 48), 22, Color(C_PAPER, lerpf(0.75, 1.0, kon) * ia), UI.NUM)
 		if dl.rt > 0.05:
-			UI.text(self, "◆ %.1f" % dl.rt, Vector2(rect.end.x - 12, rect.position.y + 20), 10, Color(C_MIST, 0.9 * ia), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-		var nb: int = dl.sky.size()  # its density, small
-		if nb > 0:
-			var sx := rect.position.x + cw * 0.46
-			var sw := cw * 0.54 - 12.0
-			for b in nb:
-				var nps: float = dl.sky[b]
-				var bh := maxf(1.0, minf(1.0, nps / 16.0) * 26.0 * e)
-				draw_rect(Rect2(sx + b * sw / nb, rect.end.y - 12.0 - bh, maxf(1.0, sw / nb - 1.0), bh), Color(density_color(nps), lerpf(0.6, 0.95, kon) * ia))
-	# density over the song: one bar coloured by notes a second (it morphs when the course changes),
-	# with the preview's playhead
-	e = _blk(4)
-	var by := 398.0
-	var bh := 30.0
-	UI.text(self, "NOTE DENSITY", Vector2(x0, 384), 10, Color(C_MIST, e), UI.CAPS)
-	# the preview's play / pause: on the song bar's label line, right after "NOTE DENSITY"
-	var pbtn := Rect2(x0 + UI.tw("NOTE DENSITY", 10, UI.CAPS) + 12.0, 373.0, 24.0, 22.0)
-	_hits.append([Rect2(pbtn.position + Vector2(0, STAGE_DY), pbtn.size), "pause", 0])
-	var phot: bool = _hover == "pause:0"
-	UI.plate(self, pbtn, Color(C_GOLD, (0.22 if phot else 0.08) * e), Color(C_GOLD, (0.9 if phot else 0.34) * e), 5.0)
-	var pc := pbtn.get_center()
-	if paused:
-		UI.icon(self, "play", pc, 12.0, Color(C_PAPER, e))
-	else:
-		for i in 2:
-			draw_rect(Rect2(pc + Vector2(-5.0 + i * 6.0, -5.0), Vector2(3.4, 10.0)), Color(C_PAPER, e))
-	var key_w := 64.0
-	var kx := x0 + w - key_w
-	UI.text(self, "NOTES / SECOND", Vector2(kx - 10, 384), 10, Color(C_MIST, 0.8 * e), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	for q in 16:
-		draw_rect(Rect2(kx + q * key_w / 16.0, 378, key_w / 16.0 + 0.5, 5), Color(density_color(q), e))
+			UI.text(self, "◆ %.1f" % dl.rt, Vector2(rect.end.x - 10, rect.position.y + 20), 9, Color(C_MIST, 0.9 * ia), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	# the song's density over time (coloured by notes a second, morphing with the course), with the
+	# preview's playhead; a click on it starts the preview from there
+	e = _blk(5)
+	var bh := DENSITY_H
 	var prog := -1.0
-	if preview.playing and int(s.id) == preview_id and c.len > 0:
+	if preview_id == int(s.id) and preview.stream != null and c.len > 0:
 		prog = clampf(preview.get_playback_position() / float(c.len), 0.0, 1.0)
 	draw_rect(Rect2(x0, by, w, bh), Color(0, 0, 0, 0.35 * e))
 	var nsky := _d_sky.size()
@@ -1944,89 +2016,68 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 		var px := x0 + prog * w
 		draw_line(Vector2(px, by - 5), Vector2(px, by + bh + 5), Color(C_PAPER, 0.95), 2.0)
 		draw_colored_polygon(PackedVector2Array([Vector2(px - 4, by - 9), Vector2(px + 4, by - 9), Vector2(px, by - 3)]), Color(C_PAPER, 0.95))
-	_hits.append([Rect2(x0, by + STAGE_DY, w, bh), "seek", 0])
-	if _hover == "seek:0" and prog >= 0.0:  # where a click would land
+	_hits.append([Rect2(x0, by, w, bh), "seek", 0])
+	if _hover == "seek:0":  # where a click would land
 		var hx: float = clampf(get_local_mouse_position().x, x0, x0 + w)
 		draw_line(Vector2(hx, by), Vector2(hx, by + bh), Color(C_PAPER, 0.55), 1.0)
 		var hs_t := int((hx - x0) / w * float(c.len))
 		UI.text(self, "%d:%02d" % [hs_t / 60, hs_t % 60], Vector2(hx, by - 4.0), 11, C_PAPER, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
-	var len_s := roundi(_d.len)
-	UI.text(self, "0:00", Vector2(x0, by + bh + 17), 10, Color(C_MIST, e), UI.CAPS)
-	UI.text(self, "%d:%02d" % [len_s / 120, (len_s / 2) % 60], Vector2(x0 + w / 2.0, by + bh + 17), 10, Color(C_MIST, e), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-	UI.text(self, "%d:%02d" % [len_s / 60, len_s % 60], Vector2(x0 + w, by + bh + 17), 10, Color(C_MIST, e), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	# the numbers
-	e = _blk(5)
-	var facts := [
-		["NOTES", str(roundi(_d.n * e))],
-		["BPM", str(roundi(_d.b0)) if roundi(_d.b0) == roundi(_d.b1) else "%d–%d" % [roundi(_d.b0), roundi(_d.b1)]],
-		["AVERAGE /S", "%.1f" % (_d.avg * e)],
-		["PEAK /S", str(roundi(_d.pk * e))],
-		["LONGEST 1/4", str(roundi(_d.st * e))],
-		["LENGTH", "%d:%02d" % [len_s / 60, len_s % 60]],
-	]
-	for i in facts.size():
-		var fx := x0 + i * (w / 6.0)
-		if i > 0:
-			draw_line(Vector2(fx - 12, 484), Vector2(fx - 12, 524), Color(1, 1, 1, 0.09 * e), 1.0)
-		UI.text(self, facts[i][1], Vector2(fx, 506), 24, Color(C_PAPER, e), UI.NUM)
-		UI.text(self, facts[i][0], Vector2(fx, 523), 10, Color(C_MIST, e), UI.CAPS)
-	# your runs on this chart: the lamp's colour glides, its name and the line under it crossfade, the
-	# numbers count, the sparkline fades into the next one
+	# your runs on this chart, on one line; a click (or H) opens Progress
 	e = _blk(6)
-	var hr := Rect2(x0, 538.0 + (1.0 - e) * 8.0, w, 96.0)
+	var hr := Rect2(x0, hr_y + (1.0 - e) * 8.0, w, RUNS_H)
 	var hov_h := _hover == "history:0"
-	_hits.append([Rect2(hr.position + Vector2(0, STAGE_DY), hr.size), "history", 0])
-	var lamp := int(hs.get("lamp", 0))
-	var lcol := Color(_lamp_col.r, _lamp_col.g, _lamp_col.b, 1.0)
-	UI.plate(self, hr, Color(1, 1, 1, (0.07 if hov_h else 0.04) * e), Color(1, 1, 1, (0.2 if hov_h else 0.1) * e), 10.0)
-	draw_rect(Rect2(hr.position.x, hr.position.y + 4.0, 3.0, hr.size.y - 8.0), Color(lcol, _lamp_col.a * e))
-	UI.text(self, "YOUR RUNS  ·  %s" % Settings.layout().to_upper(), Vector2(hr.position.x + 20, hr.position.y + 22), 10, Color(C_MIST, e), UI.CAPS)
-	_xf_text("lamp", History.LAMP_NAMES[lamp], Vector2(hr.position.x + 20, hr.position.y + 52), 22, Color(lcol, e) if lamp > 0 or _lamp_col.a > 0.5 else Color(C_MIST, e), UI.NUM)
-	var runs_line := "No runs yet  ·  play it once" if hs.is_empty() else "%d run%s  ·  last %s" % [hs.runs, "" if hs.runs == 1 else "s", UI.stamp(hs.last)]
-	_xf_text("runs", runs_line, Vector2(hr.position.x + 20, hr.position.y + 76), 12, Color(C_MIST, e))
-	UI.text(self, "BEST SCORE", Vector2(hr.position.x + 232, hr.position.y + 22), 10, Color(C_MIST, e), UI.CAPS)
-	UI.text(self, UI.grouped(roundi(_d.best)) if _d.best >= 0.5 else "–", Vector2(hr.position.x + 232, hr.position.y + 50), 21, Color(C_PAPER, e), UI.NUM)
-	UI.text(self, "BEST GOOD %", Vector2(hr.position.x + 232, hr.position.y + 68), 10, Color(C_MIST, e), UI.CAPS)
-	UI.text(self, "%.1f%%" % _d.acc if _d.acc >= 0.05 else "–", Vector2(hr.position.x + 232, hr.position.y + 87), 15, Color(C_PAPER, e), UI.NUM)
-	var spark := Rect2(hr.position.x + 366.0, hr.position.y + 30.0, hr.size.x - 366.0 - 22.0, 40.0)
+	_hits.append([hr, "history", 0])
+	UI.plate(self, hr, Color(1, 1, 1, (0.06 if hov_h else 0.03) * e), Color(1, 1, 1, (0.18 if hov_h else 0.08) * e), 8.0)
+	draw_rect(Rect2(hr.position.x, hr.position.y + 4.0, 3.0, hr.size.y - 8.0), Color(_lamp_col.r, _lamp_col.g, _lamp_col.b, _lamp_col.a * e))
+	var best := UI.grouped(roundi(_d.best)) if _d.best >= 0.5 else "–"
+	var good := "%.1f%%" % _d.acc if _d.acc >= 0.05 else "–"
+	var runs_line := "Not played yet  ·  play it once" if hs.is_empty() else "Best %s  ·  GOOD %s  ·  %d run%s  ·  last %s" % [best, good, hs.runs, "" if hs.runs == 1 else "s", UI.stamp(hs.last)]
+	_xf_text("runs", runs_line, Vector2(hr.position.x + 20.0, hr.position.y + 23.0), 13, Color(C_PAPER, 0.92 * e))
+	# at its right: the last runs' GOOD % as a small sparkline, then the H chip and a chevron
+	var chip_w := maxf(22.0, UI.tw("H", 11, UI.CAPS) + 14.0)
+	var chip_x := hr.end.x - 34.0 - chip_w
 	var recent: Array = hs.get("recent", [])
-	var sp := _xf_touch("spark", recent)
-	var spk := _ease_out(sp.t)
-	var spark_col := Color(_tint.lightened(0.15), e)
-	if spk < 1.0 and sp.prev.size() > 0:
-		UI.spark(self, spark, sp.prev, Color(spark_col, spark_col.a * (1.0 - spk)), 40.0, 100.0)
-	if recent.size() > 0:
-		UI.spark(self, spark, recent, Color(spark_col, spark_col.a * spk), 40.0, 100.0)
-	_xf_text("sparklabel", "GOOD %% · LAST %d RUN%s" % [recent.size(), "" if recent.size() == 1 else "S"] if recent.size() > 0 else "",
-		Vector2(spark.position.x, hr.position.y + 22), 10, Color(C_MIST, e), UI.CAPS)
-	UI.text(self, "H  PROGRESS", Vector2(hr.end.x - 16, hr.end.y - 10), 9, Color(C_MIST, (0.9 if hov_h else 0.5) * e), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	# play, and the practice speed
+	if not hs.is_empty() and not recent.is_empty():
+		var vals: Array = recent.slice(maxi(0, recent.size() - 10))
+		var sw := minf(120.0, chip_x - 28.0 - (hr.position.x + 20.0))
+		if sw >= 40.0:
+			UI.spark(self, Rect2(chip_x - 14.0 - sw, hr.position.y + 9.0, sw, 18.0), vals, Color(_tint.lightened(0.15), 0.9 * e), 40.0, 100.0)
+	UI.keycap(self, "H", "", chip_x, hr.position.y + 23.0, Color(C_PAPER, (0.95 if hov_h else 0.75) * e), Color(0, 0, 0, 0))
+	UI.text(self, "›", Vector2(hr.end.x - 14.0, hr.position.y + 25.0), 18, Color(C_PAPER, (0.95 if hov_h else 0.55) * e), UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+	# play, and the practice speed on the same line
 	e = _blk(7)
-	var py := 650.0 + (1.0 - e) * 8.0
+	var py := play_y + (1.0 - e) * 8.0
 	var hover := _hover.begins_with("play")
-	var btn := Rect2(x0, py, 270.0, 40.0)
-	_hits.append([Rect2(btn.position + Vector2(0, STAGE_DY), btn.size), "play", 0])
+	var btn := Rect2(x0, py, 250.0, PLAY_H)
+	_hits.append([btn, "play", 0])
 	UI.glow(self, btn.get_center(), 190.0, Color(C_DON, 0.16 * beat * e))
 	UI.plate(self, btn, Color(C_DON.lightened(0.14 if hover else 0.0), e), Color(1, 1, 1, (0.28 + beat * 0.5) * e), 12.0, Color(C_DON.darkened(0.3), e))
-	UI.icon(self, "play", btn.position + Vector2(26, 20), 15.0, Color(1, 1, 1, e))
-	UI.text(self, "PLAY", Vector2(btn.position.x + 44, btn.position.y + 26), 17, Color(1, 1, 1, e), UI.CAPS)
-	var kx2 := UI.keycap(self, "F", "", btn.end.x - 80, btn.position.y + 27, Color(1, 1, 1, e), Color(1, 1, 1, 0))
-	UI.keycap(self, "J", "", kx2 - 12, btn.position.y + 27, Color(1, 1, 1, e), Color(1, 1, 1, 0))
+	UI.icon(self, "play", btn.position + Vector2(26, 22), 15.0, Color(1, 1, 1, e))
+	UI.text(self, "PLAY", Vector2(btn.position.x + 44, btn.position.y + 28), 17, Color(1, 1, 1, e), UI.CAPS)
+	var kx2 := UI.keycap(self, "F", "", btn.end.x - 80, btn.position.y + 29, Color(1, 1, 1, e), Color(1, 1, 1, 0))
+	UI.keycap(self, "J", "", kx2 - 12, btn.position.y + 29, Color(1, 1, 1, e), Color(1, 1, 1, 0))
 	# practice speed: − value +, and a click on the value puts it back to normal
 	var fresh := clampf(1.0 - (Time.get_ticks_msec() / 1000.0 - speed_at) / 1.2, 0.0, 1.0)
 	var off := not is_equal_approx(speed, 1.0)
-	var sx2 := btn.end.x + 24.0
-	UI.text(self, "PRACTICE SPEED", Vector2(sx2, py + 8), 9, Color(C_MIST, e), UI.CAPS)
-	for spec in [[-1, sx2, "minus"], [1, sx2 + 110.0, "plus"]]:
-		var sr := Rect2(spec[1], py + 13.0, 28.0, 26.0)
+	var plus := Rect2(x0 + w - 30.0, py + 8.0, 30.0, 26.0)
+	var minus := Rect2(plus.position.x - 38.0, py + 8.0, 30.0, 26.0)
+	var vr := Rect2(minus.position.x - 84.0, py + 8.0, 76.0, 26.0)
+	for spec in [[-1, minus.position.x, "minus"], [1, plus.position.x, "plus"]]:
+		var sr := Rect2(spec[1], py + 8.0, 30.0, 26.0)
 		var shot: bool = _hover == "speed:%d" % spec[0]
 		UI.plate(self, sr, Color(C_GOLD, 0.25 * e) if shot else Color(1, 1, 1, 0.06 * e), Color(C_GOLD, 0.8 * e) if shot else Color(1, 1, 1, 0.18 * e), 5.0)
 		UI.icon(self, spec[2], sr.get_center(), 11.0, Color(C_PAPER, e))
-		_hits.append([Rect2(sr.position + Vector2(0, STAGE_DY), sr.size), "speed", spec[0]])
-	var vr := Rect2(sx2 + 30.0, py + 13.0, 78.0, 26.0)
-	_hits.append([Rect2(vr.position + Vector2(0, STAGE_DY), vr.size), "speed", 0])
+		_hits.append([sr, "speed", spec[0]])
+	_hits.append([vr, "speed", 0])
 	UI.text(self, "%s×" % ("%.2f" % speed).trim_suffix("0"), vr.get_center() + Vector2(0, 8), 20, Color(C_GOLD if off or fresh > 0.0 else C_PAPER, e), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
-	draw_set_transform(Vector2.ZERO)
+	# resting on the rating: the difficulty radar, a popover over what is under it
+	if _hover == "rating:0" and c.has("rt"):
+		var ra := clampf((Time.get_ticks_msec() / 1000.0 - _hover_since) / 0.12, 0.0, 1.0)
+		var pop := Rect2(tx - 12.0, ry + 12.0, 224.0, 196.0)
+		UI.shadow(self, pop, 16.0, 0.7 * ra)
+		UI.plate(self, pop, Color(C_BG.darkened(0.35), 0.97 * ra), Color(1, 1, 1, 0.2 * ra), 10.0)
+		var vals: Array = [_d.rt1, _d.rt2, _d.rt3, _d.rt4, _d.rt5, _d.rt6]
+		UI.radar(self, pop.position + Vector2(pop.size.x / 2.0, 100.0), 40.0 * ra, vals, RADAR_LABELS, _tint.lightened(0.1), C_PAPER, C_MIST, ra)
 
 
 ## [texture, blur] for a song's cover; null while it loads (on a worker, so scrolling past a

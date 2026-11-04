@@ -36,8 +36,8 @@
 | preview-01 | scripts/browser.gd | worker-1 | - | done | pause / resume the browser preview (M, and a button) |
 | pv-01 | scripts/browser.gd | worker-3 | - | done | a null "pv" in the catalog throws in _preview_pos |
 | swipe-01 | scripts/main.gd | worker-3 | - | done | Progress opens without the page swipe |
-| lean-01 | scripts/browser.gd | worker-1 | - | doing | nav buttons left, playback panel top right, leaner song panel (approved mockup) |
-| pull-01 | scripts/transition.gd, main.gd | worker-4 | - | doing | tool pages pull vertically (data from the top, setup from the bottom); the play flow stays sideways |
+| lean-01 | scripts/browser.gd | worker-1 | - | done | nav buttons left, playback panel top right, leaner song panel (approved mockup) |
+| pull-01 | scripts/transition.gd, main.gd | worker-4 | - | done | tool pages pull vertically (data from the top, setup from the bottom); the play flow stays sideways |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
