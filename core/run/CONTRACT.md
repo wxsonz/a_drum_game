@@ -25,7 +25,7 @@ Starts the run from `CMD_START`, keeps its song time, and ends it.
   `Ura`; 0 when none matches. `from` = max(1, start.from); `to`, `speed`,
   `alternate`, `autoplay` copied; `offset_s` = offset_ms / 1000.0.
 - **B3** On that start: `start_s` = t of the first course measure with
-  m >= from (measure 0 when none) minus (`play.lead_s` +
+  m >= from (the course's first measure when none) minus (`play.lead_s` +
   `start.extra_lead_s`). `end_s` = course end_s + `play.end_pad_s`, or,
   when to > 0, the t of the first measure with m > to (if there is one).
   `start_audio_s` = start_s - chart.offset_s. `now_s` = start_s.
@@ -33,7 +33,7 @@ Starts the run from `CMD_START`, keeps its song time, and ends it.
   `phase` = PLAYING, `started_now` 1. `has_now` on this tick is ignored.
 - **B4** In PLAYING, on later ticks with `has_now`: `now_s` =
   now_audio_s + chart.offset_s.
-- **B5** Then, in PLAYING: with `input.stop`: phase OVER, `forfeit` 1,
+- **B5** Then, in PLAYING (the start tick included, right after B3): with `input.stop`: phase OVER, `forfeit` 1,
   `ended_now` 1. Else when now_s > end_s + `play.over_pad_s`: phase OVER,
   `ended_now` 1.
 - **B6** `has_start` outside WAITING and `stop` outside PLAYING are
