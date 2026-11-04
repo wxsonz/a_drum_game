@@ -28,8 +28,8 @@ extends Node
 ##  - the physics tick: the test calls Player._physics_process(0.004) if the script has one (the
 ##    switched player), else Player._process(0.004) (the old one): one call per tick, 250 UPS,
 ##    with the engine's own calls of both turned off.
-##  - hits: Player._hit(colour "d"|"k", hand "L"|"R"|"", t) is called like old_run.gd does, t =
-##    audio_s + chart.offset - offset_ms / 1000 * speed. Keys can't do it: a replay's hands don't
+##  - hits: Player._hit(colour "d"|"k", hand "L"|"R"|"", t) is called with t = the replay's audio_s,
+##    unchanged: the core does the calibration. Keys can't do it: a replay's hands don't
 ##    fit any of the six layouts, and a "-" hand is no key. ONE function does it, _press().
 ##  - Esc (CMD_STOP) is a real InputEventKey sent to Player._input.
 ##  - the replay's `alternate` is --layout: "kddk" (alternating) or "kkdd" (not), set in
@@ -187,7 +187,7 @@ func _check_pin_run(name: String) -> void:
 				"CMD_HIT":
 					if player.run != null and player.results == null and not stopped:
 						_press(player, "d" if a[0] == "don" else "k", "" if a[1] == "-" else a[1],
-							float(a[2]) + chart.offset - float(offset_ms) / 1000.0 * speed)
+							float(a[2]))
 				"CMD_STOP":
 					if player.run != null and player.results == null:
 						_esc(player)
