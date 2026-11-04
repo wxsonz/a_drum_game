@@ -1,18 +1,21 @@
 extends SceneTree
-## Mockups of a redesigned song browser ("street print"): four variations (D mixes A, B and C), two songs each, as 1280x720 PNGs (and D once at 1920x1080).
+## Mockups of a redesigned song browser ("street print"): five variations (D mixes A, B and C; E is D polished), two songs each
+## (E also a third, with a very long title), as 1280x720 PNGs (and D and E once at 1920x1080).
 ## Design only, static frames: no input, nothing here is used by the game. Real data (catalog, ratings, covers),
 ## the game's own faces (UI) and theme (Palette, the Mono preset: ink / paper / greys), and the browser's own
 ## helpers for the two colours the screen may use: the cover's palette (Browser._palette_of / _tint_of) and the
 ## course colour (Browser.level_color). Everything else on screen is ink, paper or grey.
 ##   MOCK_OUT=DIR godot --path . --display-driver x11 --rendering-driver opengl3 --script res://tools/mock_browser.gd
 ## (under xvfb-run: it needs a renderer to take the pictures; see the task card for the memory limit and
-## XDG_DATA_HOME). Writes DIR/mock_A_1.png, mock_A_2.png, mock_B_1.png ... mock_D_2.png, mock_D_1_1080.png (DIR defaults to user://).
+## XDG_DATA_HOME). Writes DIR/mock_A_1.png, mock_A_2.png, mock_B_1.png ... mock_E_3.png, mock_D_1_1080.png, mock_E_1_1080.png (DIR defaults to user://).
+## MOCK_ONLY=E (or A,B ...) draws only those variations.
 
 const OUT_W := 1280
 const OUT_H := 720
 const COURSE := "Oni"
 ## two songs with covers of different colours and different levels, so the colours are seen to follow them
 const PICKS := ["Genkai Toppa × Survivor", "Cirno’s Perfect Math Class -⑨th Anniversary Version-"]
+const PICK_LONG := "DANZEN! Futari wa Pretty Cure ～Yuiitsumuni no Hikaritachi～"  ## E's third frame: a title that fills more than two lines
 const ROWS_BEFORE := 6
 const ROWS_AFTER := 9
 
@@ -38,24 +41,30 @@ func _initialize() -> void:
 	var sheet := Sheet.new()
 	sheet.theme_colours = _theme
 	vp.add_child(sheet)
-	for v in ["A", "B", "C", "D"]:
-		for i in frames.size():
+	var only := OS.get_environment("MOCK_ONLY")
+	for v in ["A", "B", "C", "D", "E"]:
+		if only != "" and not only.split(",").has(v):
+			continue
+		for i in (frames.size() if v == "E" else 2):  # the third song is E's alone
 			sheet.show_frame(v, frames[i])
 			await process_frame
 			await process_frame
 			var path := out.path_join("mock_%s_%d.png" % [v, i + 1])
 			vp.get_texture().get_image().save_png(path)
 			print("saved ", path)
-	# D again at 1920x1080: the same 1280x720 design, drawn by a bigger viewport (text re-rasterised, not stretched)
+	# D and E again at 1920x1080: the same 1280x720 design, drawn by a bigger viewport (text re-rasterised, not stretched)
 	vp.size = Vector2i(1920, 1080)
 	vp.size_2d_override = Vector2i(OUT_W, OUT_H)
 	vp.size_2d_override_stretch = true
-	sheet.show_frame("D", frames[0])
-	for k in 3:
-		await process_frame
-	var big := out.path_join("mock_D_1_1080.png")
-	vp.get_texture().get_image().save_png(big)
-	print("saved ", big)
+	for v in ["D", "E"]:
+		if only != "" and not only.split(",").has(v):
+			continue
+		sheet.show_frame(v, frames[0])
+		for k in 3:
+			await process_frame
+		var big := out.path_join("mock_%s_1_1080.png" % v)
+		vp.get_texture().get_image().save_png(big)
+		print("saved ", big)
 	quit()
 
 
@@ -80,20 +89,24 @@ func _prepare() -> Array:
 		var ka: float = -a.courses[COURSE].lv
 		var kb: float = -b.courses[COURSE].lv
 		return ka < kb if ka != kb else a.title.naturalnocasecmp_to(b.title) < 0)
+	var picks := PICKS.duplicate()
+	picks.append(PICK_LONG)
 	var runs := [
 		{"runs": 7, "lamp": 4, "best": 612340, "acc": 96.4, "last": Time.get_unix_time_from_datetime_string("2026-11-03T20:15:00"),
 			"recent": [84.0, 88.5, 87.2, 91.0, 93.4, 92.8, 96.4]},
 		{"runs": 3, "lamp": 3, "best": 884100, "acc": 88.1, "last": Time.get_unix_time_from_datetime_string("2026-11-01T09:40:00"),
 			"recent": [79.5, 84.0, 88.1]},
+		{"runs": 12, "lamp": 2, "best": 701250, "acc": 91.7, "last": Time.get_unix_time_from_datetime_string("2026-10-29T22:05:00"),
+			"recent": [86.0, 90.2, 89.5, 92.1, 90.8, 91.7]},
 	]
-	var pv := [58.0, 23.0]
+	var pv := [58.0, 23.0, 41.0]
 	var frames: Array = []
-	for n in PICKS.size():
+	for n in picks.size():
 		var at := -1
 		for i in pool.size():
-			if pool[i].dir == PICKS[n]:
+			if pool[i].dir == picks[n]:
 				at = i
-		assert(at >= 0, "song not in the catalog: " + PICKS[n])
+		assert(at >= 0, "song not in the catalog: " + picks[n])
 		var first := maxi(0, at - ROWS_BEFORE)
 		var rows: Array = []
 		for k in range(first, mini(pool.size(), at + ROWS_AFTER + 1)):
@@ -105,7 +118,7 @@ func _prepare() -> Array:
 		var sel: Dictionary = rows[at - first]
 		var length: float = sel.c.len
 		frames.append({"s": sel.s, "c": sel.c, "lc": sel.lc, "cv": sel.cv, "rows": rows, "sel": at - first, "total": pool.size(),
-			"hist": runs[n], "prac": sel.prac, "course": COURSE, "speed": 1.0 if n == 0 else 0.85,
+			"hist": runs[n], "prac": sel.prac, "course": COURSE, "speed": [1.0, 0.85, 1.15][n],
 			"pv_t": pv[n], "pv_prog": pv[n] / length, "beat": 0.7})
 	return frames
 
@@ -160,6 +173,7 @@ class Sheet extends Control:
 	var tint: Color  ## the cover's colour
 	var pal: Array = []  ## the cover's palette [[colour, share]]
 	var dot_tex: ImageTexture
+	var pan_cut := false  ## E: a line that does not fit is drawn as the game draws it at rest (its end fading out where the pan starts), not cut with …
 
 	func _init() -> void:
 		size = Vector2(1280, 720)
@@ -195,6 +209,10 @@ class Sheet extends Control:
 				_c()
 			"D":
 				_d()
+			"E":
+				pan_cut = true
+				_e()
+				pan_cut = false
 
 	# ---------- small tools ----------
 
@@ -249,6 +267,79 @@ class Sheet extends Control:
 				x += pitch
 			y += pitch * 0.5
 			row += 1
+
+	## the same dots, clipped by `pts` as a print is clipped by its cut: a dot over an edge is cut by it, none spills out. One
+	## colour, one regular grid (staggered rows, which is a 45 degree screen), the radius stepping with `fall`
+	func halftone_in(pts: PackedVector2Array, pitch: float, rmax: float, fall: Callable, col: Color) -> void:
+		var bb := Rect2(pts[0], Vector2.ZERO)
+		for p in pts:
+			bb = bb.expand(p)
+		bb = bb.grow(rmax)
+		var row := 0
+		var y := bb.position.y
+		while y <= bb.end.y:
+			var x := bb.position.x + (pitch * 0.5 if row % 2 == 1 else 0.0)
+			while x <= bb.end.x:
+				var p := Vector2(x, y)
+				var r: float = rmax * float(fall.call(p))
+				if r > 0.6:
+					var gap := _edge_gap(p, pts)
+					if gap >= r:
+						draw_texture_rect(dot_tex, Rect2(p - Vector2(r, r), Vector2(r, r) * 2.0), false, col)
+					elif gap > -r:
+						var ring := PackedVector2Array()
+						for k in 20:
+							ring.append(p + Vector2.from_angle(TAU * k / 20.0) * r)
+						for piece in Geometry2D.intersect_polygons(ring, pts):
+							fill(piece, col)
+				x += pitch
+			y += pitch * 0.5
+			row += 1
+
+	## how far inside `pts` the point is (negative: outside)
+	func _edge_gap(p: Vector2, pts: PackedVector2Array) -> float:
+		var best := INF
+		for i in pts.size():
+			best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i], pts[(i + 1) % pts.size()])))
+		return best if Geometry2D.is_point_in_polygon(p, pts) else -best
+
+	## a line that does not fit `w` as the game draws it at rest (Browser._pan_text): drawn from its start, the end fading out over
+	## PAN_FADE px at the clip, which is where the pan begins
+	func cut_text(s: String, x: float, y: float, w: float, sz: int, col: Color, f := UI.REG) -> void:
+		if s == "" or col.a <= 0.0:
+			return
+		if UI.tw(s, sz, f) <= w:
+			tx(s, x, y, sz, col, f)
+			return
+		var fnt := UI.face(f)
+		var xs := PackedFloat32Array([0.0])  # each character's left edge as the whole string sets it (kerning included)
+		for i in s.length():
+			xs.append(fnt.get_string_size(s.left(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x)
+		var fade := 24.0
+		var first := -1
+		var last := -1
+		for i in s.length():
+			var gx := xs[i]
+			var gw := xs[i + 1] - xs[i]
+			if gx > w:
+				break
+			if gx + gw <= w - fade:
+				if first < 0:
+					first = i
+				last = i
+				continue
+			var k := clampf((w - gx - gw) / fade, 0.0, 1.0)
+			if k > 0.0:
+				draw_string(fnt, Vector2(x + gx, y), s[i], HORIZONTAL_ALIGNMENT_LEFT, -1, sz, Color(col, col.a * k))
+		if first >= 0:
+			draw_string(fnt, Vector2(x + xs[first], y), s.substr(first, last - first + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+	## text that must fit `w`: cut with … (the other variations), or cut as the game's pan would at rest (E)
+	func ftx(s: String, x: float, y: float, w: float, sz: int, col: Color, f := UI.REG) -> void:
+		if pan_cut:
+			cut_text(s, x, y, w, sz, col, f)
+		else:
+			tx(UI.fit(s, w, sz, f), x, y, sz, col, f)
 
 	## the cover (or, without one, a plate with the initial) drawn in polygon `pts`; r is where the square crop sits
 	func cover_fill(pts: PackedVector2Array, r: Rect2, cv: Variant, mod := Color.WHITE) -> void:
@@ -372,7 +463,7 @@ class Sheet extends Control:
 			var bh := maxf(3.0, 20.0 * (0.22 + 0.78 * d.beat * shape[i]))
 			draw_rect(Rect2(x + 22.0 + i * 8.0, y + 16.0 - bh / 2.0, 4.5, bh), bars)
 		var t0 := x + 22.0 + shape.size() * 8.0 + 10.0
-		tx(UI.fit(d.s.title, w - (t0 - x) - 120.0, SM), t0, y + 21.0, SM, col)
+		ftx(d.s.title, t0, y + 21.0, w - (t0 - x) - 120.0, SM, col)
 		var at := int(d.pv_t)
 		tx("%d:%02d" % [at / 60, at % 60], x + w - 62.0, y + 21.0, SM, col, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 		fill(para(x + w - 52.0, y + 6.0, x + w - 24.0, y + 26.0, 4.0), Color(col, 0.16))
@@ -545,8 +636,8 @@ class Sheet extends Control:
 		fill(shifted(strip, Vector2(6, 6)), pal[0][0])
 		fill(strip, paper)
 		cover_fill(para(36, yc - 15, 66, yc + 15, 6), Rect2(36, yc - 15, 30, 30), d.cv)
-		tx(UI.fit(d.s.title, 330.0, SM, UI.BOLD), 84, yc - 2.0, SM, ink, UI.BOLD)
-		tx(UI.fit(d.s.get("sub", ""), 290.0, XS), 84, yc + 15.0, XS, Color(ink, 0.65))
+		ftx(d.s.title, 84, yc - 2.0, 330.0, SM, ink, UI.BOLD)
+		ftx(d.s.get("sub", ""), 84, yc + 15.0, 290.0, XS, Color(ink, 0.65))
 		tx(level_text(), 440, yc - 2.0, SM, ink, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 		if rating() >= 0.0:
 			tx("◆ %.1f" % rating(), 440, yc + 15.0, XS, Color(ink, 0.65), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -767,4 +858,117 @@ class Sheet extends Control:
 		radar(Vector2(436, bt + 70.0), 34.0, paper, mist, tint)
 		runs(548, bt + 22.0, 150.0, paper, mist, tint.lightened(0.2))
 		play_row(432, ph - 56.0, paper, ink, paper)
+		draw_set_transform(Vector2.ZERO)
+
+	# ---------- E: D polished ----------
+
+	## D with the top cleaned, the paper used and the foot given an edge. The cover has a clean slanted cut (no dots); the
+	## slab's halftone stays inside it, clipped by its edges, one ink-tinted course colour on one regular grid. The five
+	## courses and the facts (length, BPM, notes) moved up from the band onto the paper under the artist line, in one row of
+	## columns (the facts as three columns of the same make: a label over a number), the course columns as wide as
+	## "NORMAL" needs. The band keeps the density, the radar, your runs and PLAY, is shorter, and sits inside a paper rim
+	## so the poster has a bottom edge. The paper's blocks (title, courses and facts) are spread over it with equal gaps,
+	## whether the title takes one line or two; a third line is not drawn: the second one is cut as the game cuts a long
+	## line at rest (see cut_text).
+	func _e() -> void:
+		var sel_y0 := 312.0
+		var sel_y1 := 368.0
+		wall(sel_y0, sel_y1)
+		var pw := 730.0
+		var ph := 664.0
+		var centre := Vector2(862.0, 366.0)
+		var rot := deg_to_rad(-2.0)
+		var o := centre - Vector2(pw / 2.0, ph / 2.0).rotated(rot)
+		draw_set_transform(o, rot)
+		fill(shifted(para(0, 0, pw, ph, 0.0), Vector2(14, 12)), Color(0, 0, 0, 0.55))
+		fill(para(0, 0, pw, ph, 0.0), paper.darkened(0.05))
+		var pi := ink
+		var pd := Color(ink, 0.6)
+		var slant := 0.171
+		var mx := 34.0  ## the paper's side margin
+		# 1. the cover in the poster's corner: a clean slanted cut, nothing printed beside it
+		var cover_h := 270.0
+		var cvp := PackedVector2Array([Vector2(0, 0), Vector2(290, 0), Vector2(290.0 - slant * cover_h, cover_h), Vector2(0, cover_h)])
+		cover_fill(cvp, Rect2(0, -15, 300, 300), d.cv)
+		# 2. the slab: the level on the course colour; its dots (ink-tinted course colour, smooth, regular) clipped by its edges
+		var sx0 := 420.0
+		var sx1 := 660.0
+		var slab := PackedVector2Array([Vector2(sx0, 0), Vector2(sx1, 0), Vector2(sx1 - slant * cover_h, cover_h), Vector2(sx0 - slant * cover_h, cover_h)])
+		fill(slab, cc)
+		halftone_in(slab, 14.0, 6.2, func(p): return clampf(p.y / cover_h * 0.8 + (p.x - (sx0 - slant * cover_h)) / (sx1 - sx0) * 0.5 - 0.38, 0.0, 1.0), cc.lerp(ink, 0.3))
+		tx(level_text(), 528, 216, HERO, pi, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+		tx(String(d.course).to_upper(), 442, 34, XS, pi, UI.CAPS)
+		if rating() >= 0.0:
+			tx("◆ %.1f" % rating(), 440, 58, SM, pi, UI.NUM)
+			tx("OUR RATING", 440 + UI.tw("◆ %.1f " % rating(), SM, UI.NUM) + 4.0, 58, XS, Color(pi, 0.7), UI.CAPS)
+		# 3. the foot: a dark band inside a paper rim; its height, and so the paper's, is known before the paper is laid out
+		var rim_w := 12.0
+		var band_h := 118.0
+		var bt := ph - rim_w - band_h
+		var lead := 18.0  ## the ink dots that grow into the band
+		# 4. the paper: the title block, then the courses and facts, equal gaps
+		var wrap_w := pw - 2.0 * mx
+		var tsz := TITLE  ## the title steps down from 52 until it sits in two lines; one that cannot is 52 and cut
+		var lines := UI.wrap(str(d.s.title), wrap_w, tsz, UI.BOLD)
+		for sz in [52, 50, 48, 46]:
+			var trial := UI.wrap(str(d.s.title), wrap_w, sz, UI.BOLD)
+			var fits := trial.size() <= 2
+			for t in trial:
+				fits = fits and UI.tw(t, sz, UI.BOLD) <= wrap_w
+			if fits:
+				tsz = sz
+				lines = trial
+				break
+		var n := mini(lines.size(), 2)
+		var group_h := 90.0 + 54.0 * (n - 1)  ## the tag line's top to the artist line's foot
+		var stats_h := 60.0
+		var gap := (bt - lead - cover_h - group_h - stats_h) / 3.0
+		var c0 := cover_h + gap + 14.0  ## the category line's baseline
+		var cat_s := UI.fit(str(d.s.get("cat", "")).to_upper(), 400.0, XS, UI.CAPS)
+		tx(cat_s, mx, c0, XS, pd, UI.CAPS)
+		if d.prac:
+			var gx := mx + UI.tw(cat_s, XS, UI.CAPS) + 16.0
+			fill(para(gx, c0 - 14.0, gx + 98.0, c0 + 4.0, 6.0), pi)
+			tx("IN PRACTICE", gx + 52.0, c0 - 1.0, XS, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		var by := c0 + 46.0
+		for i in n:
+			var s: String = lines[i]
+			if i == 1 and lines.size() > 2:
+				s = " ".join(lines.slice(1))
+			cut_text(s, mx, by, wrap_w, tsz, pi, UI.BOLD)
+			by += 54.0
+		by -= 54.0
+		cut_text(str(d.s.get("sub", "")), mx + 2.0, by + 26.0, wrap_w, SM, Color(pi, 0.7))
+		# 5. the courses and the facts, one row of columns
+		var ty := by + 26.0 + 4.0 + gap
+		var cp := 80.0  ## a course column: "NORMAL" is 57 px wide
+		for j in COURSES.size():
+			var name: String = COURSES[j]
+			var cd = d.s.courses.get(name)
+			var on: bool = name == d.course
+			var cx := mx + j * cp
+			if on:
+				fill(para(cx - 6.0, ty, cx + cp - 14.0, ty + stats_h, 8.0), cc)
+			var c1 := ink if on else (pi if cd else Color(pd, 0.5))
+			tx(name.to_upper(), cx + 4.0, ty + 16.0, XS, c1, UI.CAPS)
+			tx(str(int(cd.lv)) if cd else "—", cx + 4.0, ty + 38.0, SM, c1, UI.NUM)
+			if cd and cd.has("rt"):
+				tx("◆ %.1f" % cd.rt[0], cx + 4.0, ty + 54.0, XS, ink if on else pd, UI.CAPS)
+		var fp := 74.0
+		var fx0 := pw - mx - 3.0 * fp + 8.0
+		draw_line(Vector2(fx0 - 22.0 + 6.0, ty), Vector2(fx0 - 22.0, ty + stats_h), Color(pi, 0.25), 1.0)
+		var l := int(d.c.len)
+		var facts := [["LENGTH", "%d:%02d" % [l / 60, l % 60]], ["BPM", bpm_text()], ["NOTES", str(int(d.c.n))]]
+		for j in facts.size():
+			var fx := fx0 + j * fp
+			tx(facts[j][0], fx, ty + 16.0, XS, pd, UI.CAPS)
+			tx(facts[j][1], fx, ty + 38.0, SM, pi, UI.NUM)
+		# 6. the band: ink dots grow into it, then the density and PLAY on the left, the radar, your runs
+		halftone_in(PackedVector2Array([Vector2(rim_w, bt - lead), Vector2(pw - rim_w, bt - lead), Vector2(pw - rim_w, bt), Vector2(rim_w, bt)]), 12.0, 5.5,
+			func(p): return clampf((p.y - (bt - lead)) / lead, 0.0, 1.0), pi)
+		fill(PackedVector2Array([Vector2(rim_w, bt), Vector2(pw - rim_w, bt), Vector2(pw - rim_w, bt + band_h), Vector2(rim_w, bt + band_h)]), Color(ink, 0.97))
+		density(Rect2(mx, bt + 14.0, 296.0, 32.0), Color(paper, 0.4), cc)
+		play_row(mx, bt + band_h - 14.0 - 44.0, paper, ink, paper)
+		radar(Vector2(436, bt + band_h / 2.0), 30.0, paper, mist, tint)
+		runs(548, bt + 22.0, 150.0, paper, mist, tint.lightened(0.2))
 		draw_set_transform(Vector2.ZERO)
