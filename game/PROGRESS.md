@@ -43,9 +43,9 @@
 | mock-02 | tools/mock_browser.gd | worker-4 | - | done | mockup D: B poster + A difficulty slab + C bottom band |
 | mock-03 | tools/mock_browser.gd | worker-4 | - | done | mockup E: clean top (no scattered dots), courses and facts moved up under the title |
 | kit-01 | scripts/ui.gd, palette.gd, tools/mock_browser.gd | worker-4 | - | done | street-print kit from mockup E (step 1 of the redesign) |
-| browser-e | scripts/browser.gd | worker-4, then qa-1 | kit-01 | todo | the browser rebuilt as mockup E; the poster drifts very slowly; selected row = "ink tab" (the human, not the paper strip) |
-| run-e | scripts/run_page.gd, spots.gd | worker-1, then qa | kit-01 | todo | run page as a scorecard poster |
-| diagnose-e | scripts/diagnose_page.gd | worker-5, then qa | kit-01 | todo | diagnose as a case file |
+| browser-e | scripts/browser.gd | worker-4, then qa-1 | kit-01 | doing | the browser rebuilt as mockup E; the poster drifts very slowly; selected row = "ink tab" (the human, not the paper strip) |
+| run-e | scripts/run_page.gd, spots.gd | worker-1, then qa | kit-01 | doing | run page as a scorecard poster |
+| diagnose-e | scripts/diagnose_page.gd | worker-5, then qa | kit-01 | doing | diagnose as a case file |
 | wave 2 | settings, skins, calibrate, play HUD | - | browser-e | todo | each its own shape; the play HUD last. Transitions keep their dots (the human likes them there) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
