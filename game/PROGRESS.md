@@ -25,7 +25,7 @@
 | switch-01 | scripts/player.gd | qa, then worker | qa-1 | working (acceptance test) | CONVERT-7 step 2; stacked on bridge-01 |
 | run-02 | core/run/ | worker | - | done | include by path (no_engine) |
 | pin-fix-01 | tests/pin/ | qa | - | done | harness: field order, exact doubles |
-| check-03 | tools/check/ | worker | worker-3 | working | dump_complete over whole runs |
+| check-03 | tools/check/ | worker | - | QA (queued) | dump_complete over whole runs |
 | library-01 | tests/pin/ | qa | qa-2 | working | every library chart, both parsers |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
