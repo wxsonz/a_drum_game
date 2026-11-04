@@ -29,6 +29,7 @@
 | library-01 | tests/pin/ | qa | - | done | 2459/2476 identical; 17 differ by 1 ulp in scroll |
 | switch-02 | scripts/player.gd | worker, then qa (test _press) | - | done | QA's 3 engine-side findings |
 | cleanup-01 | scripts/player.gd | worker, then qa | - | done | CONVERT-7 step 4 (stubs/ removed by the manager) |
+| ups-01 | project.godot, engine/godot/, tools/ | worker-3, then qa | - | doing | G-005: 1000 UPS (the human feels 250) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
