@@ -16,7 +16,7 @@ from `godot --dump-extension-api` for Godot 4.7). Built into
 - **B1** `open(files: Dictionary, chart_path: String, log_dir: String) ->
   String`: files maps `judge.csv`, `course.csv`, `play.csv`, `chart.tja`
   to PackedByteArray. Frees any earlier block, allocates
-  `core_memory_size()`, `core_init` (seed 0, ups 250). Returns "" or the
+  `core_memory_size()`, `core_init` (seed 0, ups 1000, G-005). Returns "" or the
   error text. With log_dir != "", starts `<log_dir>/replay-YYYYMMDD-HHMMSS
   .txt` (never over an existing file: then `-1`, `-2`... before `.txt`): `build <BUILD_ID>`, `seed 0`, `chart <chart_path>`. The caller passes
   chart_path as a file path tools/run can read (globalized, not `res://`).

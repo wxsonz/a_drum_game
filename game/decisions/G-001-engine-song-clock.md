@@ -7,7 +7,7 @@
 The engine side owns the song clock (`scripts/song_clock.gd`: the audio
 position being *heard*). Before every tick it sends `CMD_TIME audio_s`, and
 every drum key arrives as `CMD_HIT color hand audio_s`, stamped the moment
-the key reached the game. The core runs at a fixed 250 UPS, but it never
+the key reached the game. The core runs at a fixed UPS (1000, G-005), but it never
 derives song time from `tick × dt`. All times inside a run are song seconds
 in `double`, taken from those commands and from the chart.
 

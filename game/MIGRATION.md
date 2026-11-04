@@ -51,7 +51,7 @@ Several need the real library.
 | `scripts/calibrate.gd` | calibration taps | engine side, stays | - | kept: measures engine latency (G-001) |
 | `scripts/skin.gd`, `skin_page.gd`, `argon.gd`, `look.gd` | skins and the lane's look | engine side, stays | `tests/box_test.gd`, `mix_test.gd` | kept: drawing, sound |
 | `scripts/ui.gd`, `palette.gd`, `fader.gd`, `transition.gd`, `sounds.gd`, `stats.gd`, `debug_report.gd` | drawing kit, colours, swipes, sounds, overlays, reports | engine side, stays | - | kept: engine side |
-| `main.tscn`, `project.godot`, `play.sh` | the project | stays at the root | - | kept: G-003 (physics ticks set to 250 at the switch) |
+| `main.tscn`, `project.godot`, `play.sh` | the project | stays at the root | - | kept: G-003 (physics ticks set to 250 at the switch, 1000 after it: G-005) |
 | `tests/*.gd`, `tests/*.tscn`, `tests/parse_all.*` | the old tests | stay | `make old-tests` | kept: old tests (CONVERT-1); `slip_test.gd` retired at cleanup-01 (it drove the deleted rules; covered by score B3/B4, route B1/B7, `pin_run_slips`) |
 | `tools/rate_all.gd`, `rate_dump.gd`, `rating_calibrate.py` | rating tools | stay | - | kept: G-002 |
 | `tools/covers.py`, `tools/vkey/`, `tools/vtest.sh` | cover finder, virtual keyboard tests | stay | - | kept: tools, not the game (CONVERT-9, G-002) |

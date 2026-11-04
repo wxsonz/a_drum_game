@@ -45,7 +45,7 @@ The whole block (`core_memory_size()`) is about 7.9 MB, one per run.
 | Field | Type | Unit | Readers | Meaning |
 |---|---|---|---|---|
 | `core.tick` | `uint64_t` | ticks | tools | ticks run since init; a step counter only (G-001) |
-| `core.dt_s` | `double` | s | - | seconds per tick (1 / 250); no system uses it |
+| `core.dt_s` | `double` | s | - | seconds per tick (1 / UPS); no system uses it |
 | `core.seed` | `uint64_t` | - | - | the seed from the config; nothing is random yet |
 | `core.arena_data` | `t_arena` | - | data, chart | see Memory |
 | `core.arena_tick` | `t_arena` | - | route, during a tick | see Memory |

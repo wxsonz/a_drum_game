@@ -1,8 +1,8 @@
 # TICK.md: tick rate and order
 
 ## Tick rate (TICK-6)
-- UPS: 250 (a miss or a branch decision lands within 4 ms of its moment)
-- Godot: Physics Ticks per Second = 250
+- UPS: 1000 (G-005: a miss, a branch decision or an autoplay hit lands within 1 ms of its moment)
+- Godot: Physics Ticks per Second = 1000
 - Model: fixed. Song time doesn't come from the tick: the engine sends
   `CMD_TIME` before every tick and stamps every `CMD_HIT` (G-001).
 

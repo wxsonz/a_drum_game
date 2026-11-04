@@ -15,7 +15,7 @@ One table of every `game/FIELDS.md` field, shared by dump, `set` and
 [--dump-at T]... [--dump-every N] [--dump-fields PREFIX...]`
 - **B1** Reads `judge.csv`, `course.csv`, `play.csv` from DIR and the
   chart (`--chart`, else the replay's `chart` line, relative to the
-  replay's folder) as `chart.tja`. core_init with ups 250, seed (replay's
+  replay's folder) as `chart.tja`. core_init with ups 1000 (G-005), seed (replay's
   `seed`, else `--seed`, else 0). On failure prints `error: <text>`,
   exits 1.
 - **B2** Replay (CHECK-3 + G-004): `build X`, `seed N`, `chart PATH`, then
