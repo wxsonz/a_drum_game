@@ -1,0 +1,44 @@
+// pin_chart_branch_some: branches with only some of N, E, M; odd BRANCHSTART lines
+TITLE:branch some
+BPM:140
+COURSE:Oni
+LEVEL:10
+#START
+#N
+1010,
+1010,
+#BRANCHSTART
+#M
+1111,
+#N
+2020,
+2020,
+#BRANCHEND
+1020,
+#SECTION
+#BPMCHANGE 160
+#BRANCHSTART R, 5 , 8
+#E
+#SCROLL 2
+1010,
+#BRANCHSTART P,50
+#E
+1,
+#M
+11,
+,
+#BRANCHSTART
+#N
+1010,
+#BRANCHEND
+1111,
+#BRANCHSTART x,1,2,3
+#BPMCHANGE 100
+#N
+1111,
+#M
+2222,
+1010,
+#E
+50000008,
+#END

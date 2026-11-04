@@ -1,0 +1,39 @@
+// pin_chart_odd_numbers: trailing commas, 1e, spaces, tabs, signs, bad numbers
+TITLE:odd numbers
+BPM:150,
+OFFSET:+1.5,
+COURSE:Oni
+LEVEL:  7  
+BPM: 1e
+#START
+1020,
+#BPMCHANGE 1e
+1111,
+#BPMCHANGE 210,
+1111,
+#BPMCHANGE   180   
+1111,
+#BPMCHANGE	120
+1111,
+#BPMCHANGE abc
+1111,
+#BPMCHANGE .5e2
+1111,
+#BPMCHANGE 1_0
+1111,
+#SCROLL 2,
+#MEASURE 3,/4,
+1111,
+#SCROLL   1.5e0
+#MEASURE  4 / 4
+1111,
+#MEASURE 4/4,
+#SCROLL 1e
+1111,
+#DELAY 1e
+#DELAY 0.5,
+#DELAY x
+1111,
+1 0 2 0 , 
+1,0,2
+#END

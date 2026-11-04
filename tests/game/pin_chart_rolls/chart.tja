@@ -1,0 +1,22 @@
+// pin_chart_rolls: rolls, big rolls, balloons, an unclosed roll, a stray 8, A/B notes
+TITLE:rolls
+BPM:120
+COURSE:Oni
+LEVEL:6
+BALLOON:6 12
+#START
+5008,
+6008,
+1020,
+7008,
+9008,
+8000,
+1050,
+5,
+5005,
+60000008,
+AB00,
+a1b2,
+1C2D,
+50000000,
+#END

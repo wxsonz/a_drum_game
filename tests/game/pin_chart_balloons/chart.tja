@@ -1,0 +1,31 @@
+// pin_chart_balloons: BALLOON: written in odd ways
+TITLE:balloons
+BPM:120
+BALLOON:99
+COURSE:Hard
+LEVEL:5
+BALLOON:3, 1e,  7 ,,0,-4,8
+#START
+7008,
+7008,
+7008,
+7008,
+7008,
+7008,
+7008,
+7008,
+7008,
+#END
+COURSE:Oni
+LEVEL:8
+BALLOON:2,2
+#START
+7008,
+7008,
+7008,
+#END
+COURSE:Edit
+BALLOON:
+#START
+7008,
+#END

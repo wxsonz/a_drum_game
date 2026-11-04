@@ -1,0 +1,13 @@
+﻿OFFSET: -1.25 
+// pin_chart_bom_offset: UTF-8 BOM before the first key, CRLF line ends, OFFSET, // comments
+TITLE:bom
+BPM:100
+COURSE:Oni
+LEVEL:4
+#START
+1020, // first measure
+// a whole comment line
+
+3040,
+  1 1 1 1  ,
+#END

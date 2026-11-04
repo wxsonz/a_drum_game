@@ -1,0 +1,34 @@
+// pin_chart_branch_all: two groups with N, E and M all written (p and r), #SECTION
+TITLE:branch all
+BPM:120
+COURSE:Oni
+LEVEL:9
+#START
+1020,
+1010,
+#SECTION
+#BRANCHSTART p,70,90
+#N
+1111,
+2222,
+#E
+1212,
+1010,
+#M
+2121,
+2020,
+#BRANCHEND
+#GOGOSTART
+1020,
+#GOGOEND
+#BRANCHSTART r,10,25
+#SECTION
+#N
+1010,
+#E
+5008,
+#M
+7008,
+#BRANCHEND
+1111,
+#END

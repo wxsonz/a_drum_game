@@ -1,0 +1,39 @@
+// pin_chart_courses: several courses, names, levels, a course with no #START
+TITLE:courses
+SUBTITLE:--made for the test
+BPM:100
+LEVEL:3
+COURSE:Easy
+LEVEL:2
+#START
+1000,
+2000,
+#END
+COURSE:1
+BPM:110
+#START
+1010,
+#END
+COURSE:Hard
+#START
+1020,
+#END
+COURSE:3
+LEVEL:10
+BALLOON:4
+#START
+7008,
+#END
+COURSE:Edit
+LEVEL:10+
+BPM:130,
+#START
+1111,
+#END
+COURSE:Nothing
+LEVEL:1
+COURSE:Foo Bar
+LEVEL:?
+#START
+1,
+#END

@@ -1,0 +1,11 @@
+// pin_chart_sjis: not valid UTF-8, read byte for byte
+TITLE:テスト
+SUBTITLE:あ
+BPM:120
+OFFSET:-0.1
+COURSE:Oni
+LEVEL:5
+#START
+1020, // テ
+3040,
+#END
