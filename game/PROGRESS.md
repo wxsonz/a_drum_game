@@ -46,6 +46,11 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
   core/num/, core/text/, core/chart/. Show the plan first.
 
 ## Known problems
+- Godot test runs can run away in memory (switch-01, 13:16: one godot grew
+  to 47 GB, OOM-killed; a second run had to be killed by hand). Every card
+  that runs Godot says: systemd-run --user --scope -p MemoryMax=3G
+  -p MemorySwapMax=0 timeout 300 godot ... The manager can't kill an
+  agent's process (the permission system blocks it): ask the human.
 - run.speed 0 or less isn't guarded anywhere (autoplay, judge, route
   divide by it). The engine side must never send it; a run contract line
   (refuse or clamp) when convenient.
