@@ -28,18 +28,16 @@ void	branch_update(t_branch *branch, const t_state *state, t_arena *scratch)
 
 	/* 2. resolve active course and bad window */
 	course = chart_course(&state->chart, state->run.course);
-	if (course == NULL)
-	{
-		return ;
-	}
 	dj_bad = data_judge(&state->data, JUDGE_BAD);
-	bad_window = (dj_bad != NULL) ? dj_bad->window_s : 0.0;
+	bad_window = dj_bad->window_s;
 
 	/* 3. decide groups whose time has come */
 	while (branch->next < course->group_count)
 	{
 		const t_chart_group	*group;
+		const t_chart_note	*note;
 		uint32_t			g;
+		uint32_t			note_idx;
 		double				v;
 		uint32_t			i;
 		uint8_t				b;
@@ -47,10 +45,6 @@ void	branch_update(t_branch *branch, const t_state *state, t_arena *scratch)
 
 		g = branch->next;
 		group = chart_group(&state->chart, course, g);
-		if (group == NULL)
-		{
-			break ;
-		}
 		if (state->run.now_s < group->decide_s + bad_window)
 		{
 			break ;
@@ -61,12 +55,9 @@ void	branch_update(t_branch *branch, const t_state *state, t_arena *scratch)
 			i = 0;
 			while (i < state->route.count)
 			{
-				uint32_t			note_idx;
-				const t_chart_note	*note;
-
 				note_idx = state->route.order[i];
 				note = chart_note(&state->chart, course, note_idx);
-				if (note != NULL && note->has_end != 0 &&
+				if (note->has_end != 0 &&
 					note->t_s >= group->section_s &&
 					note->t_s < group->decide_s)
 				{
@@ -85,12 +76,9 @@ void	branch_update(t_branch *branch, const t_state *state, t_arena *scratch)
 			i = 0;
 			while (i < state->route.count)
 			{
-				uint32_t			note_idx;
-				const t_chart_note	*note;
-
 				note_idx = state->route.order[i];
 				note = chart_note(&state->chart, course, note_idx);
-				if (note != NULL && chart_is_hit(note->kind) &&
+				if (chart_is_hit(note->kind) &&
 					note->t_s >= group->section_s &&
 					note->t_s < group->decide_s)
 				{
@@ -102,10 +90,7 @@ void	branch_update(t_branch *branch, const t_state *state, t_arena *scratch)
 					if (grade != JUDGE_NONE)
 					{
 						dj = data_judge(&state->data, grade);
-						if (dj != NULL)
-						{
-							acc_sum += dj->accuracy;
-						}
+						acc_sum += dj->accuracy;
 					}
 				}
 				i++;
