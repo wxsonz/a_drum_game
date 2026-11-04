@@ -108,7 +108,7 @@ func _ready() -> void:
 		return
 	if a.has("progress"):  # --progress [--song ID --course NAME]: the progress screen
 		var found = catalog.filter(func(s): return str(int(s.id)) == str(a.get("song", "")) or s.dir == str(a.get("song", "")))
-		_open_progress(found[0] if found.size() else {}, str(a.get("course", Settings.get_v("course"))))
+		_open_progress(found[0] if found.size() else {}, str(a.get("course", Settings.get_v("course"))), false)
 		return
 	if a.has("song"):
 		var entry = catalog.filter(func(s): return str(int(s.id)) == str(a.song) or s.dir == str(a.song))
@@ -516,13 +516,19 @@ func _on_page_play(dir: String, course_name: String, opts: Dictionary, from: Can
 	_play(e, course_name, opts, null, from)
 
 
-func _open_progress(entry: Dictionary, course_name: String) -> void:
+func _open_progress(entry: Dictionary, course_name: String, swipe := true) -> void:
 	if settings_open:
 		_toggle_settings()
-	browser.visible = false
-	player.visible = false
-	player.stop()
-	progress_page.open_progress(entry, course_name)
+	var cover = browser.cover_for(str(entry.get("dir", ""))) if not entry.is_empty() else null
+	var swap := func():
+		browser.visible = false
+		player.visible = false
+		player.stop()
+		progress_page.open_progress(entry, course_name)
+	if swipe:
+		transition.swipe(swap, _swipe_colors(cover))
+	else:
+		swap.call()
 
 
 func _calibrate() -> void:
