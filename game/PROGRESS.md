@@ -5,16 +5,16 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | worker-2 | working | tests/lib/*.c from B1-B9 |
+| lib-01 | core/lib/ | qa, then worker | qa-2 | QA | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
-| check-01 | tools/check/ | worker | qa-2 | QA | B1-B12 |
+| check-01 | tools/check/ | worker | - | fix (queued) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
-| data-01 | core/data/ | qa, then worker | - | tests done | worker after lib-01 |
+| data-01 | core/data/ | qa, then worker | worker-3 | working | on the lib-01 branch |
 | chart-01 | core/chart/ | qa, then worker | worker-1 | working | must pass pin_chart_* |
-| input-01 | core/input/ | qa, then worker | worker-3 | working | |
+| input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
-| run-01 | core/run/ | qa, then worker | - | tests done | |
-| route-01 | core/route/ | qa, then worker | qa-1 | working | |
+| run-01 | core/run/ | qa, then worker | worker-2 | working | |
+| route-01 | core/route/ | qa, then worker | - | tests done | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
 | judge-01 | core/judge/ | qa, then worker | - | todo | |
 | branch-01 | core/branch/ | qa, then worker | - | todo | |
@@ -29,6 +29,15 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
+
+## Paused (2026-11-04 09:22): the claude-b account (qa-1, qa-2) near its limit
+- No new QA cards until the human says claude-b is back.
+- Branches waiting for QA: input-01 (verify), bridge-01 (write
+  tests/bridge_test.gd, verify), lib-01 (qa-2 had started: resend if no
+  report), check-01 (fix card ready for a worker, then QA).
+- chart-01, data-01, run-01 sit on the lib-01 branch: once lib-01 merges,
+  rebase them onto main. run-01 then needs chart and data merged first.
+- Next QA test cards: autoplay, judge, branch, score, view.
 
 ## Known problems
 - `make check` can't pass until tools/ and tools/check/ exist (START-4);
