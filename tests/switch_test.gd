@@ -463,7 +463,21 @@ func _read_dump(text: String) -> Dictionary:
 func _same(a: String, b: String) -> bool:
 	if a == b:
 		return true
-	return a.is_valid_float() and b.is_valid_float() and float(a) == float(b)
+	if not (a.is_valid_float() and b.is_valid_float()):
+		return false
+	# Godot's float() is not correctly rounded for some 17-digit texts (MIGRATION.md difference 5):
+	# tools/pin_diff reads both in C and compares the doubles exactly (B7).
+	var dir := OS.get_user_data_dir()
+	var fa := dir.path_join("same_a.dump")
+	var fb := dir.path_join("same_b.dump")
+	var f := FileAccess.open(fa, FileAccess.WRITE)
+	f.store_string("v %s\n" % a)
+	f.close()
+	f = FileAccess.open(fb, FileAccess.WRITE)
+	f.store_string("v %s\n" % b)
+	f.close()
+	var root := ProjectSettings.globalize_path("res://").trim_suffix("/")
+	return OS.execute(root.path_join("tools/pin_diff"), [fa, fb], [], true) == 0
 
 
 func _f(d: Dictionary, k: String) -> float:
