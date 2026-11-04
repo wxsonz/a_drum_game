@@ -12,5 +12,5 @@ worker-1    worker   hermes   -                        fuka      reasoning
 worker-2    worker   hermes   -                        fumika    reasoning
 worker-3    worker   agy      gemini-3.8-flash-medium  agy       routine
 qa-1        qa       claude   -                        claude-b  -
-human       human    none     -                        -         -
 qa-2        qa       claude   -                        claude-b  -
+human       human    none     -                        -         -
