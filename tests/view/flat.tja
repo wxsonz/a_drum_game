@@ -1,0 +1,21 @@
+// tests/view/flat.tja: view tests. 120 BPM, 4/4: a measure is 2 s, then 240 BPM (1 s).
+TITLE:view flat
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:7
+BALLOON:3
+#START
+1010,
+2020,
+3040,
+#GOGOSTART
+5008,
+#GOGOEND
+7008,
+#BPMCHANGE 240
+1111,
+#SCROLL 2
+2222,
+1000,
+#END

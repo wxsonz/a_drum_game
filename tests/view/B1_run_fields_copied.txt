@@ -1,0 +1,21 @@
+# B1: the run fields are copied every tick, WAITING or not (not gated by A)
+chart tests/view/flat.tja
+set run.phase 0
+set run.forfeit 1
+set run.alternate 1
+set run.autoplay 1
+set run.from 3
+set run.to 5
+set run.speed 0.5
+set run.now_s -1.5
+set run.start_audio_s -2.25
+run view_update 1
+expect view.phase 0
+expect view.forfeit 1
+expect view.alternate 1
+expect view.autoplay 1
+expect view.from 3
+expect view.to 5
+expect view.speed 0.5
+expect view.now_s -1.5
+expect view.start_audio_s -2.25

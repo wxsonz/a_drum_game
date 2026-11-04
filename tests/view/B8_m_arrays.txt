@@ -1,0 +1,21 @@
+# B8: the per-measure arrays are copied (m 1..m_total)
+chart tests/view/flat.tja
+set run.phase 2
+set run.ended_now 1
+set run.speed 1
+set run.from 1
+set score.m_good[1] 2
+set score.m_good[8] 5
+set score.m_ok[3] 1
+set score.m_bad[5] 4
+set score.m_slip[8] 3
+set score.m_slip[2] 7
+run view_update 1
+expect view.result.m_good[1] 2
+expect view.result.m_good[8] 5
+expect view.result.m_good[4] 0
+expect view.result.m_ok[3] 1
+expect view.result.m_bad[5] 4
+expect view.result.m_slip[8] 3
+expect view.result.m_slip[2] 7
+expect view.result.m_ok[8] 0

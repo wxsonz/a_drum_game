@@ -1,0 +1,8 @@
+# B4: WAITING: no bars are built (A)
+chart tests/view/flat.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+set run.now_s 0
+run view_update 1
+expect view.bars_count 0
+expect view.start_audio_s 6.25

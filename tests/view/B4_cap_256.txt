@@ -1,0 +1,9 @@
+# B4: full list: 256 kept, the rest in bars_dropped (this tick only); first kept is the earliest
+chart tests/view/bars.tja
+set run.phase 1
+set run.now_s 5
+run view_update 2
+expect view.bars_count 256
+expect view.bars_dropped 225
+expect view.bars[0].t_s 2
+expect view.bars[255].t_s 9.96875

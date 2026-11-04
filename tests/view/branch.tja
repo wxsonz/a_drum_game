@@ -1,0 +1,32 @@
+// tests/view/branch.tja: view tests. 120 BPM: a measure is 2 s. Two groups.
+TITLE:view branch
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:9
+#START
+1020,
+#SECTION
+#BRANCHSTART p,70,90
+#N
+1111,
+2222,
+#E
+1212,
+1010,
+#M
+2121,
+2020,
+#BRANCHEND
+1111,
+#SECTION
+#BRANCHSTART r,10,25
+#N
+1010,
+#E
+5008,
+#M
+7008,
+#BRANCHEND
+1111,
+#END

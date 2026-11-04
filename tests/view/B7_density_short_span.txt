@@ -1,0 +1,32 @@
+# B7: a span shorter than 1 s: t1 = t0 + 1 (end_s 0.5 gives span 0..1); note at 1 excluded
+chart tests/view/flat.tja
+set run.started_now 1
+set run.phase 1
+set run.from 1
+set run.end_s 0.5
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.order[6] 6
+set route.order[7] 7
+set route.order[8] 8
+set route.order[9] 9
+set route.order[10] 10
+set route.order[11] 11
+set route.order[12] 12
+set route.order[13] 13
+set route.order[14] 14
+set route.order[15] 15
+set route.order[16] 16
+set route.count 17
+run view_update 1
+expect view.span0_s 0
+expect view.span1_s 1
+expect view.density[0] 82.5
+expect view.density[1] 27.5
+expect view.density[50] 0
+expect view.density[60] 0
+expect view.density[109] 0

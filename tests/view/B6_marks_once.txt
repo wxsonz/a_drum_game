@@ -1,0 +1,8 @@
+# B6: the same marks over 4 ticks are appended once: count stays 2
+chart tests/view/flat.tja
+set score.marks[0].t_s 1.5
+set score.marks[1].t_s 2.5
+set score.marks_count 2
+run view_update 4
+expect view.marks_count 2
+expect view.marks[1].t_s 2.5

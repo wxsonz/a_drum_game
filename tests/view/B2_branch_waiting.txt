@@ -1,0 +1,9 @@
+# B2: WAITING: branch_now is not built (A)
+chart tests/view/branch.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+set run.now_s 3
+set branch.want[0] 3
+run view_update 1
+expect view.branch_now 0
+expect view.start_audio_s 6.25

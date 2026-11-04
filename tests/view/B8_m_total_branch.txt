@@ -1,0 +1,8 @@
+# B8: m_total = 6 for branch.tja
+chart tests/view/branch.tja
+set run.phase 2
+set run.ended_now 1
+set run.speed 1
+set run.from 1
+run view_update 1
+expect view.result.m_total 6

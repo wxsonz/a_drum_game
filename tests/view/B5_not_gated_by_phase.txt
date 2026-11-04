@@ -1,0 +1,9 @@
+# B5: events are built in WAITING too (no A)
+chart tests/view/flat.tja
+set score.judged_count 1
+set score.judged[0].note 1
+set score.judged[0].grade 2
+run view_update 1
+expect view.phase 0
+expect view.events_count 1
+expect view.events[0].note 1

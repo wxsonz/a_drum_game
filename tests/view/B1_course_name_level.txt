@@ -1,0 +1,7 @@
+# B1: if A: the course name and level
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s 0
+run view_update 1
+expect view.course_name Oni
+expect view.course_level 7

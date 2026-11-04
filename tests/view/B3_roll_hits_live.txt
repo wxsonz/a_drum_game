@@ -1,0 +1,28 @@
+# B3: roll_hits follows judge.roll_hits between ticks
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s 8
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.order[6] 6
+set route.order[7] 7
+set route.order[8] 8
+set route.order[9] 9
+set route.order[10] 10
+set route.order[11] 11
+set route.order[12] 12
+set route.order[13] 13
+set route.order[14] 14
+set route.order[15] 15
+set route.order[16] 16
+set route.count 17
+set judge.roll_hits[7] 1
+run view_update 1
+expect view.notes[2].roll_hits 1
+set judge.roll_hits[7] 3
+run view_update 1
+expect view.notes[2].roll_hits 3

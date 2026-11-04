@@ -1,0 +1,7 @@
+# B1: view.chart_offset_s is 0 for a chart with OFFSET 0
+chart tests/view/flat.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+run view_update 1
+expect view.chart_offset_s 0
+expect view.start_audio_s 6.25

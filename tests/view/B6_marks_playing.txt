@@ -1,0 +1,9 @@
+# B6: marks are appended while PLAYING as well
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s 1
+set score.marks[0].t_s 0.5
+set score.marks_count 1
+run view_update 1
+expect view.marks_count 1
+expect view.marks[0].t_s 0.5

@@ -1,0 +1,11 @@
+# B8: result.route = want per group, NONE as N; group_count from the course
+chart tests/view/branch.tja
+set run.phase 2
+set run.ended_now 1
+set run.speed 1
+set run.from 1
+set branch.want[0] 3
+run view_update 1
+expect view.result.group_count 2
+expect view.result.route[0] 3
+expect view.result.route[1] 1

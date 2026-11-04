@@ -1,0 +1,26 @@
+# B3: WAITING: no notes are built (A)
+chart tests/view/flat.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+set run.now_s 0
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.order[6] 6
+set route.order[7] 7
+set route.order[8] 8
+set route.order[9] 9
+set route.order[10] 10
+set route.order[11] 11
+set route.order[12] 12
+set route.order[13] 13
+set route.order[14] 14
+set route.order[15] 15
+set route.order[16] 16
+set route.count 17
+run view_update 1
+expect view.notes_count 0
+expect view.start_audio_s 6.25

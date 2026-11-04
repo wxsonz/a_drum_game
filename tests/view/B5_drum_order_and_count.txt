@@ -1,0 +1,23 @@
+# B5: several drum hits: one DRUM each, in judge.drums order, hits as given
+chart tests/view/flat.tja
+set judge.drums_count 3
+set judge.drums[0].note 6
+set judge.drums[0].hits 1
+set judge.drums[1].note 7
+set judge.drums[1].hits 1
+set judge.drums[2].note 7
+set judge.drums[2].hits 3
+set judge.drums[2].popped 1
+run view_update 1
+expect view.events_count 3
+expect view.events[0].type 1
+expect view.events[0].note 6
+expect view.events[0].kind 4
+expect view.events[0].t_s 6
+expect view.events[0].hits 1
+expect view.events[0].popped 0
+expect view.events[1].note 7
+expect view.events[1].popped 0
+expect view.events[2].note 7
+expect view.events[2].hits 3
+expect view.events[2].popped 1

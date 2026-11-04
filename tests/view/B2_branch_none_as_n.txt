@@ -1,0 +1,6 @@
+# B2: a group not decided yet (want NONE): shown as N
+chart tests/view/branch.tja
+set run.phase 1
+set run.now_s 8.5
+run view_update 1
+expect view.branch_now 1

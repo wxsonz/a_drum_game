@@ -1,0 +1,9 @@
+# B2: measure 5 starts: gogo back to 0
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s 8
+run view_update 1
+expect view.has_measure 1
+expect view.measure_t_s 8
+expect view.measure_bpm 120
+expect view.gogo 0

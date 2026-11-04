@@ -1,0 +1,21 @@
+# B4: bpm and scroll of each bar (240 BPM and scroll 2 later)
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s 9
+run view_update 1
+expect view.bars_count 5
+expect view.bars[0].t_s 6
+expect view.bars[0].bpm 120
+expect view.bars[0].scroll 1
+expect view.bars[1].t_s 8
+expect view.bars[1].bpm 120
+expect view.bars[1].scroll 1
+expect view.bars[2].t_s 10
+expect view.bars[2].bpm 240
+expect view.bars[2].scroll 1
+expect view.bars[3].t_s 11
+expect view.bars[3].bpm 240
+expect view.bars[3].scroll 2
+expect view.bars[4].t_s 12
+expect view.bars[4].bpm 240
+expect view.bars[4].scroll 2

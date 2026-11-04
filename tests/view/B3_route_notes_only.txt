@@ -1,0 +1,19 @@
+# B3: notes come from route.order, in that order: only 0, 2, 4 in play
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s 0
+set route.order[0] 0
+set route.order[1] 2
+set route.order[2] 4
+set route.count 3
+run view_update 1
+expect view.notes_count 3
+expect view.notes[0].id 0
+expect view.notes[0].t_s 0
+expect view.notes[0].kind 0
+expect view.notes[1].id 2
+expect view.notes[1].t_s 2
+expect view.notes[1].kind 1
+expect view.notes[2].id 4
+expect view.notes[2].t_s 4
+expect view.notes[2].kind 2

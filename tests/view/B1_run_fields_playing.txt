@@ -1,0 +1,13 @@
+# B1: phase PLAYING and OVER are copied too
+chart tests/view/flat.tja
+set run.phase 2
+set run.from 1
+set run.speed 1
+set run.now_s 4.5
+run view_update 1
+expect view.phase 2
+expect view.from 1
+expect view.to 0
+expect view.speed 1
+expect view.now_s 4.5
+expect view.forfeit 0

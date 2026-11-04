@@ -1,0 +1,27 @@
+# B4: now -1: t 12 is past now+12 (11): out
+chart tests/view/flat.tja
+set run.phase 1
+set run.now_s -1
+run view_update 1
+expect view.bars_count 7
+expect view.bars[0].t_s 0
+expect view.bars[0].bpm 120
+expect view.bars[0].scroll 1
+expect view.bars[1].t_s 2
+expect view.bars[1].bpm 120
+expect view.bars[1].scroll 1
+expect view.bars[2].t_s 4
+expect view.bars[2].bpm 120
+expect view.bars[2].scroll 1
+expect view.bars[3].t_s 6
+expect view.bars[3].bpm 120
+expect view.bars[3].scroll 1
+expect view.bars[4].t_s 8
+expect view.bars[4].bpm 120
+expect view.bars[4].scroll 1
+expect view.bars[5].t_s 10
+expect view.bars[5].bpm 240
+expect view.bars[5].scroll 1
+expect view.bars[6].t_s 11
+expect view.bars[6].bpm 240
+expect view.bars[6].scroll 2

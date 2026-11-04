@@ -1,0 +1,20 @@
+# B6: marks added later are appended after the old ones; the old ones stay
+chart tests/view/flat.tja
+set score.marks[0].t_s 1.5
+set score.marks[0].slip 1
+set score.marks_count 1
+run view_update 1
+expect view.marks_count 1
+set score.marks[1].t_s 4.5
+set score.marks[2].t_s 5.5
+set score.marks[2].slip 1
+set score.marks_count 3
+run view_update 1
+expect view.marks_count 3
+expect view.marks[0].t_s 1.5
+expect view.marks[0].slip 1
+expect view.marks[1].t_s 4.5
+expect view.marks[2].t_s 5.5
+expect view.marks[2].slip 1
+run view_update 2
+expect view.marks_count 3

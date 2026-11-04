@@ -1,0 +1,12 @@
+# B3: a note without has_end is dropped at t < now-3 (don at 2, now 5.5)
+chart tests/view/rolls.tja
+set run.phase 1
+set run.now_s 5.5
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.count 3
+run view_update 1
+expect view.notes_count 2
+expect view.notes[0].id 0
+expect view.notes[1].id 2

@@ -1,0 +1,12 @@
+// tests/view/rolls.tja: view tests. 120 BPM: a long roll over three measures.
+TITLE:view rolls
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:4
+#START
+5000,
+1000,
+0008,
+1000,
+#END

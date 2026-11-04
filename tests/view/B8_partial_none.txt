@@ -1,0 +1,11 @@
+# B8: from 1, to 0, speed 1: not partial
+chart tests/view/flat.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+set run.phase 2
+set run.ended_now 1
+set run.from 1
+set run.speed 1
+run view_update 1
+expect view.result.partial 0
+expect view.start_audio_s 6.25

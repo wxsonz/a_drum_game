@@ -1,0 +1,12 @@
+# B8: no result before the run ends
+chart tests/view/flat.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+set run.phase 1
+set run.speed 1
+set score.good 5
+run view_update 1
+expect view.has_result 0
+expect view.result.good 0
+expect view.result.total 0
+expect view.start_audio_s 6.25

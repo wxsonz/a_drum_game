@@ -1,0 +1,26 @@
+# B5: one BRANCH per decision: group, branch, value, by_rolls, x, y, t_s = decide_s
+chart tests/view/branch.tja
+set branch.decisions_count 2
+set branch.decisions[0].group 0
+set branch.decisions[0].want 3
+set branch.decisions[0].value 95.5
+set branch.decisions[1].group 1
+set branch.decisions[1].want 1
+set branch.decisions[1].value 3
+run view_update 1
+expect view.events_count 2
+expect view.events[0].type 2
+expect view.events[0].group 0
+expect view.events[0].branch 3
+expect view.events[0].value 95.5
+expect view.events[0].by_rolls 0
+expect view.events[0].x 70
+expect view.events[0].y 90
+expect view.events[0].t_s 0
+expect view.events[1].group 1
+expect view.events[1].branch 1
+expect view.events[1].value 3
+expect view.events[1].by_rolls 1
+expect view.events[1].x 10
+expect view.events[1].y 25
+expect view.events[1].t_s 6

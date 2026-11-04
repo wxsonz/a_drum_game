@@ -1,0 +1,20 @@
+# B5: several judgements keep score.judged order
+chart tests/view/flat.tja
+set score.judged_count 3
+set score.judged[0].note 5
+set score.judged[1].note 2
+set score.judged[2].note 9
+set score.judged[0].grade 1
+set score.judged[1].grade 2
+set score.judged[2].grade 3
+run view_update 1
+expect view.events_count 3
+expect view.events[0].note 5
+expect view.events[1].note 2
+expect view.events[2].note 9
+expect view.events[0].grade 1
+expect view.events[1].grade 2
+expect view.events[2].grade 3
+expect view.events[0].t_s 5
+expect view.events[1].t_s 2
+expect view.events[2].t_s 10.25

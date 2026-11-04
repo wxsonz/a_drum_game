@@ -1,0 +1,10 @@
+# B3: an empty route: no notes
+chart tests/view/flat.tja
+# a stub must not pass: view_update has to have run (B1 copies this)
+set run.start_audio_s 6.25
+set run.phase 1
+set run.now_s 0
+set route.count 0
+run view_update 1
+expect view.notes_count 0
+expect view.start_audio_s 6.25

@@ -1,0 +1,12 @@
+# B8: forfeit copied from run.forfeit; not cleared
+chart tests/view/flat.tja
+set run.phase 2
+set run.ended_now 1
+set run.speed 1
+set run.from 1
+set run.forfeit 1
+set score.cleared 0
+run view_update 1
+expect view.has_result 1
+expect view.result.forfeit 1
+expect view.result.cleared 0

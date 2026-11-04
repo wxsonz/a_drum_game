@@ -1,0 +1,11 @@
+# B3: now 6.6: roll end 5.5 < now-1 and t < now-3: gone (only the don at 6)
+chart tests/view/rolls.tja
+set run.phase 1
+set run.now_s 6.6
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.count 3
+run view_update 1
+expect view.notes_count 1
+expect view.notes[0].id 2

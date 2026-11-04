@@ -1,0 +1,8 @@
+# B5: events do not pile up: the same inputs over 3 ticks give 1 event, not 3
+chart tests/view/flat.tja
+set score.judged_count 1
+set score.judged[0].note 2
+set score.judged[0].grade 1
+run view_update 3
+expect view.events_count 1
+expect view.events[0].note 2
