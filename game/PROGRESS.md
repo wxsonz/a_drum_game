@@ -67,8 +67,11 @@ review: reports/redesign/<page>/ and reports/mockups/.
 - QA order (04:40): qa-1 settings-e then run-e; qa-2 hud-e then
   browser-e (their first run-e/browser-e QA was lost: the postman started
   the next card on a limited agent; fixed).
-- hud-e: built by worker-2 (it wrote into the main checkout by mistake;
-  moved into its worktree, main restored). Suspect: song bar still uses the
+- hud-e: built and QA-fixed by worker-2 (fumika). Fumika's Hermes works in
+  the MAIN checkout whatever folder it is started in (twice): its change was
+  moved into ../taiko_game@hud-e each time (the final hud.gd came from its
+  scratch copy hud.gd.mine, 348 lines). Don't give fumika code cards until
+  its working folder is fixed. Needs a short QA re-check (qa-2). Suspect: song bar still uses the
   rainbow density while the browser uses the course colour.
 - AFTER the redesign (the human, 2026-11-05): build the chart maker as the
   human proposed (BPM + offset first; canvas rows of 8 bars; snap lines
