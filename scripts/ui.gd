@@ -6,6 +6,10 @@ extends RefCounted
 ## The look: thin lines, chamfered corners (a corner cut off, as on an arcade cabinet's panels),
 ## tracked small capitals for labels, a techy numeric face for numbers, and depth from soft
 ## light and shadow instead of thick borders and rounded pills.
+##
+## The last section is the street-print look (the song browser's poster): paper turned on a dark wall, slanted
+## slabs with one shared slant, halftone dots clipped by the cut, a dark band along the foot. Its colours come in
+## as arguments (Palette.PRINT_*, the cover's palette, the course colour).
 
 const REG := 0  ## the plain text face (also has the fallbacks for Japanese titles)
 const BOLD := 1  ## the same, emboldened: titles
@@ -460,3 +464,228 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color)
 		"flag":  # in practice
 			line.call([[-0.55, 0.95], [-0.55, -0.9]])
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.55, -0.9) * u, c + Vector2(0.8, -0.45) * u, c + Vector2(-0.55, 0.0) * u]), col)
+
+
+# ---------- street print ----------
+
+## the type scale of these screens, in px: the level; a song's title; names and numbers; tracked labels and facts
+const HERO := 160
+const TITLE := 52
+const SMALL := 14
+const LABEL := 12
+
+const SLANT := 0.171  ## px across per px down: the lean every slab, cut and cover edge shares
+const POSTER_RIM := 12.0  ## px of paper left round the ink band at a poster's foot
+const POSTER_SHADOW := Vector2(14.0, 12.0)  ## where the poster's shadow lies, px
+const BAND_LEAD := 18.0  ## px over which ink dots grow into the ink band
+
+static var _dot: ImageTexture
+
+
+## a polygon filled flat; one with next to no area is skipped (see area)
+static func fill(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
+	if col.a > 0.0 and area(pts) > 1.0:
+		ci.draw_colored_polygon(pts, col)
+
+
+## a polygon's outline, closed
+static func outline(ci: CanvasItem, pts: PackedVector2Array, col: Color, width := 1.0) -> void:
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	ci.draw_polyline(loop, col, width, true)
+
+
+## the polygon moved by `by`
+static func moved(pts: PackedVector2Array, by: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in pts:
+		out.append(p + by)
+	return out
+
+
+## a slab: the bottom edge is x0..x1 at y1, the top edge at y0 is pushed right by `lean` (0: a plain rectangle)
+static func slab_pts(x0: float, y0: float, x1: float, y1: float, lean: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(x0 + lean, y0), Vector2(x1 + lean, y0), Vector2(x1, y1), Vector2(x0, y1)])
+
+
+## a slab on the shared slant: the top edge is x0..x1 at y0, both sides lean back (left) by SLANT per px down to y1
+static func slant_pts(x0: float, x1: float, y0: float, y1: float) -> PackedVector2Array:
+	var lean := SLANT * (y1 - y0)
+	return PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1 - lean, y1), Vector2(x0 - lean, y1)])
+
+
+## a panel with one edge cut on the shared slant: r with its left side straight and its right side leaning back (left)
+static func cut_panel_pts(r: Rect2) -> PackedVector2Array:
+	var lean := SLANT * r.size.y
+	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), Vector2(r.end.x - lean, r.end.y), Vector2(r.position.x, r.end.y)])
+
+
+## a white disc, drawn tinted: cheaper than tessellating a circle per dot
+static func dot() -> ImageTexture:
+	if _dot == null:
+		var im := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+		for y in 32:
+			for x in 32:
+				var r := Vector2(x + 0.5 - 16.0, y + 0.5 - 16.0).length()
+				im.set_pixel(x, y, Color(1, 1, 1, clampf(16.0 - r, 0.0, 1.0)))
+		_dot = ImageTexture.create_from_image(im)
+	return _dot
+
+
+const SCREEN_SCALE := 2  ## halftones are baked at twice their size: dots stay crisp drawn turned or larger
+const SCREEN_STEPS := 24  ## dot sizes a screen uses, from nothing to the full radius
+static var _screens := {}  ## hash of a halftone's shape -> [baked texture, the rectangle it covers]
+static var _discs := {}  ## "rmax|step" -> a baked dot
+
+
+## one dot of radius `r` px (baked size), edge smoothed over a pixel
+static func _disc(r: float) -> Image:
+	var n := int(ceil(r)) * 2 + 2
+	var im := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			im.set_pixel(x, y, Color(1, 1, 1, clampf(r - Vector2(x + 0.5 - n / 2.0, y + 0.5 - n / 2.0).length() + 0.5, 0.0, 1.0)))
+	return im
+
+
+## The dots of a halftone laid on its grid over the polygon's bounds: [texture, bounds]. Made once per shape.
+static func _screen(pts: PackedVector2Array, pitch: float, rmax: float, ramp: Vector3) -> Array:
+	var key := hash([pts, pitch, rmax, ramp])
+	var hit = _screens.get(key)
+	if hit != null:
+		return hit
+	if _screens.size() > 64:
+		_screens.clear()
+	var bb := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		bb = bb.expand(p)
+	bb = bb.grow(rmax)
+	var im := Image.create(int(ceil(bb.size.x * SCREEN_SCALE)), int(ceil(bb.size.y * SCREEN_SCALE)), false, Image.FORMAT_RGBA8)
+	var row := 0
+	var y := bb.position.y
+	while y <= bb.end.y:
+		var x := bb.position.x + (pitch * 0.5 if row % 2 == 1 else 0.0)
+		while x <= bb.end.x:
+			var step := roundi(clampf(ramp.x + ramp.y * x + ramp.z * y, 0.0, 1.0) * SCREEN_STEPS)
+			if rmax * step / SCREEN_STEPS > 0.6:
+				var dk := "%f|%d" % [rmax, step]
+				if not _discs.has(dk):
+					_discs[dk] = _disc(rmax * step / SCREEN_STEPS * SCREEN_SCALE)
+				var disc: Image = _discs[dk]
+				var at := Vector2i(((Vector2(x, y) - bb.position) * SCREEN_SCALE).round()) - disc.get_size() / 2
+				im.blend_rect(disc, Rect2i(Vector2i.ZERO, disc.get_size()), at)
+			x += pitch
+		y += pitch * 0.5
+		row += 1
+	var got := [ImageTexture.create_from_image(im), bb]
+	_screens[key] = got
+	return got
+
+
+## Printed dots in one colour, clipped by `pts` as a print is clipped by its cut: a dot over an edge is cut by it, none
+## spills out. One regular grid (staggered rows: a 45 degree screen). The dot at p has radius rmax * share, share =
+## clamp(ramp.x + ramp.y * p.x + ramp.z * p.y, 0, 1). Baked into a texture the first time a shape is drawn (as a
+## shape: points, pitch, rmax, ramp; not the colour), after that one textured polygon a frame.
+static func halftone_in(ci: CanvasItem, pts: PackedVector2Array, pitch: float, rmax: float, ramp: Vector3, col: Color) -> void:
+	if area(pts) <= 1.0 or col.a <= 0.0:
+		return
+	var got := _screen(pts, pitch, rmax, ramp)
+	var tex: ImageTexture = got[0]
+	var bb: Rect2 = got[1]
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	for p in pts:
+		uvs.append((p - bb.position) * SCREEN_SCALE / Vector2(tex.get_size()))
+		cols.append(col)
+	ci.draw_polygon(pts, cols, uvs, tex)
+
+
+static var _cuts := {}  ## "face|size|width|text" -> the pieces of the cut line
+
+
+## A line that does not fit `w`, as the game draws one at rest (Browser._pan_text): from its start, its end fading out
+## over 24 px at the clip, which is where the pan begins. Baseline at (x, y). The pieces are worked out once per line.
+static func cut_text(ci: CanvasItem, s: String, x: float, y: float, w: float, size: int, col: Color, f := REG) -> void:
+	if s == "" or col.a <= 0.0:
+		return
+	if tw(s, size, f) <= w:
+		text(ci, s, Vector2(x, y), size, col, f)
+		return
+	var key := "%d|%d|%f|%s" % [f, size, w, s]
+	var pieces = _cuts.get(key)
+	if pieces == null:
+		if _cuts.size() > 1500:
+			_cuts.clear()
+		pieces = _cut_pieces(s, w, size, f)
+		_cuts[key] = pieces
+	for pc in pieces:  # [text, x offset, share of the colour]
+		var t := _line(pc[0], size, f)
+		t.draw(ci.get_canvas_item(), Vector2(x + pc[1], y - t.get_line_ascent()), Color(col, col.a * pc[2]))
+
+
+## the line cut at `w`: the whole characters that fit as one piece, then the fading ones, one each
+static func _cut_pieces(s: String, w: float, size: int, f: int) -> Array:
+	var fnt := face(f)
+	var xs := PackedFloat32Array([0.0])  # each character's left edge as the whole string sets it (kerning included)
+	for i in s.length():
+		xs.append(fnt.get_string_size(s.left(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x)
+	var fade := 24.0
+	var first := -1
+	var last := -1
+	var out: Array = []
+	for i in s.length():
+		var gx := xs[i]
+		var gw := xs[i + 1] - xs[i]
+		if gx > w:
+			break
+		if gx + gw <= w - fade:
+			if first < 0:
+				first = i
+			last = i
+			continue
+		var k := clampf((w - gx - gw) / fade, 0.0, 1.0)
+		if k > 0.0:
+			out.append([s[i], gx, k])
+	if first >= 0:
+		out.append([s.substr(first, last - first + 1), xs[first], 1.0])
+	return out
+
+
+## a cover drawn into the polygon `pts`; r is where its square crop (cover_square) lies, `mod` tints or fades it
+static func cover_poly(ci: CanvasItem, pts: PackedVector2Array, r: Rect2, tex: Texture2D, mod := Color.WHITE) -> void:
+	if area(pts) <= 1.0:
+		return
+	var crop := cover_square(tex)
+	var iw := float(tex.get_width())
+	var ih := float(tex.get_height())
+	var uvs := PackedVector2Array()
+	var cols := PackedColorArray()
+	for p in pts:
+		var u := (p - r.position) / r.size
+		uvs.append(Vector2((crop.position.x + u.x * crop.size.x) / iw, (crop.position.y + u.y * crop.size.y) / ih))
+		cols.append(mod)
+	ci.draw_polygon(pts, cols, uvs, tex)
+
+
+## A poster: paper (`stock`) of `size` laid on the wall, its centre at `centre`, turned by `rot` radians, with its
+## shadow. Afterwards the canvas is turned with it: draw in the paper's own coordinates, (0,0) its top left corner,
+## then call poster_end. Leave POSTER_RIM of paper round anything dark at the foot.
+static func poster(ci: CanvasItem, centre: Vector2, size: Vector2, rot: float, stock: Color) -> void:
+	ci.draw_set_transform(centre - (size / 2.0).rotated(rot), rot)
+	var paper := slab_pts(0.0, 0.0, size.x, size.y, 0.0)
+	fill(ci, moved(paper, POSTER_SHADOW), Color(0, 0, 0, 0.55))
+	fill(ci, paper, stock)
+
+
+## the canvas straight again
+static func poster_end(ci: CanvasItem) -> void:
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+## The ink band along a poster's foot, r its body: ink dots grow up out of its top edge over BAND_LEAD px (clipped to
+## r's width), then solid ink (nearly: the paper shows a little through).
+static func ink_band(ci: CanvasItem, r: Rect2, ink: Color) -> void:
+	var top := r.position.y
+	halftone_in(ci, slab_pts(r.position.x, top - BAND_LEAD, r.end.x, top, 0.0), 12.0, 5.5,
+		Vector3(-(top - BAND_LEAD) / BAND_LEAD, 0.0, 1.0 / BAND_LEAD), ink)
+	fill(ci, slab_pts(r.position.x, top, r.end.x, r.end.y, 0.0), Color(ink, 0.97))

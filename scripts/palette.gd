@@ -26,6 +26,14 @@ var mist: Color  ## secondary text
 var accent: Color  ## selection, highlights, gauge when clearing
 var gogo: Color  ## the lane during go-go time
 
+## The street-print screens' base (UI, last section). Fixed and monochrome, whatever the theme: colour on those
+## screens comes only from the cover's palette and the course colour. These are the Mono preset's shades.
+const PRINT_INK := Color("#121212")  ## the dark: text on paper, the wall, the band
+const PRINT_PAPER := Color(0.98, 0.98, 0.98)  ## light: text and fills on ink
+const PRINT_GREY := Color(0.8, 0.8, 0.8)  ## secondary text on ink
+const PRINT_PLATE := Color(0.19058824, 0.19058824, 0.19058824)  ## a panel's back on the wall
+const PRINT_STOCK := Color(0.931, 0.931, 0.931)  ## the poster's paper: a shade under PRINT_PAPER
+
 
 func _ready() -> void:
 	var t: String = Settings.args.get("theme", Settings.get_v("theme"))  # --theme NAME: this run only
@@ -33,6 +41,11 @@ func _ready() -> void:
 		use_custom(Color(Settings.get_v("theme_bg")), Color(Settings.get_v("theme_accent")), false)
 	else:
 		use_preset(t if PRESETS.has(t) else "Night purple", false)
+
+
+## a course colour pulled toward ink, for dots printed on that colour
+func ink_tinted(course: Color) -> Color:
+	return course.lerp(PRINT_INK, 0.3)
 
 
 func use_preset(name: String, save := true) -> void:
