@@ -13,7 +13,6 @@ var _keymap := {}  ## physical key -> [colour, hand], from the settings when a r
 const PADS := ["Lk", "Ld", "Rd", "Rk"]
 const WIN := {"good": 0.025, "ok": 0.075, "bad": 0.108}  # real seconds
 const LEAD := 2.0  # chart seconds before the start measure
-const CLEAR := {"Easy": 60, "Normal": 70, "Hard": 70, "Oni": 80, "Edit": 80}
 const BRANCH_NAME := {"N": "Normal", "E": "Expert", "M": "Master"}
 
 const LANE_Y := 260.0
@@ -283,7 +282,9 @@ func stop() -> void:
 ## CMD_STOP, once per run and only while it plays (ENGINE-11): a second one, or one to a core
 ## whose run already ended, changes nothing and is not sent.
 func _stop_core() -> void:
-	if core == null or _stopped or run == null or results != null:
+	if core == null or _stopped or _over or run == null or results != null:
+		return
+	if int(view.get("has_result", 0)) == 1:  # the core's run is over already: nothing to stop
 		return
 	_stopped = true
 	core.stop()
@@ -311,76 +312,6 @@ func chart_now() -> float:
 	if _clock_pending and run != null:  # before the first tick the core's start time is all there is
 		return float(run.now_s)
 	return clock.now() + chart.offset
-
-
-## (Re)build run.notes along the current branch route, keeping notes already judged.
-func _lay_notes() -> void:
-	var r = run
-	var notes := Tja.path(course, func(g): return r.route[g.i])
-	r.notes = []
-	for o in notes:
-		if o.m < r.from or (r.to > 0 and o.m > r.to):
-			continue
-		if not r.copies.has(o.i):
-			var n: Dictionary = o.duplicate()
-			n.judged = ""
-			n.hits = 0
-			r.copies[o.i] = n
-		r.notes.append(r.copies[o.i])
-	r.notes.sort_custom(func(a, b): return a.t < b.t)
-	r.hits = r.notes.filter(func(n): return n.kind in Tja.HIT_KINDS)
-	r.rolls = r.notes.filter(func(n): return n.get("end") != null)
-	Tja.assign_hands(r.hits, r.rolls, r.speed)
-	r.total = maxi(1, r.hits.size())
-	r.cursor = 0  # first unjudged hit note
-	_advance()
-
-
-## the hand to show for a note: its stretch's alternation, swapped if the player started (or
-## continued after a slip) on the other hand
-func _hand_of(n: Dictionary) -> String:
-	if run.flip.get(n.seg, false):
-		return "R" if n.hand == "L" else "L"
-	return n.hand
-
-
-func _advance() -> void:
-	while run.cursor < run.hits.size() and run.hits[run.cursor].judged != "":
-		run.cursor += 1
-
-
-## Branch choice the way the charts expect it: accuracy (p) or drumroll hits (r) over the
-## section so far, read one measure before the branch starts.
-func _decide(g: Dictionary) -> void:
-	var r = run
-	var in_sec := func(n): return n.t >= g.sectionT and n.t < g.decideT
-	var v := 0.0
-	if g.type == "r":
-		for n in r.notes:
-			if n.get("end") != null and in_sec.call(n):
-				v += n.hits
-	else:
-		var hs: Array = r.notes.filter(func(n): return n.has("hand") and in_sec.call(n))
-		for n in hs:
-			v += 1.0 if n.judged == "good" else 0.5 if n.judged == "ok" else 0.0
-		v = v / hs.size() * 100.0 if hs.size() else 0.0
-	var b := "M" if v >= g.y else "E" if v >= g.x else "N"
-	if report:
-		report.event(Time.get_ticks_usec(), chart_now(), "BRANCH", "%s (%s %.1f; needs %.0f / %.0f)" % [BRANCH_NAME[b], "drumroll hits" if g.type == "r" else "accuracy %", v, g.x, g.y])
-	if b != r.route[g.i]:
-		r.route[g.i] = b
-		var t0 := Time.get_ticks_usec()
-		_lay_notes()
-		if report:
-			report.event(Time.get_ticks_usec(), chart_now(), "BRANCH", "notes re-laid in %.1f ms" % ((Time.get_ticks_usec() - t0) / 1000.0))
-	r.branch_flash = {"b": b, "at": Time.get_ticks_msec()}
-
-
-func _branch_at(t: float) -> String:
-	for g in course.branches:
-		if t >= g.t and t < g.endT:
-			return run.route[g.i]
-	return ""
 
 
 ## One physics tick (250 a second): the song clock's audio time in, the core's
@@ -416,8 +347,10 @@ func _process(delta: float) -> void:
 	if run != null and results == null and not _clock_pending:  # once a frame, not 250 times a second
 		_read_core()
 		_read_notes()
-		if not _prepared and int(view.get("phase", 0)) == 1:
-			Hud.prepare(self)
+		if int(view.get("has_result", 0)) == 1:  # the run ended, and no OVER event said so
+			_finish(int(view.get("forfeit", 0)) == 1)
+		elif not _prepared and int(view.get("phase", 0)) == 1:
+			Hud.prepare(self)  # a run that is already over never needs it
 			_prepared = true
 	if Settings.render_due:
 		queue_redraw()
@@ -454,6 +387,8 @@ func _read_events(events: Array) -> void:
 							skin.play("finish")
 				if int(e.pressed) == 1:
 					run.ticks.append([at, float(e.dt_s), grade])
+					if timing_log:  # the core's own dt for that press (ENGINE-2)
+						print("keydt %s %.6f" % [grade, float(e.dt_s)])
 					if run.ticks.size() > 40:
 						run.ticks.pop_front()
 					if grade != "bad":
@@ -599,10 +534,9 @@ func _input(event: InputEvent) -> void:
 			drum_players[key[0]].play()
 		if run and not results:
 			var audio_s: float = clock.heard(usec)  # the core applies the offsets itself (judge B2)
-			if timing_log:
-				var t: float = audio_s + chart.offset - float(Settings.get_v("offset_ms")) / 1000.0 * run.speed
+			if timing_log:  # the audio time the core judges by: no calibrated maths on this side (ENGINE-2)
 				var unix := Time.get_unix_time_from_system() - (Time.get_ticks_usec() - usec) / 1e6
-				print("key %s %.6f %.6f" % [key[0] + key[1], unix, t])
+				print("key %s %.6f %.6f" % [key[0] + key[1], unix, audio_s])
 			_hit(key[0], key[1], audio_s, PADS[key[2]])
 		get_viewport().set_input_as_handled()
 	elif code == KEY_ESCAPE:
@@ -637,52 +571,6 @@ func _hit(color: String, hand: String, audio_s: float, pad := "") -> void:
 	var r = run
 	r.pads[pad if pad != "" else hand + color] = Time.get_ticks_msec()  # a key lights its own part, whatever colour it plays
 	core.hit(1 if color.begins_with("d") else 2, {"L": 1, "R": 2}.get(hand, 0), audio_s)
-
-
-## A slip = the same hand as on the previous note (alternation broken). Not checked on a free
-## note (first after a roll, balloon or long break: either hand is fine) or right after a miss
-## (no previous hand). Each hit also re-anchors its stretch's R/L labels to the hand used, so
-## after a free start or a slip the labels follow how you're actually playing.
-func _judge(n: Dictionary, grade: String, hand: String) -> void:
-	var s = run.stats
-	n.judged = grade
-	s[grade] += 1
-	var now_ms := Time.get_ticks_msec()
-	_combo_at = now_ms  # the combo swells, the lane glows, the gauge bar brightens
-	_flash_at = now_ms
-	_flash_col = JUDGE_COL[grade]
-	if grade == "bad":
-		if s.combo >= 20:
-			skin.play("combobreak")
-		s.combo = 0
-	else:
-		s.combo += 1
-		s.max_combo = maxi(s.max_combo, s.combo)
-		skin.combo(s.combo)
-		if hand != "" and (n.kind == "D" or n.kind == "K"):
-			if not skin.play("bigd" if n.kind == "D" else "bigk"):
-				skin.play("finish")
-	s.gauge = clampf(s.gauge + {"good": 1.0, "ok": 0.5, "bad": -1.0}[grade] * 100.0 / run.total, 0.0, 100.0)
-	var slip := false
-	if run.alt and hand != "" and run.last_hand != "" and not n.free:
-		s.checked += 1
-		if hand == run.last_hand:
-			s.slips += 1
-			slip = true
-	if hand != "":
-		run.flip[n.seg] = hand != n.hand
-	run.last_hand = hand
-	if grade == "bad":
-		run.marks.append([n.t, 0])
-	elif slip:
-		run.marks.append([n.t, 1])
-	var bm: Dictionary = run.by_measure.get_or_add(n.m, {"good": 0, "ok": 0, "bad": 0, "slip": 0})
-	bm[grade] += 1
-	if slip:
-		bm.slip += 1
-	run.judge = {"grade": grade, "slip": slip, "at": Time.get_ticks_msec(), "big": n.kind == "D" or n.kind == "K", "kind": n.kind}
-	if hand != "" and grade != "bad":  # the note jumps off toward the gauge
-		run.flying.append({"kind": n.kind.to_lower(), "big": n.kind == "D" or n.kind == "K", "at": Time.get_ticks_msec(), "grade": grade})
 
 
 func summary() -> Dictionary:
