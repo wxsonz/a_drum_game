@@ -13,7 +13,7 @@
 | chart-01 | core/chart/ | qa, then worker | worker-2 | fix 2 (QA FAIL: F1-F6) | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | done | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
-| run-01 | core/run/ | qa, then worker | qa-2 | QA (tests fix, then verify) | |
+| run-01 | core/run/ | qa, then worker | - | QA PASS, merges after chart | |
 | route-01 | core/route/ | qa, then worker | qa-1 | QA | stacked on chart + data |
 | autoplay-01 | core/autoplay/ | qa, then worker | worker-1 | working | stacked on chart + data |
 | judge-01 | core/judge/ | qa, then worker | - | QA (queued) | stacked on chart + data |
