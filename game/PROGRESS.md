@@ -64,9 +64,7 @@ review: reports/redesign/<page>/ and reports/mockups/.
 - skins-e: QA passed + fixes done. Ready for review.
 - calibrate-e: QA passed timing; worker-3 fixing ON TIME format error,
   "or Space" label, keys from Settings.keys_text(). Then ready.
-- diagnose-e: QA found R1-R5; worker-1 (fuka) fixing in worker-5's
-  worktree (worker-5 hit the claude-b limit) + drop the hero's repeated
-  number from the title.
+- diagnose-e: R1-R5 + the repeated number fixed by worker-1 (02:51). Ready for review.
 - run-e: built (fills any window); QA by qa-1 paused on the claude-b limit,
   resumes by itself at 04:40.
 - browser-e: built; QA by qa-2 paused on the limit, resumes at 04:40
