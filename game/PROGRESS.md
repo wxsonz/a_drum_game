@@ -34,6 +34,7 @@
 | mem-01 | tools/mem_soak.gd, scripts/stats.gd | worker-1 | - | done | measure memory per screen and per repeat (step 1 of the memory plan) |
 | mem-02 | scripts/browser.gd, play.sh | worker-1 | - | done | cover decodes capped at 4 in flight; trim from _process; MALLOC_ARENA_MAX |
 | preview-01 | scripts/browser.gd | worker-1 | - | done | pause / resume the browser preview (M, and a button) |
+| pv-01 | scripts/browser.gd | worker-3 | - | doing | a null "pv" in the catalog throws in _preview_pos |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
