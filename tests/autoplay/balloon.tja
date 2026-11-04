@@ -1,0 +1,13 @@
+// tests/autoplay/balloon.tja: 120 BPM, 4/4, 8 slots a measure (0.25 s). OFFSET 0.
+// 0 balloon 0.0..1.75, 1 don 2.0, 2 balloon 4.0..5.75
+TITLE:autoplay balloon
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+BALLOON:5,5
+#START
+70000008,
+10000000,
+70000008,
+#END

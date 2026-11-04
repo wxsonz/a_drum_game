@@ -1,0 +1,12 @@
+# B2: a balloon not in route.order is not mashed (the route decides)
+chart tests/autoplay/balloon.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set route.order[0] 2
+set route.count 1
+set run.now_s 1.0
+set autoplay.mashing 1
+run autoplay_update 1
+expect autoplay.hits_count 0
+expect autoplay.mashing 0

@@ -1,0 +1,19 @@
+# B3: route.version = route_seen: next is kept
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set run.now_s 1.5
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.count 4
+set route.version 3
+set autoplay.route_seen 3
+set autoplay.next 2
+run autoplay_update 1
+expect autoplay.hits_count 2
+expect autoplay.hits[0].t_s 1
+expect autoplay.next 4
+expect autoplay.route_seen 3

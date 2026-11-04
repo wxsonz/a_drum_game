@@ -1,0 +1,13 @@
+# B3: now_s before the first note: nothing pushed, next stays
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set run.now_s -0.1
+set route.order[0] 0
+set route.order[1] 1
+set route.count 2
+set autoplay.hits_count 5
+run autoplay_update 1
+expect autoplay.hits_count 0
+expect autoplay.next 0

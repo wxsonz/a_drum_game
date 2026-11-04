@@ -1,0 +1,18 @@
+# B3: now_s inside a roll: next lands on the next hit note, past the roll
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set run.now_s 5.0
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.order[6] 6
+set route.order[7] 7
+set route.count 8
+run autoplay_update 1
+expect autoplay.hits_count 6
+expect autoplay.next 7

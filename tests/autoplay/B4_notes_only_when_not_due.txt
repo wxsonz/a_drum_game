@@ -1,0 +1,16 @@
+# B4: a balloon not due to be hit again leaves the notes alone in the queue
+chart tests/autoplay/balloon.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.count 3
+set autoplay.mashing 1
+set autoplay.mash_note 2
+set autoplay.mash_s 4.0
+set run.now_s 4.03
+run autoplay_update 1
+expect autoplay.hits_count 1
+expect autoplay.hits[0].t_s 2

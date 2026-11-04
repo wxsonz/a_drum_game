@@ -1,0 +1,30 @@
+# B3: a roll is skipped; big notes keep their colour
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set run.now_s 6.0
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.order[6] 6
+set route.order[7] 7
+set route.count 8
+set route.hand[4] 1
+set route.hand[5] 2
+set route.hand[7] 1
+run autoplay_update 1
+expect autoplay.hits_count 7
+expect autoplay.hits[4].t_s 2
+expect autoplay.hits[4].color 1
+expect autoplay.hits[4].hand 1
+expect autoplay.hits[5].t_s 2.5
+expect autoplay.hits[5].color 2
+expect autoplay.hits[5].hand 2
+expect autoplay.hits[6].t_s 6
+expect autoplay.hits[6].color 1
+expect autoplay.hits[6].hand 1
+expect autoplay.next 8

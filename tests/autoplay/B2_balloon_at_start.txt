@@ -1,0 +1,17 @@
+# B2: the balloon's t_s is in (now_s = t_s): mash it, a DON with the RIGHT hand at now_s
+chart tests/autoplay/balloon.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set route.order[0] 0
+set route.order[1] 2
+set route.count 2
+set run.now_s 4.0
+run autoplay_update 1
+expect autoplay.hits_count 1
+expect autoplay.hits[0].t_s 4
+expect autoplay.hits[0].color 1
+expect autoplay.hits[0].hand 2
+expect autoplay.mash_note 2
+expect autoplay.mash_s 4
+expect autoplay.mashing 1

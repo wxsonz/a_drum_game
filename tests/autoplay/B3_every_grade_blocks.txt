@@ -1,0 +1,16 @@
+# B3: GOOD, OK and BAD all count as graded
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set run.now_s 1.0
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.count 3
+set judge.grade[0] 1
+set judge.grade[1] 2
+set judge.grade[2] 3
+run autoplay_update 1
+expect autoplay.hits_count 0
+expect autoplay.next 3

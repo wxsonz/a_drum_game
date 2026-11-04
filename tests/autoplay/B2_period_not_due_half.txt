@@ -1,0 +1,17 @@
+# B2: speed 0.5: 0.03 s of song is 0.06 s real, under auto_balloon_s 0.07: no push
+chart tests/autoplay/balloon.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 0.5
+set route.order[0] 0
+set route.order[1] 2
+set route.count 2
+set run.now_s 4.03
+set autoplay.mashing 1
+set autoplay.mash_note 2
+set autoplay.mash_s 4.0
+set autoplay.hits_count 5
+run autoplay_update 1
+expect autoplay.hits_count 0
+expect autoplay.mash_s 4
+expect autoplay.mashing 1

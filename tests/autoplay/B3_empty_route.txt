@@ -1,0 +1,10 @@
+# B3: no notes in the route: nothing, next 0
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set run.now_s 5.0
+set autoplay.hits_count 5
+run autoplay_update 1
+expect autoplay.hits_count 0
+expect autoplay.next 0

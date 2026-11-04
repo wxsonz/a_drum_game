@@ -1,0 +1,23 @@
+# B1: autoplay off: no hits, and nothing else changes
+chart tests/autoplay/notes.tja
+set run.phase 1
+set run.autoplay 0
+set run.speed 1
+set run.now_s 10
+set autoplay.hits_count 5
+set autoplay.mashing 1
+set autoplay.next 2
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.order[6] 6
+set route.order[7] 7
+set route.count 8
+run autoplay_update 1
+expect autoplay.hits_count 0
+expect autoplay.next 2
+expect autoplay.mashing 1
+expect autoplay.hits_dropped 0

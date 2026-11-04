@@ -1,0 +1,15 @@
+# B2: one balloon hit a tick, however long since the last mash
+chart tests/autoplay/balloon.tja
+set run.phase 1
+set run.autoplay 1
+set run.speed 1
+set route.order[0] 0
+set route.order[1] 2
+set route.count 2
+set run.now_s 5.0
+set autoplay.mashing 1
+set autoplay.mash_note 2
+set autoplay.mash_s 4.0
+run autoplay_update 1
+expect autoplay.hits_count 1
+expect autoplay.mash_s 5
