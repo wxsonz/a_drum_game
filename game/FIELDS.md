@@ -84,7 +84,7 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 
 | Field | Type | Unit | Readers | Meaning |
 |---|---|---|---|---|
-| `chart.courses` | `const t_chart_course *` | - | all | the courses with notes, in file order |
+| `chart.courses` | `const t_chart_course *` | - | all | the courses that had `#START`, in file order (some may have 0 notes) |
 | `chart.courses[i].name` | `char[16]` | - | run, view | `Oni`, `Edit`, `Oni P1` ... |
 | `chart.courses[i].base` | `char[16]` | - | run | the course without the P1/P2 side |
 | `chart.courses[i].level` | `char[16]` | - | view | LEVEL as written |

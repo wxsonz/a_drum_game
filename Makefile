@@ -67,6 +67,7 @@ game-tests: all
 
 # CONVERT-1: the old game's own tests keep passing
 old-tests:
+	@mkdir -p $(BUILD)
 	@set -e; for t in $(OLD_TESTS); do \
 		echo "== $$t"; \
 		$(GODOT) --headless --path . --audio-driver Dummy \

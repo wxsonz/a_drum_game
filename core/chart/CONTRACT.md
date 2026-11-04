@@ -33,7 +33,8 @@ Work on bytes. Godot's text rules, as measured:
 ## Behaviours
 - **B1** Every course the old parser keeps (it had `#START`) is in
   `courses`, in the same order, with its name (`Oni`, `Edit`, `Oni P1`),
-  base, level, bpm and end. Courses without notes are dropped.
+  base, level, bpm and end. A course with no `#START` is dropped; one with
+  `#START` but no notes is kept, with `note_count` 0 (as the old code did).
 - **B2** Notes, measures and groups match the old parser field by field:
   t, end (`has_end` 0 where the old `end` stayed null), bpm, scroll, m,
   gogo, kind, g (-1 outside), br, count; measures; and each group's type
