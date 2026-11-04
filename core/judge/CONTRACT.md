@@ -25,7 +25,7 @@ Read functions: `chart/chart_read.h`, `data_judge`.
 `_process` (misses). Windows: `data/judge.csv` (good, ok, bad window_s).
 
 ## Behaviours
-- **B1** When `route.version != route_seen`: `cursor` = the first position
+- **B1** Every tick, in any phase, when `route.version != route_seen`: `cursor` = the first position
   in `route.order` holding a hit note with grade NONE (or `route.count`),
   `route_seen` = version. "Advance" below means the same search onward.
 - **B2** Hits are handled when phase is PLAYING or `ended_now` is 1:
@@ -46,7 +46,7 @@ Read functions: `chart/chart_read.h`, `data_judge`.
   while the note at `cursor` has (now_s - t_s) / speed > bad: grade BAD,
   push {note, BAD, pressed 0}, advance.
 - **B6** Nothing in judge changes when neither B2 nor B5 applies, except
-  the emptied queues.
+  B1 and the emptied queues. A miss item has color and hand NONE, dt 0.
 
 ## Invariants (asserted)
 - `judged_count <= JUDGE_JUDGED_CAP`, `cursor <= route.count`
