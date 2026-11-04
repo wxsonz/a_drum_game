@@ -5,7 +5,7 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | qa-2 | QA | tests/lib/*.c from B1-B9 |
+| lib-01 | core/lib/ | qa, then worker | - | fix (queued) | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | fix (queued) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
@@ -32,9 +32,15 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 
 ## Paused (2026-11-04 09:22): the claude-b account (qa-1, qa-2) near its limit
 - No new QA cards until the human says claude-b is back.
-- Branches waiting for QA: input-01 (verify), bridge-01 (write
-  tests/bridge_test.gd, verify), lib-01 (qa-2 had started: resend if no
-  report), check-01 (fix card ready for a worker, then QA).
+- Fix cards ready for the first free worker (scratchpad of the manager's
+  session, rewrite if lost): lib-01 (QA FAIL: arena aligns the offset, not
+  the address; lib_slice_is reads past text on a NUL), check-01 (QA FAIL:
+  scope misses renames; no_static false positive; small misses).
+- Then QA: lib-01 (and QA adds a misaligned-base case to tests/lib/B2),
+  check-01, input-01 (verify), bridge-01 (write tests/bridge_test.gd,
+  verify).
+- core/lib/ is 915 lines (> ~800, TEAM-12): the number reader (lib_num +
+  lib_bn, ~760) could be its own folder. A change to the top: ask first.
 - chart-01, data-01, run-01 sit on the lib-01 branch: once lib-01 merges,
   rebase them onto main. run-01 then needs chart and data merged first.
 - Next QA test cards: autoplay, judge, branch, score, view.
