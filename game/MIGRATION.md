@@ -85,3 +85,11 @@ through the new path. Then the old rule code leaves `player.gd`.
    moves on. Seen in no chart.
 3. The old note sort (`sort_custom`) isn't stable, so notes with the same
    time could swap. The core keeps chart order on ties (route B4).
+4. Kept different on purpose (chart-01 QA): the old parser crashed on a
+   line that is only `#` and stopped reading at a NUL byte (both: no
+   course, the song refused). The core skips the `#` line and reads past a
+   NUL. Godot's `to_upper` maps `ſ` to `S`; the core only maps ASCII.
+5. Numbers: `lib_num_parse_float` is correctly rounded; Godot's isn't at
+   the extremes (below DBL_MIN, `1e-307`, 200-digit mantissas). Ordinary
+   chart numbers read the same. A pin can't show doubles that are exactly
+   a float32 (`old_chart.gd` prints them in float32's short form).

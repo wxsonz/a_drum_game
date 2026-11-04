@@ -34,8 +34,10 @@ Work on bytes. Godot's text rules, as measured:
 ## Behaviours
 - **B1** Every course the old parser keeps (it had `#START`) is in
   `courses`, in the same order, with its name (`Oni`, `Edit`, `Oni P1`),
-  base, level, bpm and end. A course with no `#START` is dropped; one with
-  `#START` but no notes is kept, with `note_count` 0 (as the old code did).
+  base, level, bpm and end. A course is kept when a `#START` was followed
+  by `#END`, even with no notes (`note_count` 0); else it is dropped. A
+  header line after `#END` still changes that course (the old code kept
+  one dict).
 - **B2** Notes, measures and groups match the old parser field by field:
   t, end (`has_end` 0 where the old `end` stayed null), bpm, scroll, m,
   gogo, kind, g (-1 outside), br, count; measures; and each group's type
@@ -46,7 +48,10 @@ Work on bytes. Godot's text rules, as measured:
 - **B4** No `chart.tja`: `chart.tja: missing`. Over a cap
   (`CHART_*_CAP`, or one course over `NOTE_CAP`, `GROUP_CAP`, or a measure
   number of `MEASURE_CAP` or more): `chart.tja: course 'Oni' has more than
-  20480 notes` (name the cap that was hit). Init returns false.
+  20480 notes` (name the cap that was hit). Also refused: a measure of
+  more than 65536 note characters (`... has more than 65536 tokens in a
+  measure`). A BALLOON value above UINT32_MAX counts as UINT32_MAX. Init
+  returns false on a refusal.
 - **B5** Names and levels longer than 15 bytes are cut to 15.
 - **B6** A file with no course left after B1: `chart.tja: no playable
   course`. Init returns false (the old game refused to play it).
