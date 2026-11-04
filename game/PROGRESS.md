@@ -17,7 +17,7 @@
 | route-01 | core/route/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | judge-01 | core/judge/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| branch-01 | core/branch/ | qa, then worker | worker-1 | fix 1 (style only) | stacked on chart + data |
+| branch-01 | core/branch/ | qa, then worker | - | QA (queued, fix 1: a short re-check) | stacked on chart + data |
 | score-01 | core/score/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | view-01 | core/view/ | qa, then worker | qa-2 | QA | then every pin_run_* passes |
 | bridge-01 | engine/godot/ | worker, then qa | qa-1 | QA (writes bridge_test.gd) | godot-cpp fetch OKed by the human |
