@@ -5,7 +5,7 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | worker-3 | working (fix 1) | tests/lib/*.c from B1-B9 |
+| lib-01 | core/lib/ | qa, then worker | - | QA (queued, fix 1) | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | worker-1 | working (fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
@@ -34,7 +34,7 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 Where everything is (branches = worktrees ../taiko_game@<task>):
 - Merged in main: tools, pin_chart_*, pin_run_*. Not merged: everything else.
 - lib-01: built; QA FAIL (arena aligns offset not address; slice_is reads
-  past text on a NUL). worker-3 is on the fix. Then QA again, and QA adds a
+  past text on a NUL). Fixed by worker-3 (committed on lib-01). Then QA again; QA adds a
   misaligned-base case to tests/lib/B2.
 - check-01: QA FAIL (scope misses renames; no_static false positive; small
   misses). worker-1 is on the fix. Then QA.
