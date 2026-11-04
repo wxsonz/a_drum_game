@@ -56,23 +56,22 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Now (2026-11-05 02:50)
+## Now (2026-11-05 06:02)
 The street-print redesign (the human chose mockup E; style kit kit-01 is
-merged). Every page is built in its own worktree, NOT merged: the human
-reviews the whole set before anything merges (agreed). Screenshots for the
-review: reports/redesign/<page>/ and reports/mockups/.
-- skins-e: QA passed + fixes done. Ready for review.
-- calibrate-e: QA fixes done by worker-3 (02:54). Ready for review.
-- diagnose-e: R1-R5 + the repeated number fixed by worker-1 (02:51). Ready for review.
-- QA order (04:40): qa-1 settings-e then run-e; qa-2 hud-e then
-  browser-e (their first run-e/browser-e QA was lost: the postman started
-  the next card on a limited agent; fixed).
-- hud-e: built and QA-fixed by worker-2 (fumika). Fumika's Hermes works in
-  the MAIN checkout whatever folder it is started in (twice): its change was
-  moved into ../taiko_game@hud-e each time (the final hud.gd came from its
-  scratch copy hud.gd.mine, 348 lines). Don't give fumika code cards until
-  its working folder is fixed. Needs a short QA re-check (qa-2). Suspect: song bar still uses the
-  rainbow density while the browser uses the course colour.
+merged). Every page is built in its own worktree (../taiko_game@<task>),
+NOT merged: the human reviews the whole set before anything merges
+(agreed). Screenshots: reports/redesign/<page>/ and reports/mockups/.
+- Ready for review (QA passed): skins-e, calibrate-e, diagnose-e,
+  settings-e.
+- run-e: QA failed on 5 drawing bugs; worker-1 fixing; then a re-check (qa-1).
+- hud-e: QA fixes done (worker-2); needs a short re-check (qa-2).
+- browser-e: in QA (qa-2).
+- worker-2 (fumika)'s Hermes works in the MAIN checkout whatever folder it
+  starts in (twice; its hud.gd was moved into the worktree each time, the
+  last from its scratch copy hud.gd.mine). No code cards for fumika until
+  that is fixed.
+- The postman now holds a card for a limited agent (it lost two QA runs
+  once by restarting them).
 - AFTER the redesign (the human, 2026-11-05): build the chart maker as the
   human proposed (BPM + offset first; canvas rows of 8 bars; snap lines
   1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16; pattern brush whose spacing is the
