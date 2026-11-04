@@ -1,0 +1,103 @@
+#!/bin/sh
+# B7 dump_complete: a game/FIELDS.md field that no line of
+# tools/run --data data --chart tests/charts/basic.tja --ticks 0 --dump-at 0
+# names (CHECK-2). Containers (pointers, and rows with member rows) are
+# skipped; [i] and [N] match any index.
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+tmp=$(mktemp) || exit 1
+trap 'rm -f "$tmp"' EXIT
+
+if ! tools/run --data data --chart tests/charts/basic.tja --ticks 0 \
+	--dump-at 0 > "$tmp" 2>&1; then
+	sed 's/^/dump_complete: tools\/run:1: /' "$tmp"
+	exit 1
+fi
+
+awk '
+function bad(msg) {
+	printf "dump_complete: game/FIELDS.md:%d: %s\n", rowline[i], msg
+	failed = 1
+}
+# escape a field name into a regex; [i] and [N] match any index
+function pattern(n,   out, i, c, j) {
+	out = ""
+	i = 1
+	while (i <= length(n)) {
+		c = substr(n, i, 1)
+		if (c == "[") {
+			j = index(substr(n, i), "]")
+			out = out "\\[[0-9]+\\]"
+			i = i + j
+			continue
+		}
+		if (c == "." || c == "+" || c == "*" || c == "?" \
+		    || c == "(" || c == ")" || c == "^" || c == "$" \
+		    || c == "|" || c == "\\" || c == "{" || c == "}")
+			out = out "\\" c
+		else
+			out = out c
+		i++
+	}
+	return out
+}
+# another row names a member of row i: view.result -> view.result.good,
+# input.cmds[INPUT_CMD_CAP] -> input.cmds[i].type
+function names_member(i,   b, p, q, j, r, rest) {
+	b = rows[i]
+	p = index(b, "[")
+	if (p > 0) {
+		q = index(substr(b, p), "]")
+		if (q > 0 && substr(b, p + q) != "") return 0
+		for (j = 1; j <= nrow; j++) {
+			if (j == i) continue
+			r = rows[j]
+			if (index(r, substr(b, 1, p - 1) "[") != 1) continue
+			rest = substr(r, p)
+			q = index(rest, "]")
+			if (q > 0 && substr(rest, q + 1) ~ /^(\.|->)/) return 1
+		}
+		return 0
+	}
+	for (j = 1; j <= nrow; j++)
+		if (j != i && index(rows[j], b ".") == 1) return 1
+	return 0
+}
+BEGIN { infield = 0 }
+FILENAME == "game/FIELDS.md" {
+	if ($0 ~ /^\| Field \| Type \|/) { infield = 1; next }
+	if ($0 ~ /^[ \t]*$/ || $0 ~ /^##/) { infield = 0; next }
+	if (!infield || $0 !~ /^\|/) next
+	n = split($0, c, "|")
+	f = c[2]
+	gsub(/^[ \t]+/, "", f)
+	gsub(/[ \t]+$/, "", f)
+	gsub(/`/, "", f)
+	ty = c[3]
+	gsub(/`/, "", ty)
+	if (f == "" || f ~ /^-+$/) next
+	rows[++nrow] = f
+	types[nrow] = ty
+	rowline[nrow] = FNR
+	next
+}
+{
+	name = $1
+	if (name != "") dumps[name] = 1
+}
+END {
+	for (i = 1; i <= nrow; i++) {
+		container = (types[i] ~ /\*/)
+		if (!container) container = names_member(i)
+		if (container) continue
+		pat = "^" pattern(rows[i]) "$"
+		found = 0
+		for (d in dumps)
+			if (d ~ pat) { found = 1; break }
+		if (!found) bad(rows[i] " is not in the dump")
+	}
+	exit failed ? 1 : 0
+}
+' game/FIELDS.md "$tmp"

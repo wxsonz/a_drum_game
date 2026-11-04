@@ -1,0 +1,40 @@
+#!/bin/sh
+# B8 replay_same: every tests/game/*/replay.txt run twice gives the same
+# dump (CHECK-3).
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+a=$(mktemp) || exit 1
+b=$(mktemp) || exit 1
+trap 'rm -f "$a" "$b"' EXIT
+
+status=0
+for r in tests/game/*/replay.txt; do
+	[ -f "$r" ] || continue
+	last=$(awk '$1 ~ /^[0-9]+$/ {
+		if ($1 + 0 > m) m = $1 + 0
+	}
+	END { print m + 0 }' "$r")
+	ticks=$((last + 1))
+	if ! tools/run --data data --replay "$r" --ticks "$ticks" \
+		--dump-at "$ticks" > "$a" 2>&1; then
+		printf 'replay_same: %s:1: the run failed\n' "$r"
+		sed 's/^/  /' "$a"
+		status=1
+		continue
+	fi
+	if ! tools/run --data data --replay "$r" --ticks "$ticks" \
+		--dump-at "$ticks" > "$b" 2>&1; then
+		printf 'replay_same: %s:1: the second run failed\n' "$r"
+		sed 's/^/  /' "$b"
+		status=1
+		continue
+	fi
+	if ! cmp -s "$a" "$b"; then
+		printf 'replay_same: %s:1: the two runs differ\n' "$r"
+		diff "$a" "$b" | head -n 10 | sed 's/^/  /'
+		status=1
+	fi
+done
+exit $status

@@ -1,0 +1,22 @@
+#!/bin/sh
+# B5 no_mut_ptr: a pointer member in a struct in core/state/ that isn't
+# const T * (STATE-6).
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+status=0
+for f in $(find core/state -type f -name '*.h' | sort); do
+	awk -v file="$f" '
+	function bad(msg) {
+		printf "no_mut_ptr: %s:%d: %s\n", file, FNR, msg
+		failed = 1
+	}
+	/^[ \t]/ && /\*/ && /;[ \t]*$/ {
+		if ($0 !~ /const[ \t]+(struct[ \t]+)?[A-Za-z_][A-Za-z0-9_]*[ \t]*\*/)
+			bad("pointer member is not const")
+	}
+	END { exit failed ? 1 : 0 }
+	' "$f" || status=1
+done
+exit $status

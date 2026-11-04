@@ -1,0 +1,50 @@
+#!/bin/sh
+# B10 game_tests: each tests/game/<name>/ runs its replay and matches
+# expected.dump (CHECK-4). Prints ok <name> or the difference.
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+out=$(mktemp) || exit 1
+dif=$(mktemp) || exit 1
+trap 'rm -f "$out" "$dif"' EXIT
+
+status=0
+for d in tests/game/*/; do
+	[ -d "$d" ] || continue
+	name=${d#tests/game/}
+	name=${name%/}
+	missing=0
+	for f in replay.txt fields.txt expected.dump; do
+		if [ ! -f "$d$f" ]; then
+			printf 'game_tests: %s%s:1: missing\n' "$d" "$f"
+			missing=1
+			status=1
+		fi
+	done
+	[ "$missing" -eq 0 ] || continue
+
+	last=$(awk '$1 ~ /^[0-9]+$/ {
+		if ($1 + 0 > m) m = $1 + 0
+	}
+	END { print m + 0 }' "$d/replay.txt")
+	ticks=$((last + 1))
+
+	# shellcheck disable=SC2046
+	if ! tools/run --data data --replay "$d/replay.txt" --ticks "$ticks" \
+		--dump-at "$ticks" --dump-fields $(cat "$d/fields.txt") \
+		> "$out" 2>&1; then
+		printf 'game_tests: %sreplay.txt:1: tools/run failed\n' "$d"
+		sed 's/^/  /' "$out"
+		status=1
+		continue
+	fi
+	if ! tools/pin_diff "$out" "$d/expected.dump" > "$dif" 2>&1; then
+		printf 'game_tests: %sexpected.dump:1: dump differs\n' "$d"
+		sed 's/^/  /' "$dif"
+		status=1
+		continue
+	fi
+	printf 'ok %s\n' "$name"
+done
+exit $status

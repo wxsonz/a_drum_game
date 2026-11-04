@@ -1,0 +1,121 @@
+#!/bin/sh
+# B6 fields_doc: a struct member in core/state/state_*.h with no row in
+# game/FIELDS.md (STATE-4).
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+awk -v fields="game/FIELDS.md" '
+function bad(msg) {
+	printf "fields_doc: %s:%d: %s\n", file, line, msg
+	failed = 1
+}
+# a row of FIELDS.md matches member at path p when it names p.member, with
+# any index or -> in between
+function has_row(p, m,   i, a, b, r, c) {
+	a = p "." m
+	b = p "->" m
+	for (i = 1; i <= nrow; i++) {
+		r = rows[i]
+		if (r == a || r == b) return 1
+		if (index(r, a) == 1) {
+			ch = substr(r, length(a) + 1, 1)
+			if (ch == "[" || ch == ".") return 1
+		}
+		if (index(r, b) == 1) return 1
+	}
+	return 0
+}
+# does FIELDS.md index this member (array of struct in the dump)
+function used_as_array(a,   i) {
+	for (i = 1; i <= nrow; i++)
+		if (index(rows[i], a "[") == 1) return 1
+	return 0
+}
+function walk(st, p, depth,   i, m, t, c) {
+	if (depth > 8) return
+	for (i = 1; i <= nmem[st]; i++) {
+		m = sname[st, i]
+		if (!has_row(p, m, 0)) {
+			file = sfile[st, i]
+			line = sline[st, i]
+			bad(p "." m " has no row in " fields)
+		}
+		t = stype[st, i]
+		if (!(t in nmem)) continue
+		c = p "." m
+		if (sarr[st, i] || (sptr[st, i] && used_as_array(c)))
+			c = c "[i]"
+		walk(t, c, depth + 1)
+	}
+}
+BEGIN {
+	section["state_core"] = "core"
+	section["data"] = "data"
+	section["chart"] = "chart"
+	section["input"] = "input"
+	section["run"] = "run"
+	section["route"] = "route"
+	section["autoplay"] = "autoplay"
+	section["judge"] = "judge"
+	section["branch"] = "branch"
+	section["score"] = "score"
+	section["view"] = "view"
+	infield = 0
+	inbody = 0
+}
+FILENAME == fields {
+	if ($0 ~ /^\| Field \| Type \|/) { infield = 1; next }
+	if ($0 ~ /^[ \t]*$/ || $0 ~ /^##/) { infield = 0; next }
+	if (!infield || $0 !~ /^\|/) next
+	n = split($0, c, "|")
+	f = c[2]
+	gsub(/^[ \t]+/, "", f)
+	gsub(/[ \t]+$/, "", f)
+	gsub(/`/, "", f)
+	if (f == "" || f ~ /^-+$/) next
+	rows[++nrow] = f
+	rowline[nrow] = FNR
+	next
+}
+/^typedef struct s_[A-Za-z0-9_]+/ {
+	cur = $0
+	sub(/^typedef struct s_/, "", cur)
+	sub(/[^A-Za-z0-9_].*$/, "", cur)
+	nmem[cur] = 0
+	inbody = 1
+	next
+}
+inbody && /^}/ { inbody = 0; cur = ""; next }
+inbody {
+	line = $0
+	gsub(/\/\*[^*]*\*\//, "", line)
+	if (line !~ /;[ \t]*$/) next
+	sub(/[ \t]*;.*$/, "", line)
+	gsub(/\t/, " ", line)
+	gsub(/^[ \t]+/, "", line)
+	if (line == "" || line ~ /^\//) next
+	n = split(line, words, " ")
+	if (n < 2) next
+	mem = words[n]
+	isarr = (mem ~ /\[/) ? 1 : 0
+	base = mem
+	sub(/\[.*/, "", base)
+	ptr = (mem ~ /\*/) ? 1 : 0
+	sub(/^\*+/, "", base)
+	typ = words[n - 1]
+	sub(/^\*+/, "", typ)
+	sub(/^t_/, "", typ)
+	nmem[cur]++
+	sname[cur, nmem[cur]] = base
+	stype[cur, nmem[cur]] = typ
+	sptr[cur, nmem[cur]] = ptr
+	sarr[cur, nmem[cur]] = isarr
+	sfile[cur, nmem[cur]] = FILENAME
+	sline[cur, nmem[cur]] = FNR
+}
+END {
+	for (sec in section) walk(sec, section[sec], 0)
+	exit failed ? 1 : 0
+}
+' core/state/state_*.h game/FIELDS.md

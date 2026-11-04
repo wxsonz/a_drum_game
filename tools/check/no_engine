@@ -1,0 +1,49 @@
+#!/bin/sh
+# B1 no_engine: an #include in core/ that isn't <stdint.h>, <stddef.h>,
+# <stdbool.h>, <string.h>, <math.h>, <assert.h> or a quoted path from
+# core/ (ENGINE-1).
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+status=0
+for f in $(find core -type f \( -name '*.c' -o -name '*.h' \) | sort); do
+	awk -v file="$f" '
+	function bad(msg) {
+		printf "no_engine: %s:%d: %s\n", file, FNR, msg
+		failed = 1
+	}
+	function quoted(s,   p, t, q) {
+		p = index(s, "\"")
+		if (p == 0) return ""
+		t = substr(s, p + 1)
+		q = index(t, "\"")
+		if (q == 0) return ""
+		return substr(t, 1, q - 1)
+	}
+	function angled(s,   p, t, q) {
+		p = index(s, "<")
+		if (p == 0) return ""
+		t = substr(s, p + 1)
+		q = index(t, ">")
+		if (q == 0) return ""
+		return substr(t, 1, q - 1)
+	}
+	BEGIN {
+		ok["stdint.h"]; ok["stddef.h"]; ok["stdbool.h"]
+		ok["string.h"]; ok["math.h"]; ok["assert.h"]
+	}
+	/^[ \t]*#[ \t]*include[ \t]*</ {
+		i = angled($0)
+		if (!(i in ok)) bad("#include <" i "> is not an allowed header")
+		next
+	}
+	/^[ \t]*#[ \t]*include[ \t]*"/ {
+		q = quoted($0)
+		if (q == "" || q ~ /\.\./ || system("test -f core/" q) != 0)
+			bad("#include \"" q "\" is not a path from core/")
+	}
+	END { exit failed ? 1 : 0 }
+	' "$f" || status=1
+done
+exit $status

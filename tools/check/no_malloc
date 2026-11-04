@@ -1,0 +1,13 @@
+#!/bin/sh
+# B4 no_malloc: malloc, free, realloc or calloc in core/ (MEM-1).
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+hits=$(grep -rnE '\b(malloc|free|realloc|calloc)[ \t]*\(' core \
+	--include='*.c' --include='*.h')
+if [ -n "$hits" ]; then
+	printf '%s\n' "$hits" | sed 's/^/no_malloc: /'
+	exit 1
+fi
+exit 0

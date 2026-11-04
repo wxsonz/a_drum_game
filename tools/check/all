@@ -1,0 +1,20 @@
+#!/bin/sh
+# B12 all: runs B1-B10, prints each result, exits 1 if any failed.
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+status=0
+for s in no_engine no_cross no_static no_malloc no_mut_ptr fields_doc \
+	dump_complete replay_same contract_doc game_tests; do
+	out=$(tools/check/"$s" 2>&1)
+	rc=$?
+	if [ "$rc" -eq 0 ]; then
+		printf '%s: pass\n' "$s"
+	else
+		printf '%s: fail\n' "$s"
+		[ -n "$out" ] && printf '%s\n' "$out"
+		status=1
+	fi
+done
+exit $status

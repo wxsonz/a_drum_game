@@ -1,0 +1,29 @@
+#!/bin/sh
+# B9 contract_doc: a folder in core/ (but state/), tools/ or engine/godot/
+# without a CONTRACT.md (LAYOUT-11).
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+status=0
+note() {
+	printf 'contract_doc: %s:1: no CONTRACT.md\n' "$1"
+	status=1
+}
+
+for d in core/*/; do
+	b=${d%/}
+	[ "$b" = "core/state" ] && continue
+	[ -f "$b/CONTRACT.md" ] || note "$b"
+done
+
+for d in tools/*/; do
+	b=${d%/}
+	# G-002: the old tools (tools/vkey/) are kept as they are.
+	[ "$b" = "tools/vkey" ] && continue
+	[ -f "$b/CONTRACT.md" ] || note "$b"
+done
+
+[ -f engine/godot/CONTRACT.md ] || note engine/godot
+
+exit $status

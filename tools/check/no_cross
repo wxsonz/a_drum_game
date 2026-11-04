@@ -1,0 +1,51 @@
+#!/bin/sh
+# B2 no_cross: a file in core/<a>/ that includes <b>/<b>.h or
+# <b>/<b>_internal.h of another system b (SYS-2). core.c and tick.c may
+# include every <system>.h.
+set -u
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
+cd "$root" || exit 1
+
+systems=$(for d in core/*/; do
+	b=${d#core/}
+	b=${b%/}
+	[ "$b" = state ] && continue
+	printf '%s\n' "$b"
+done)
+
+status=0
+for a in $systems; do
+	for f in core/"$a"/*.c core/"$a"/*.h; do
+		[ -f "$f" ] || continue
+		awk -v file="$f" -v a="$a" -v list="$systems" '
+		function bad(msg) {
+			printf "no_cross: %s:%d: %s\n", file, FNR, msg
+			failed = 1
+		}
+		function quoted(s,   p, t, q) {
+			p = index(s, "\"")
+			if (p == 0) return ""
+			t = substr(s, p + 1)
+			q = index(t, "\"")
+			if (q == 0) return ""
+			return substr(t, 1, q - 1)
+		}
+		BEGIN {
+			n = split(list, v, " ")
+			for (i = 1; i <= n; i++) is_system[v[i]] = 1
+		}
+		/^[ \t]*#[ \t]*include[ \t]*"/ {
+			t = quoted($0)
+			m = split(t, p, "/")
+			if (m == 2) {
+				b = p[1]
+				if ((p[2] == b ".h" || p[2] == b "_internal.h") \
+				    && b != a && (b in is_system))
+					bad("includes " t " of another system")
+			}
+		}
+		END { exit failed ? 1 : 0 }
+		' "$f" || status=1
+	done
+done
+exit $status
