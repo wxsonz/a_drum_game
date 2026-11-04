@@ -2,7 +2,8 @@
 # B7 dump_complete: a game/FIELDS.md field that no line of
 # tools/run --data data --chart tests/charts/basic.tja --ticks 0 --dump-at 0
 # names (CHECK-2). Containers (pointers, and rows with member rows) are
-# skipped; [i] and [N] match any index.
+# skipped, and so are rows of type t_arena (memory, not game state); [i]
+# and [N] match any index.
 set -u
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
 cd "$root" || exit 1
@@ -77,6 +78,8 @@ FILENAME == "game/FIELDS.md" {
 	gsub(/`/, "", f)
 	ty = c[3]
 	gsub(/`/, "", ty)
+	gsub(/^[ 	]+/, "", ty)
+	gsub(/[ 	]+$/, "", ty)
 	if (f == "" || f ~ /^-+$/) next
 	rows[++nrow] = f
 	types[nrow] = ty
@@ -89,6 +92,7 @@ FILENAME == "game/FIELDS.md" {
 }
 END {
 	for (i = 1; i <= nrow; i++) {
+		if (types[i] == "t_arena") continue	# memory, not game state
 		container = (types[i] ~ /\*/)
 		if (!container) container = names_member(i)
 		if (container) continue
