@@ -42,6 +42,8 @@
 | mock-01 | tools/mock_browser.gd | worker-4 | - | done | three street-print mockups of the browser (PNG), for the human to pick |
 | mock-02 | tools/mock_browser.gd | worker-4 | - | done | mockup D: B poster + A difficulty slab + C bottom band |
 | mock-03 | tools/mock_browser.gd | worker-4 | - | done | mockup E: clean top (no scattered dots), courses and facts moved up under the title |
+| kit-01 | scripts/ui.gd, palette.gd, tools/mock_browser.gd | worker-4 | - | doing | street-print kit from mockup E (step 1 of the redesign) |
+| browser-e | scripts/browser.gd | worker-4, then qa-1 | kit-01 | todo | the browser rebuilt as mockup E; the poster drifts very slowly |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
