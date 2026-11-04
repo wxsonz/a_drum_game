@@ -1,0 +1,76 @@
+# B7: hits full (64): the 65th and 66th hits are dropped, the first 64 kept in order
+cmd CMD_HIT ka R 0
+cmd CMD_HIT ka R 1
+cmd CMD_HIT ka R 2
+cmd CMD_HIT ka R 3
+cmd CMD_HIT ka R 4
+cmd CMD_HIT ka R 5
+cmd CMD_HIT ka R 6
+cmd CMD_HIT ka R 7
+cmd CMD_HIT ka R 8
+cmd CMD_HIT ka R 9
+cmd CMD_HIT ka R 10
+cmd CMD_HIT ka R 11
+cmd CMD_HIT ka R 12
+cmd CMD_HIT ka R 13
+cmd CMD_HIT ka R 14
+cmd CMD_HIT ka R 15
+cmd CMD_HIT ka R 16
+cmd CMD_HIT ka R 17
+cmd CMD_HIT ka R 18
+cmd CMD_HIT ka R 19
+cmd CMD_HIT ka R 20
+cmd CMD_HIT ka R 21
+cmd CMD_HIT ka R 22
+cmd CMD_HIT ka R 23
+cmd CMD_HIT ka R 24
+cmd CMD_HIT ka R 25
+cmd CMD_HIT ka R 26
+cmd CMD_HIT ka R 27
+cmd CMD_HIT ka R 28
+cmd CMD_HIT ka R 29
+cmd CMD_HIT ka R 30
+cmd CMD_HIT ka R 31
+cmd CMD_HIT ka R 32
+cmd CMD_HIT ka R 33
+cmd CMD_HIT ka R 34
+cmd CMD_HIT ka R 35
+cmd CMD_HIT ka R 36
+cmd CMD_HIT ka R 37
+cmd CMD_HIT ka R 38
+cmd CMD_HIT ka R 39
+cmd CMD_HIT ka R 40
+cmd CMD_HIT ka R 41
+cmd CMD_HIT ka R 42
+cmd CMD_HIT ka R 43
+cmd CMD_HIT ka R 44
+cmd CMD_HIT ka R 45
+cmd CMD_HIT ka R 46
+cmd CMD_HIT ka R 47
+cmd CMD_HIT ka R 48
+cmd CMD_HIT ka R 49
+cmd CMD_HIT ka R 50
+cmd CMD_HIT ka R 51
+cmd CMD_HIT ka R 52
+cmd CMD_HIT ka R 53
+cmd CMD_HIT ka R 54
+cmd CMD_HIT ka R 55
+cmd CMD_HIT ka R 56
+cmd CMD_HIT ka R 57
+cmd CMD_HIT ka R 58
+cmd CMD_HIT ka R 59
+cmd CMD_HIT ka R 60
+cmd CMD_HIT ka R 61
+cmd CMD_HIT ka R 62
+cmd CMD_HIT ka R 63
+cmd CMD_HIT ka R 64
+cmd CMD_HIT ka R 65
+run input_update 1
+expect input.hits_count 64
+expect input.hits_dropped 2
+expect input.hits[0].audio_s 0
+expect input.hits[63].audio_s 63
+expect input.hits[63].color 2
+expect input.hits[63].hand 2
+expect input.cmds_count 0
+expect input.cmds_dropped 0

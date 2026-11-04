@@ -1,0 +1,12 @@
+# B1: input_update clears hits_count, has_start, stop, has_now; an empty inbox leaves them 0
+set input.hits_count 3
+set input.has_start 1
+set input.stop 1
+set input.has_now 1
+set input.now_audio_s 5
+run input_update 1
+expect input.hits_count 0
+expect input.has_start 0
+expect input.stop 0
+expect input.has_now 0
+expect input.cmds_count 0

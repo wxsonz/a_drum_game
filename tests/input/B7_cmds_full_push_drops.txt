@@ -1,0 +1,13 @@
+# B7: cmds full (256): the 257th command is dropped at push and counted
+set input.cmds_count 256
+cmd CMD_HIT don L 1
+expect input.cmds_count 256
+expect input.cmds_dropped 1
+cmd CMD_STOP
+expect input.cmds_count 256
+expect input.cmds_dropped 2
+run input_update 1
+expect input.cmds_count 0
+expect input.cmds_dropped 2
+expect input.stop 0
+expect input.hits_count 0

@@ -1,0 +1,5 @@
+# B3: a tick with no CMD_TIME has no has_now
+set input.has_now 1
+cmd CMD_HIT don L 1
+run input_update 1
+expect input.has_now 0

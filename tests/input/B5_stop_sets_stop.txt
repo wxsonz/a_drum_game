@@ -1,0 +1,7 @@
+# B5: CMD_STOP sets stop
+cmd CMD_STOP
+run input_update 1
+expect input.stop 1
+expect input.has_start 0
+expect input.has_now 0
+expect input.hits_count 0

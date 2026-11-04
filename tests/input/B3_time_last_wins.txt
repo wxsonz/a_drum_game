@@ -1,0 +1,9 @@
+# B3: two CMD_TIME in one tick: the last one wins
+cmd CMD_TIME 10.5
+cmd CMD_TIME 10.25
+run input_update 1
+expect input.has_now 1
+expect input.now_audio_s 10.25
+expect input.hits_count 0
+expect input.has_start 0
+expect input.stop 0

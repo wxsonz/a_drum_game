@@ -1,0 +1,13 @@
+# B7: after a full tick the inbox takes commands again
+set input.cmds_count 256
+cmd CMD_STOP
+expect input.cmds_dropped 1
+run input_update 1
+expect input.cmds_count 0
+cmd CMD_HIT don R 4
+expect input.cmds_count 1
+expect input.cmds_dropped 1
+run input_update 1
+expect input.hits_count 1
+expect input.hits[0].audio_s 4
+expect input.hits[0].hand 2

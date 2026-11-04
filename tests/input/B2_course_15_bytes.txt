@@ -1,0 +1,5 @@
+# B2: a course name of 15 bytes (the most that fits) is copied whole and 0-terminated
+cmd CMD_START ABCDEFGHIJKLMNO 1 0 1 0 0 0 0
+run input_update 1
+expect input.has_start 1
+expect input.start.course ABCDEFGHIJKLMNO

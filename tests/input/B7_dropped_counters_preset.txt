@@ -1,0 +1,8 @@
+# B7: counters already set are kept by a tick that drops nothing, and add up when it drops
+set input.cmds_dropped 10
+set input.hits_dropped 20
+cmd CMD_HIT don L 1
+run input_update 1
+expect input.cmds_dropped 10
+expect input.hits_dropped 20
+expect input.hits_count 1

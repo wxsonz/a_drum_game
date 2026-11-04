@@ -1,0 +1,15 @@
+# B2: CMD_START copies every field into input.start and sets has_start
+cmd CMD_START Oni 2 9 0.75 -15 0.5 1 1
+run input_update 1
+expect input.has_start 1
+expect input.start.course Oni
+expect input.start.from 2
+expect input.start.to 9
+expect input.start.speed 0.75
+expect input.start.offset_ms -15
+expect input.start.extra_lead_s 0.5
+expect input.start.alternate 1
+expect input.start.autoplay 1
+expect input.stop 0
+expect input.has_now 0
+expect input.hits_count 0

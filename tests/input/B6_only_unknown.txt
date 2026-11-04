@@ -1,0 +1,10 @@
+# B6: a tick of only CMD_NONE and unknown types changes nothing but empties the inbox
+set input.cmds[0].type 0
+set input.cmds[1].type 7
+set input.cmds_count 2
+run input_update 1
+expect input.cmds_count 0
+expect input.hits_count 0
+expect input.has_start 0
+expect input.stop 0
+expect input.has_now 0

@@ -1,0 +1,5 @@
+# B2: a short course replaces a long old one (no old bytes left after the 0)
+set input.start.course ABCDEFGHIJKLMNO
+cmd CMD_START Ura 1 0 1 0 0 0 0
+run input_update 1
+expect input.start.course Ura

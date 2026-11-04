@@ -1,0 +1,19 @@
+# B4: a CMD_HIT with a color that is neither DON nor KA (3, 255) is ignored
+set input.cmds[0].type 4
+set input.cmds[0].color 3
+set input.cmds[0].hand 1
+set input.cmds[0].audio_s 1
+set input.cmds[1].type 4
+set input.cmds[1].color 255
+set input.cmds[1].hand 2
+set input.cmds[1].audio_s 2
+set input.cmds[2].type 4
+set input.cmds[2].color 2
+set input.cmds[2].hand 2
+set input.cmds[2].audio_s 3
+set input.cmds_count 3
+run input_update 1
+expect input.hits_count 1
+expect input.hits[0].audio_s 3
+expect input.hits[0].color 2
+expect input.hits_dropped 0

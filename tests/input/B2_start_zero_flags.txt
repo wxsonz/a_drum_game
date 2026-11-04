@@ -1,0 +1,16 @@
+# B2: alternate 0, autoplay 0, to 0 (to the end), a new start overwrites old input.start
+set input.start.alternate 1
+set input.start.autoplay 1
+set input.start.to 7
+set input.start.course Ura
+cmd CMD_START Easy 1 0 1 20 0 0 0
+run input_update 1
+expect input.has_start 1
+expect input.start.course Easy
+expect input.start.from 1
+expect input.start.to 0
+expect input.start.speed 1
+expect input.start.offset_ms 20
+expect input.start.extra_lead_s 0
+expect input.start.alternate 0
+expect input.start.autoplay 0

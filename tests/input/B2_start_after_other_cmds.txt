@@ -1,0 +1,13 @@
+# B2: a start after a time and a hit still counts; the first start wins even after other commands
+cmd CMD_TIME 1
+cmd CMD_HIT don L 1
+cmd CMD_START Hard 3 4 1 0 0 0 0
+cmd CMD_TIME 2
+cmd CMD_START Oni 5 6 2 0 0 1 1
+run input_update 1
+expect input.has_start 1
+expect input.start.course Hard
+expect input.start.from 3
+expect input.start.to 4
+expect input.hits_count 1
+expect input.now_audio_s 2

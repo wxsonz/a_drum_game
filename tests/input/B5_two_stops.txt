@@ -1,0 +1,7 @@
+# B5: two stops: stop stays 1, hits after the first are still ignored
+cmd CMD_STOP
+cmd CMD_STOP
+cmd CMD_HIT don L 1
+run input_update 1
+expect input.stop 1
+expect input.hits_count 0

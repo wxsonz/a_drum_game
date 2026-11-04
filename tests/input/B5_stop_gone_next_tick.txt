@@ -1,0 +1,7 @@
+# B5: the stop is for one tick; the next tick takes hits again
+cmd CMD_STOP
+run input_update 1
+cmd CMD_HIT don L 1
+run input_update 1
+expect input.stop 0
+expect input.hits_count 1

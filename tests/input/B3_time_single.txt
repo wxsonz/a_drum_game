@@ -1,0 +1,5 @@
+# B3: one CMD_TIME sets now_audio_s and has_now; a negative time is kept
+cmd CMD_TIME -0.5
+run input_update 1
+expect input.has_now 1
+expect input.now_audio_s -0.5

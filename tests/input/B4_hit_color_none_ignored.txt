@@ -1,0 +1,15 @@
+# B4: a CMD_HIT with color NONE is ignored (not dropped either)
+set input.cmds[0].type 4
+set input.cmds[0].color 0
+set input.cmds[0].hand 1
+set input.cmds[0].audio_s 1
+set input.cmds[1].type 4
+set input.cmds[1].color 1
+set input.cmds[1].hand 1
+set input.cmds[1].audio_s 2
+set input.cmds_count 2
+run input_update 1
+expect input.hits_count 1
+expect input.hits[0].audio_s 2
+expect input.hits[0].color 1
+expect input.hits_dropped 0

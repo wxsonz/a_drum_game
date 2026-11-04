@@ -1,0 +1,12 @@
+# B5: only hits are ignored after a stop; a time and a start after it still count
+cmd CMD_STOP
+cmd CMD_TIME 7
+cmd CMD_START Oni 1 0 1 0 0 0 0
+cmd CMD_HIT don L 8
+run input_update 1
+expect input.stop 1
+expect input.has_now 1
+expect input.now_audio_s 7
+expect input.has_start 1
+expect input.start.course Oni
+expect input.hits_count 0

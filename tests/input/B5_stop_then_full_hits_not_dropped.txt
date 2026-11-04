@@ -1,0 +1,78 @@
+# B5/B7: hits ignored after a stop are not counted as dropped (64 kept before it, then more after)
+cmd CMD_HIT don L 0
+cmd CMD_HIT don L 1
+cmd CMD_HIT don L 2
+cmd CMD_HIT don L 3
+cmd CMD_HIT don L 4
+cmd CMD_HIT don L 5
+cmd CMD_HIT don L 6
+cmd CMD_HIT don L 7
+cmd CMD_HIT don L 8
+cmd CMD_HIT don L 9
+cmd CMD_HIT don L 10
+cmd CMD_HIT don L 11
+cmd CMD_HIT don L 12
+cmd CMD_HIT don L 13
+cmd CMD_HIT don L 14
+cmd CMD_HIT don L 15
+cmd CMD_HIT don L 16
+cmd CMD_HIT don L 17
+cmd CMD_HIT don L 18
+cmd CMD_HIT don L 19
+cmd CMD_HIT don L 20
+cmd CMD_HIT don L 21
+cmd CMD_HIT don L 22
+cmd CMD_HIT don L 23
+cmd CMD_HIT don L 24
+cmd CMD_HIT don L 25
+cmd CMD_HIT don L 26
+cmd CMD_HIT don L 27
+cmd CMD_HIT don L 28
+cmd CMD_HIT don L 29
+cmd CMD_HIT don L 30
+cmd CMD_HIT don L 31
+cmd CMD_HIT don L 32
+cmd CMD_HIT don L 33
+cmd CMD_HIT don L 34
+cmd CMD_HIT don L 35
+cmd CMD_HIT don L 36
+cmd CMD_HIT don L 37
+cmd CMD_HIT don L 38
+cmd CMD_HIT don L 39
+cmd CMD_HIT don L 40
+cmd CMD_HIT don L 41
+cmd CMD_HIT don L 42
+cmd CMD_HIT don L 43
+cmd CMD_HIT don L 44
+cmd CMD_HIT don L 45
+cmd CMD_HIT don L 46
+cmd CMD_HIT don L 47
+cmd CMD_HIT don L 48
+cmd CMD_HIT don L 49
+cmd CMD_HIT don L 50
+cmd CMD_HIT don L 51
+cmd CMD_HIT don L 52
+cmd CMD_HIT don L 53
+cmd CMD_HIT don L 54
+cmd CMD_HIT don L 55
+cmd CMD_HIT don L 56
+cmd CMD_HIT don L 57
+cmd CMD_HIT don L 58
+cmd CMD_HIT don L 59
+cmd CMD_HIT don L 60
+cmd CMD_HIT don L 61
+cmd CMD_HIT don L 62
+cmd CMD_HIT don L 63
+cmd CMD_STOP
+cmd CMD_HIT ka R 64
+cmd CMD_HIT ka R 65
+cmd CMD_HIT ka R 66
+cmd CMD_HIT ka R 67
+cmd CMD_HIT ka R 68
+cmd CMD_HIT ka R 69
+cmd CMD_HIT ka R 70
+run input_update 1
+expect input.stop 1
+expect input.hits_count 64
+expect input.hits_dropped 0
+expect input.hits[63].audio_s 63
