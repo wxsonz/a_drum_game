@@ -91,7 +91,10 @@ through the new path. Then the old rule code leaves `player.gd`.
    NUL. Godot's `to_upper` maps `ſ` to `S`; the core only maps ASCII.
    A `#BRANCHSTART` x/y piece with spaces and over 63 bytes is cut (the
    old parser read it whole).
-5. Numbers: `lib_num_parse_float` is correctly rounded; Godot's isn't at
-   the extremes (below DBL_MIN, `1e-307`, 200-digit mantissas). Ordinary
-   chart numbers read the same. A pin can't show doubles that are exactly
+5. Numbers: `lib_num_parse_float` is correctly rounded; Godot's isn't
+   always: at the extremes (below DBL_MIN, `1e-307`, 200-digit mantissas),
+   and 1 ulp off on some 16-17 digit numbers. The library check
+   (library-01: 2459 of 2476 charts identical) found the second only in
+   `#SCROLL` values of 17 charts: scroll is drawing only (note spacing),
+   never judging or score, so the difference can't be seen. A pin can't show doubles that are exactly
    a float32 (`old_chart.gd` prints them in float32's short form).
