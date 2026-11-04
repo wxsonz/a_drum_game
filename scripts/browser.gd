@@ -7,8 +7,8 @@ extends Control
 ##   / search, M pause / resume the preview, 1-9 0 toggle star filters, C category,
 ##   P in practice only, Tab sort, Backspace clear filters, H progress, G diagnose,
 ##   F1 all keys, F2 calibrate, F4 settings.
-## Everything also has a button: the filters are menus, the icons top right are the other screens, a
-## hover shows what a button does and its key. The density bar seeks the preview.
+## Everything also has a button: the filters are menus, the icons on the title's line are the other
+## screens, a hover shows what a button does and its key. The density bar seeks the preview.
 ## Covers: covers/<song folder>/cover.jpg|.png (see covers/README.md); songs without one get a
 ## placeholder card in their star colour.
 ## Mouse: wheel / touchpad scrolls the songs, click a card to select it (again to play), click
@@ -32,7 +32,11 @@ const CHIPS_H := 38.0  ## the strip of group chips above the wheel
 const ARC := 30.0  ## how far the middle of the wheel sticks out toward the stage
 const LIST_X := 22.0
 const LIST_W := 560.0
-const LIST_BASE := 186.0  ## where the wheel starts (the group chips, when searching, sit above it)
+const SEARCH_Y := 46.0  ## the search box, just under the title line (the nav sits on that line)
+const FILTER_Y := 90.0  ## the filter buttons, under the search box
+const LIST_BASE := 126.0  ## where the wheel starts (the group chips, when searching, sit above it)
+const NAV_Y := 11.0  ## the nav's small icon buttons: on the title's line
+const NAV_B := 24.0  ## one of them, square
 const STAGE_X := 612.0
 const PREVIEW_DELAY := 0.15  ## s resting on a song before its preview starts
 const PREVIEW_LEN := 22.0
@@ -167,7 +171,7 @@ func _ready() -> void:
 			_wv.draw.connect(_draw_list_layer)
 	search = LineEdit.new()
 	search.placeholder_text = "Search songs, artists, series"
-	search.position = Vector2(LIST_X + 32.0, 106)
+	search.position = Vector2(LIST_X + 32.0, SEARCH_Y)
 	search.size = Vector2(LIST_W - ARC - 4.0 - 72.0, 36)
 	search.add_theme_font_size_override("font_size", 16)
 	search.add_theme_font_override("font", UI.face(UI.REG))
@@ -1149,7 +1153,7 @@ func _draw_header(W: float) -> void:
 	UI.text(self, "TAIKO PRACTICE", Vector2(LIST_X + 26, 28), 11, Color(C_PAPER, 0.8), UI.CAPS)
 	var right := LIST_X + LIST_W - ARC - 4.0
 	# the search box
-	var box := Rect2(LIST_X, 106, right - LIST_X, 36)
+	var box := Rect2(LIST_X, SEARCH_Y, right - LIST_X, 36)
 	var focus := search.has_focus()
 	UI.plate(self, box, Color(1, 1, 1, 0.1 if focus else 0.06), Color(C_GOLD, 0.9) if focus else Color(1, 1, 1, 0.16), 8.0)
 	UI.icon(self, "search", box.position + Vector2(17, 18), 15.0, C_GOLD if focus else C_MIST)
@@ -1157,14 +1161,14 @@ func _draw_header(W: float) -> void:
 	if search.text != "":
 		var hot: bool = _hover == "search_clear:0"
 		if hot:
-			draw_rect(Rect2(box.end.x - 34, 110, 28, 28), Color(1, 1, 1, 0.1))
-		UI.icon(self, "close", Vector2(box.end.x - 20, 124), 12.0, C_PAPER if hot else C_MIST)
-		_hits.append([Rect2(box.end.x - 36, 106, 36, 36), "search_clear", 0])
+			draw_rect(Rect2(box.end.x - 34, box.position.y + 4.0, 28, 28), Color(1, 1, 1, 0.1))
+		UI.icon(self, "close", Vector2(box.end.x - 20, box.position.y + 18.0), 12.0, C_PAPER if hot else C_MIST)
+		_hits.append([Rect2(box.end.x - 36, box.position.y, 36, 36), "search_clear", 0])
 	elif not focus:
-		UI.keycap(self, "/", "", box.end.x - 32, 129, Color(C_PAPER, 0.6), Color(0, 0, 0, 0))
+		UI.keycap(self, "/", "", box.end.x - 32, box.position.y + 23.0, Color(C_PAPER, 0.6), Color(0, 0, 0, 0))
 	# the filters: each one a button with a menu
 	var x := LIST_X
-	var y := 150.0
+	var y := FILTER_Y
 	var cc = _selected()
 	var c = _course_of(cc) if cc else null
 	x = _filter_btn(x, y, "course", "course", course.to_upper(), level_color(c.lv) if c else C_MIST, false)
@@ -1188,8 +1192,8 @@ func _draw_header(W: float) -> void:
 		if _hover == "clear:0":
 			draw_rect(cl, Color(1, 1, 1, 0.1))
 		UI.icon(self, "close", cl.get_center(), 10.0, C_PAPER)
-	UI.text(self, "%s %s" % [UI.grouped(shown.size()), "SONG" if shown.size() == 1 else "SONGS"], Vector2(right, 167), 10, Color(C_PAPER, 0.75), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	draw_line(Vector2(LIST_X, 180), Vector2(right, 180), Color(1, 1, 1, 0.1), 1.0)
+	UI.text(self, "%s %s" % [UI.grouped(shown.size()), "SONG" if shown.size() == 1 else "SONGS"], Vector2(right, y + 17.0), 10, Color(C_PAPER, 0.75), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_line(Vector2(LIST_X, LIST_BASE - 6.0), Vector2(right, LIST_BASE - 6.0), Color(1, 1, 1, 0.1), 1.0)
 
 
 ## a filter button: icon, its value, a chevron. Returns the x after it.
@@ -1327,13 +1331,15 @@ func _draw_menu() -> void:
 		_hits.insert(0, [row, "item", i])
 
 
-# ---------- the buttons under the title ----------
+# ---------- the nav on the title's line ----------
 
-const NAV := [["diagnose", "diagnose", "Diagnose"], ["skins", "skin", "Skins"], ["calibrate", "calibrate", "Calibrate"], ["settings", "settings", "Settings"], ["help", "help", ""]]
+## the other screens: [id, icon]. Small icon-only buttons, right-aligned in the left column on the
+## line of "TAIKO PRACTICE"; hovering one names it and shows its key (see TIPS).
+const NAV := [["diagnose", "diagnose"], ["skins", "skin"], ["calibrate", "calibrate"], ["settings", "settings"], ["help", "help"]]
 const TIPS := {
-	"nav:diagnose": ["What's really going wrong when you practise", "G"],
-	"nav:skins": ["Change how notes and the lane look", "S"], "nav:calibrate": ["Tap along to set your timing offset", "F2"],
-	"nav:settings": ["Volume, timing, theme and display", "F4"], "nav:help": ["All the keys", "F1"],
+	"nav:diagnose": ["Diagnose — what's really going wrong when you practise", "G"],
+	"nav:skins": ["Skins — change how notes and the lane look", "S"], "nav:calibrate": ["Calibrate — tap along to set your timing offset", "F2"],
+	"nav:settings": ["Settings — volume, timing, theme and display", "F4"], "nav:help": ["All the keys", "F1"],
 	"menu:course": ["Difficulty", "← →"], "menu:stars": ["Only songs with these star levels", "1–0"], "menu:cat": ["Only songs in one category", "C"],
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
 	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Back to normal speed", ""], "play:0": ["Play this song", "F  J"],
@@ -1342,17 +1348,18 @@ const TIPS := {
 }
 
 
-## the other screens, in the left column under the title: two rows, three then two
+## the other screens: one row of small icon-only buttons on the title's line, right-aligned in the
+## left column, so the search box and the list can start higher
 func _draw_nav() -> void:
+	var gap := 6.0
+	var right := LIST_X + LIST_W - ARC - 4.0
 	for i in NAV.size():
 		var n: Array = NAV[i]
-		var w: float = 40.0 if n[2] == "" else 46.0 + UI.tw(n[2], 12)
-		var r := Rect2(LIST_X + (i % 3) * 126.0, 38.0 + (i / 3) * 32.0, w, 28.0)
+		var x := right - (NAV.size() - i) * NAV_B - (NAV.size() - 1 - i) * gap
+		var r := Rect2(x, NAV_Y, NAV_B, NAV_B)
 		var hot: bool = _hover == "nav:" + n[0]
 		UI.plate(self, r, Color(C_GOLD, 0.18) if hot else Color(C_BG.darkened(0.2), 0.5), Color(C_GOLD, 0.8) if hot else Color(1, 1, 1, 0.13), 6.0)
-		UI.icon(self, n[1], Vector2(r.position.x + 17.0, r.position.y + 14.0), 14.0, C_GOLD if hot else Color(C_PAPER, 0.85))
-		if n[2] != "":
-			UI.text(self, n[2], Vector2(r.position.x + 30.0, r.position.y + 19.0), 12, C_PAPER if hot else Color(C_PAPER, 0.8))
+		UI.icon(self, n[1], r.get_center(), 13.0, C_GOLD if hot else Color(C_PAPER, 0.85))
 		_hits.append([r, "nav", n[0]])
 
 
@@ -1943,7 +1950,7 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 	if sk2 < 1.0:
 		UI.text(self, UI.fit(str(st2.prev), tw, 15), Vector2(tx, cover_y + 82.0 - 4.0 * sk2), 15, Color(C_MIST, e * (1.0 - sk2)))
 	_marquee(s.get("sub", ""), Vector2(tx, cover_y + 82.0 + 4.0 * (1.0 - sk2)), 15, Color(C_MIST, e * sk2), tw, UI.REG)
-	# the rating on one line — level and course, then ours; resting on it brings the radar
+	# the rating on one line — level and course, then ours
 	e = _blk(3)
 	var ry := cover_y + 120.0
 	var lv_text := str(roundi(_d.lv))
@@ -1956,11 +1963,15 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 		draw_line(Vector2(xr - 10.0, ry - 21.0), Vector2(xr - 10.0, ry + 3.0), Color(1, 1, 1, 0.12 * e), 1.0)
 		UI.text(self, "◆", Vector2(xr, ry - 1.0), 14, Color(_tint.lightened(0.25), e))
 		UI.text(self, "%.1f" % _d.rt0, Vector2(xr + 18.0, ry + 2.0), 26, Color(C_PAPER, e), UI.NUM)
-		_hits.append([Rect2(tx, ry - 30.0, xr - tx + 80.0, 40.0), "rating", 0])
 	# length · BPM · notes, on the line under it
 	var bpm_text: String = str(roundi(_d.b0)) if roundi(_d.b0) == roundi(_d.b1) else "%d–%d" % [roundi(_d.b0), roundi(_d.b1)]
 	var len_s := roundi(_d.len)
 	UI.text(self, "%d:%02d  ·  %s BPM  ·  %d NOTES" % [len_s / 60, len_s % 60, bpm_text, roundi(_d.n)], Vector2(tx, cover_y + 148.0), 12, Color(C_MIST, e), UI.CAPS)
+	# the difficulty radar: always drawn, in the block's right column under those two lines. Its
+	# values are the eased ones the rating shows, so it turns as the course changes, and it grows
+	# in with the block.
+	var radar_c := Vector2(x0 + w - 103.0, cover_y + 200.0)
+	UI.radar(self, radar_c, 38.0 * e, [_d.rt1, _d.rt2, _d.rt3, _d.rt4, _d.rt5, _d.rt6], RADAR_LABELS, _tint.lightened(0.1), C_PAPER, C_MIST, e)
 	# the difficulty ladder: every course of the song side by side, lighter than it was. Its numbers
 	# glide with the song; the lit cell slides between courses.
 	e = _blk(4)
@@ -2070,14 +2081,6 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 		_hits.append([sr, "speed", spec[0]])
 	_hits.append([vr, "speed", 0])
 	UI.text(self, "%s×" % ("%.2f" % speed).trim_suffix("0"), vr.get_center() + Vector2(0, 8), 20, Color(C_GOLD if off or fresh > 0.0 else C_PAPER, e), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
-	# resting on the rating: the difficulty radar, a popover over what is under it
-	if _hover == "rating:0" and c.has("rt"):
-		var ra := clampf((Time.get_ticks_msec() / 1000.0 - _hover_since) / 0.12, 0.0, 1.0)
-		var pop := Rect2(tx - 12.0, ry + 12.0, 224.0, 196.0)
-		UI.shadow(self, pop, 16.0, 0.7 * ra)
-		UI.plate(self, pop, Color(C_BG.darkened(0.35), 0.97 * ra), Color(1, 1, 1, 0.2 * ra), 10.0)
-		var vals: Array = [_d.rt1, _d.rt2, _d.rt3, _d.rt4, _d.rt5, _d.rt6]
-		UI.radar(self, pop.position + Vector2(pop.size.x / 2.0, 100.0), 40.0 * ra, vals, RADAR_LABELS, _tint.lightened(0.1), C_PAPER, C_MIST, ra)
 
 
 ## [texture, blur] for a song's cover; null while it loads (on a worker, so scrolling past a
