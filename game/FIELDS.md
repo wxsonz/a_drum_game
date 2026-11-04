@@ -89,7 +89,7 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 | `chart.courses[i].base` | `char[16]` | - | run | the course without the P1/P2 side |
 | `chart.courses[i].level` | `char[16]` | - | view | LEVEL as written |
 | `chart.courses[i].bpm` | `double` | beats/min | - | the course's starting BPM |
-| `chart.courses[i].end_s` | `double` | chart s | run | the last note's time (or end of a roll) |
+| `chart.courses[i].end_s` | `double` | chart s | run | where the course ends: the time after its last measure, or a later roll or note (as the old `c.end`) |
 | `chart.courses[i].note_first` | `uint32_t` | index | chart_read | first note in `chart.notes` |
 | `chart.courses[i].note_count` | `uint32_t` | notes | all | |
 | `chart.courses[i].measure_first` | `uint32_t` | index | chart_read | |
