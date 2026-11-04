@@ -34,7 +34,8 @@ Read functions: `chart/chart_read.h`, `data_judge`.
 - **B3** A hit inside a roll: the first note in route order with has_end
   and t_s <= t <= end_s takes it. A BALLOON counts it only if color is DON
   and roll_hits < count; a roll always counts it. Counted: `roll_hits` + 1
-  and a `drums` item {note, hits, popped = a BALLOON whose hits reached count; 0 for a roll}. Either way
+  and a `drums` item {note, hits, popped = 1 when a BALLOON's hits reached
+  count, 0 for a roll}. Either way
   the hit ends there.
 - **B4** Otherwise, with no hit note at `cursor` the hit is ignored. Else
   dt = (t - note t_s) / speed. If dt < -bad: `ghost[note]` + 1, nothing
