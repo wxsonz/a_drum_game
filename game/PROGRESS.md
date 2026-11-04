@@ -9,7 +9,7 @@
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
-| data-01 | core/data/ | qa, then worker | qa-2 | QA |
+| data-01 | core/data/ | qa, then worker | qa-2 | QA | rebased on main |
 | chart-01 | core/chart/ | qa, then worker | worker-2 | fix 2 (QA FAIL: F1-F6) | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
