@@ -21,13 +21,17 @@ the task scope (CHECK-10). All run by `make check`.
   `const T *` (STATE-6).
 - **B6** `fields_doc`: a struct member in `core/state/state_*.h` with no
   row in `game/FIELDS.md` (STATE-4).
-- **B7** `dump_complete`: a `game/FIELDS.md` field that no line of
-  `tools/run --data data --chart tests/charts/basic.tja --ticks 0
-  --dump-at 0` names (CHECK-2). A row is a field when its type isn't a
-  pointer and no other row names a member of it (`chart.notes[i].t_s` is a
-  field; `chart.notes` and `input.cmds[INPUT_CMD_CAP]` are containers and
-  are skipped), and rows of type `t_arena` (memory, not game state) are
-  skipped too. `[i]` and `[N]` in a row match any index.
+- **B7** `dump_complete`: a `game/FIELDS.md` field that no dump line
+  names, over the union of: `tools/run --data data --chart
+  tests/charts/basic.tja --ticks 0 --dump-at 0`, and for every
+  `tests/game/*/replay.txt`, `tools/run --data data --replay <it> --ticks
+  <last replay tick + 1> --dump-every 1` (CHECK-2). A row is a field when
+  its type isn't a pointer and no other row names a member of it
+  (`chart.notes[i].t_s` is a field; `chart.notes` and
+  `input.cmds[INPUT_CMD_CAP]` are containers and are skipped). Also
+  skipped: rows of type `t_arena` (memory, not game state) and
+  `input.cmds[i].*` (the inbox: input_update empties it every tick, so no
+  dump after a tick shows it). `[i]` and `[N]` in a row match any index.
 - **B8** `replay_same`: every `tests/game/*/replay.txt` run twice gives the
   same dump (CHECK-3).
 - **B9** `contract_doc`: a folder in `core/` (but `state/`), `tools/` or
