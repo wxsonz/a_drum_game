@@ -8,7 +8,7 @@
 | lib-01 | core/lib/ | qa, then worker | - | done | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | done | B1-B12 |
-| check-02 | tools/check/ | worker | qa-2 | QA | contract_doc skips ignored folders |
+| check-02 | tools/check/ | worker | - | done | contract_doc skips ignored folders |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | - | done | |
@@ -26,7 +26,7 @@
 | run-02 | core/run/ | worker | - | done | include by path (no_engine) |
 | pin-fix-01 | tests/pin/ | qa | - | done | harness: field order, exact doubles |
 | check-03 | tools/check/ | worker | worker-3 | working | dump_complete over whole runs |
-| library-01 | (by hand) | qa | - | todo | every library chart, both parsers |
+| library-01 | tests/pin/ | qa | qa-2 | working | every library chart, both parsers |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
