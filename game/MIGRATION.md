@@ -89,6 +89,8 @@ through the new path. Then the old rule code leaves `player.gd`.
    line that is only `#` and stopped reading at a NUL byte (both: no
    course, the song refused). The core skips the `#` line and reads past a
    NUL. Godot's `to_upper` maps `ſ` to `S`; the core only maps ASCII.
+   A `#BRANCHSTART` x/y piece with spaces and over 63 bytes is cut (the
+   old parser read it whole).
 5. Numbers: `lib_num_parse_float` is correctly rounded; Godot's isn't at
    the extremes (below DBL_MIN, `1e-307`, 200-digit mantissas). Ordinary
    chart numbers read the same. A pin can't show doubles that are exactly
