@@ -9,13 +9,13 @@
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
-| data-01 | core/data/ | qa, then worker | - | QA (queued) | on the lib-01 branch |
+| data-01 | core/data/ | qa, then worker | qa-2 | QA |
 | chart-01 | core/chart/ | qa, then worker | worker-2 | fix 2 (QA FAIL: F1-F6) | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | tests to fix (QA) | |
 | route-01 | core/route/ | qa, then worker | - | QA (queued) | stacked on chart + data |
-| autoplay-01 | core/autoplay/ | qa, then worker | qa-2 | working | stacked on chart + data |
+| autoplay-01 | core/autoplay/ | qa, then worker | - | tests done (card queued) | stacked on chart + data |
 | judge-01 | core/judge/ | qa, then worker | - | QA (queued) | stacked on chart + data |
 | branch-01 | core/branch/ | qa, then worker | worker-3 | working | stacked on chart + data |
 | score-01 | core/score/ | qa, then worker | worker-1 | working | stacked on chart + data |
