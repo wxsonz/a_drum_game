@@ -15,7 +15,7 @@ data/ratings.json
 
 # Gathered content (songs live in ../taiko_library, outside this repo).
 # Their docs are copied to docs/covers*.md and docs/sounds_credits.md.
-covers/
+/covers
 sounds/
 
 # Build output
