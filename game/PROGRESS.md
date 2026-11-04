@@ -32,8 +32,8 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 
 ## Paused (2026-11-04 09:22): the claude-b account (qa-1, qa-2) near its limit
 - No new QA cards until the human says claude-b is back.
-- Fix cards ready for the first free worker (scratchpad of the manager's
-  session, rewrite if lost): lib-01 (QA FAIL: arena aligns the offset, not
+- Fix cards ready for the first free worker (team/run/queued/;
+  rewrite if lost): lib-01 (QA FAIL: arena aligns the offset, not
   the address; lib_slice_is reads past text on a NUL), check-01 (QA FAIL:
   scope misses renames; no_static false positive; small misses).
 - Then QA: lib-01 (and QA adds a misaligned-base case to tests/lib/B2),
