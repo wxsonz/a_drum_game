@@ -11,7 +11,7 @@
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | worker-2 | fix 2 (QA FAIL: F1-F6) | must pass pin_chart_* |
-| input-01 | core/input/ | qa, then worker | - | QA (queued) | |
+| input-01 | core/input/ | qa, then worker | qa-1 | QA | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | tests to fix (QA) | |
 | route-01 | core/route/ | qa, then worker | - | QA (queued) | stacked on chart + data |
@@ -19,7 +19,7 @@
 | judge-01 | core/judge/ | qa, then worker | - | QA (queued) | stacked on chart + data |
 | branch-01 | core/branch/ | qa, then worker | worker-3 | working | stacked on chart + data |
 | score-01 | core/score/ | qa, then worker | - | QA (queued) | stacked on chart + data |
-| view-01 | core/view/ | qa, then worker | qa-1 | working | then every pin_run_* passes |
+| view-01 | core/view/ | qa, then worker | - | tests done (card queued) | then every pin_run_* passes |
 | bridge-01 | engine/godot/ | worker, then qa | - | QA (queued) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
