@@ -32,7 +32,15 @@ role=$(roster_field "$who" 2)
 harness=$(roster_field "$who" 3)
 model=$(roster_field "$who" 4)
 command=$(roster_field "$who" 5)
+# a memory cap per agent (the harness and everything it runs): a runaway
+# test kills only that agent, never the desktop. TEAM_MEMMAX=0 turns it off.
+cap=
+mem=${TEAM_MEMMAX:-8G}
+if [ "$mem" != 0 ] && command -v systemd-run >/dev/null \
+	&& systemd-run --user --scope --quiet true 2>/dev/null; then
+	cap="systemd-run --user --scope --quiet -p MemoryMax=$mem -p MemorySwapMax=0"
+fi
 t respawn-pane -k -t "$pane" -c "$wt" \
-	"env $(envs "$who") TEAM_TASK='$task' '$TEAM_HOME/harness/$harness' \
+	"$cap env $(envs "$who") TEAM_TASK='$task' '$TEAM_HOME/harness/$harness' \
 	'$role' '$model' '$command' '$(poke_line "$who")'"
 echo running > "$TEAM_HOME/run/$who.state"
