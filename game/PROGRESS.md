@@ -81,6 +81,12 @@ review: reports/redesign/<page>/ and reports/mockups/.
   to settle with the human: the scroll/modifier mapping (proposed: wheel
   scroll, Ctrl+wheel snap + keys 1-8, hold Q radial with the wheel
   switching rings, right click delete).
+- Also later (the human, 2026-11-05): open .osz / .osu taiko maps so the game
+  plays osu! taiko maps (decide at the top: convert to the core's chart
+  input at load, or teach core/chart a second format; G-004 says TJA), and
+  a stylized source STAMP on the song's poster (top right): where the
+  chart comes from (the TJA library, osu!, the chart maker...). Our own
+  stamp-style marks in the street-print look, not the games' logos.
 - Lesson: don't put every QA and Sonnet worker on claude-b; spread them.
 
 ## Known problems
