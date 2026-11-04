@@ -24,4 +24,4 @@ tools/run
 tools/test_system
 tools/pin_diff
 /engine/godot/godot-cpp
-engine/godot/bin/
+/engine/godot/bin
