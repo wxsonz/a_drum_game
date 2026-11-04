@@ -128,8 +128,8 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 | `chart.groups[i].end_m` | `uint32_t` | measure m | - | |
 | `chart.groups[i].by_rolls` | `uint8_t` | 0/1 | branch, view | 1: counts drumroll hits; 0: accuracy % |
 | `chart.groups[i].first` | `uint8_t` | e_chart_branch | - | the branch written first (its barlines are kept) |
-| `chart.groups[i].has_count` | `uint8_t` | 0..3 | route | |
-| `chart.groups[i].has` | `uint8_t[3]` | e_chart_branch | route | the branches written, in order |
+| `chart.groups[i].has_count` | `uint8_t` | 0..3 | route | distinct branches written |
+| `chart.groups[i].has` | `uint8_t[3]` | e_chart_branch | route | the branches written, each once, in first-written order |
 | `chart.group_count` | `uint32_t` | groups | tools | |
 | `chart.offset_s` | `double` | s | run, judge, view | OFFSET: audio time = chart time - offset_s |
 

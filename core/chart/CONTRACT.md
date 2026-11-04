@@ -40,7 +40,8 @@ Work on bytes. Godot's text rules, as measured:
   t, end (`has_end` 0 where the old `end` stayed null), bpm, scroll, m,
   gogo, kind, g (-1 outside), br, count; measures; and each group's type
   (`by_rolls` 1 when the lowercased type is `r`), x, y, t, m, endT, endM,
-  decideT, sectionT (may be -inf), `has` in written order, and `first`.
+  decideT, sectionT (may be -inf), `has` in written order (each branch
+  once: a branch written again isn't added), and `first`.
 - **B3** `offset_s` is OFFSET read with `_num`.
 - **B4** No `chart.tja`: `chart.tja: missing`. Over a cap
   (`CHART_*_CAP`, or one course over `NOTE_CAP`, `GROUP_CAP`, or a measure
