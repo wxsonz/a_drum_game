@@ -28,7 +28,8 @@ Work on bytes. Godot's text rules, as measured:
 - Read functions (`chart_read.h`): `chart_course`, `chart_note`,
   `chart_measure`, `chart_group` (pointer to course-local item i);
   `chart_is_hit` (DON, KA, DON_BIG, KA_BIG); `chart_kind_color` (INPUT_DON
-  for DON/DON_BIG, INPUT_KA for KA/KA_BIG, else NONE); `chart_is_big`.
+  for DON/DON_BIG, INPUT_KA for KA/KA_BIG, else NONE); `chart_is_big`
+  (DON_BIG, KA_BIG, ROLL_BIG).
 
 ## Behaviours
 - **B1** Every course the old parser keeps (it had `#START`) is in
