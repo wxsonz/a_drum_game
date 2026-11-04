@@ -70,6 +70,17 @@ review: reports/redesign/<page>/ and reports/mockups/.
   (check the dock title "Cur  e" gap, mem_soak flat, stale layers).
 - Then wave 2: settings (index cards), the play HUD last. Transitions keep
   their multi-colour dots (the human likes them there).
+- AFTER the redesign (the human, 2026-11-05): build the chart maker as the
+  human proposed (BPM + offset first; canvas rows of 8 bars; snap lines
+  1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16; pattern brush whose spacing is the
+  snap, with a ghost at the cursor; a radial brush picker near the cursor
+  on a key; section labels; copy/paste and linked "blueprint" rows; test
+  play; export TJA, osu! .osu and lazer .osz). Take layout and UX
+  inspiration from the osu!lazer editor (the human is comfortable with
+  it), but the human's mapping method stays: it is more efficient. Still
+  to settle with the human: the scroll/modifier mapping (proposed: wheel
+  scroll, Ctrl+wheel snap + keys 1-8, hold Q radial with the wheel
+  switching rings, right click delete).
 - Lesson: don't put every QA and Sonnet worker on claude-b; spread them.
 
 ## Known problems
