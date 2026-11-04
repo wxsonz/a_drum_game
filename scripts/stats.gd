@@ -23,6 +23,8 @@ var _cpu := 0.0
 var _gpu := 0.0
 var _agg := {}  ## avg, p99, worst, sd, fps_avg, fps_low (refreshed 4x a second)
 var _agg_at := 0
+var _mem := {}  ## rss MB, static MB, objects, texture MB: what holds the memory (read at most 2x a second)
+var _mem_at := 0
 
 
 func _ready() -> void:
@@ -42,6 +44,7 @@ func show_stats(on: bool) -> void:
 	RenderingServer.viewport_set_measure_render_time(get_tree().root.get_viewport_rid(), on)
 	_ms.clear()
 	_last_present = 0
+	_mem_at = 0  # the memory line is read on the next frame, not a second later
 
 
 func _presented() -> void:
@@ -71,8 +74,28 @@ func _process(_delta: float) -> void:
 	if now - _agg_at >= 250000 and _ms.size() >= 10:
 		_agg_at = now
 		_aggregate()
+	if now - _mem_at >= 500000:
+		_mem_at = now
+		_read_mem()
 	if Settings.render_due:
 		view.queue_redraw()
+
+
+## The memory numbers, read at most twice a second: RSS from /proc/self/status (the kernel's own
+## figure for this process, textures and the driver included), the engine's static memory, and
+## how many objects and how much texture memory are alive.
+func _read_mem() -> void:
+	_mem.rss = 0.0
+	var f := FileAccess.open("/proc/self/status", FileAccess.READ)
+	if f:
+		while not f.eof_reached():
+			var line := f.get_line()
+			if line.begins_with("VmRSS:"):
+				_mem.rss = float(int(line.substr(6).strip_edges().split(" ")[0])) / 1024.0
+				break
+	_mem.static = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	_mem.objects = int(Performance.get_monitor(Performance.OBJECT_COUNT))
+	_mem.tex = Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0
 
 
 func _aggregate() -> void:
@@ -124,6 +147,8 @@ func _paint() -> void:
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576], Color.WHITE])
+	lines.append(["mem    rss %.0f MB   static %.0f MB" % [_mem.get("rss", 0.0), _mem.get("static", 0.0)], Color.WHITE])
+	lines.append(["objects %d   textures %.0f MB" % [int(_mem.get("objects", 0)), _mem.get("tex", 0.0)], Color.WHITE])
 	lines.append(["render cap: %s" % _cap_text(), Color("#9fb0d0")])
 	lines.append(["loop cap:   %s" % ("unlimited" if Engine.max_fps == 0 else "%d Hz" % Engine.max_fps), Color("#9fb0d0")])
 	if extra.is_valid():
