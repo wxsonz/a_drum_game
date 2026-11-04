@@ -23,6 +23,13 @@ const BRANCH := {"": 0, "N": 1, "E": 2, "M": 3}
 
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
+	# batch: -- --batch <list.txt> <outdir>: one path per line in list.txt; writes
+	# <outdir>/<line number>.old (the dump, then a last line "done"); a chart the old
+	# parser fails on has no "done" line. Used by tests/pin/library_check.sh.
+	if args.size() == 3 and args[0] == "--batch":
+		_batch(args[1], args[2])
+		quit(0)
+		return
 	if args.size() != 1:
 		printerr("usage: old_chart.gd -- <chart.tja>")
 		quit(2)
@@ -36,6 +43,18 @@ func _init() -> void:
 	_dump(chart, out)
 	print("\n".join(out))
 	quit(0)
+
+
+func _batch(list_path: String, outdir: String) -> void:
+	var lines := FileAccess.get_file_as_string(list_path).split("\n", false)
+	for i in lines.size():
+		var chart: Dictionary = OldTja.parse(OldTja.read_file(lines[i]))
+		var out := PackedStringArray(["tick 1"])
+		_dump(chart, out)
+		out.append("done")
+		var f := FileAccess.open("%s/%d.old" % [outdir, i + 1], FileAccess.WRITE)
+		f.store_string("\n".join(out) + "\n")
+		f.close()
 
 
 func _d(x: float) -> String:
