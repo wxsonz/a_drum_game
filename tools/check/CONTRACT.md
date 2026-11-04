@@ -36,7 +36,7 @@ the task scope (CHECK-10). All run by `make check`.
   same dump (CHECK-3).
 - **B9** `contract_doc`: a folder in `core/` (but `state/`), `tools/` or
   `engine/godot/` without a `CONTRACT.md` (LAYOUT-11). `tools/vkey/` is
-  skipped: an old tool kept as it is (G-002).
+  skipped: an old tool kept as it is (G-002). So is a folder git ignores.
 - **B10** `game_tests`: each `tests/game/<name>/`: `tools/run --data data
   --replay replay.txt --ticks <last replay tick + 1> --dump-at <same>
   --dump-fields $(cat fields.txt)`, compared with `expected.dump` by
