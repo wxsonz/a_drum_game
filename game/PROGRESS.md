@@ -56,12 +56,24 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Now (2026-11-04 14:48)
-- The conversion is finished (game/MIGRATION.md: every row done or kept).
-  The game plays through the C core; player.gd keeps only drawing, sound,
-  input and the clock. make check, switch_test 28/28, bridge_test 166/166.
-- Next, with the human's OK on a plan first: split core/lib/ (915 lines)
-  and core/chart/ (~1430) into core/num/, core/text/, core/chart/.
+## Now (2026-11-05 02:50)
+The street-print redesign (the human chose mockup E; style kit kit-01 is
+merged). Every page is built in its own worktree, NOT merged: the human
+reviews the whole set before anything merges (agreed). Screenshots for the
+review: reports/redesign/<page>/ and reports/mockups/.
+- skins-e: QA passed + fixes done. Ready for review.
+- calibrate-e: QA passed timing; worker-3 fixing ON TIME format error,
+  "or Space" label, keys from Settings.keys_text(). Then ready.
+- diagnose-e: QA found R1-R5; worker-1 (fuka) fixing in worker-5's
+  worktree (worker-5 hit the claude-b limit) + drop the hero's repeated
+  number from the title.
+- run-e: built (fills any window); QA by qa-1 paused on the claude-b limit,
+  resumes by itself at 04:40.
+- browser-e: built; QA by qa-2 paused on the limit, resumes at 04:40
+  (check the dock title "Cur  e" gap, mem_soak flat, stale layers).
+- Then wave 2: settings (index cards), the play HUD last. Transitions keep
+  their multi-colour dots (the human likes them there).
+- Lesson: don't put every QA and Sonnet worker on claude-b; spread them.
 
 ## Known problems
 - Two old print-only tests were already broken before the conversion and
