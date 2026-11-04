@@ -31,7 +31,7 @@ Several need the real library.
 | `scripts/player.gd` `_decide` | branch choice | `core/branch/` | `tests/game/pin_run_branch_*` | ported |
 | `scripts/player.gd` `_judge` stats, `summary`, numbers in `_finish` | combo, gauge, score, slips, timing | `core/score/` | `tests/game/pin_run_*` | ported |
 | `scripts/player.gd` `_branch_at`, what `_draw_all` reads, the record in `_finish` | what the screen and the record get | `core/view/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` drawing, sounds, key reading, debug report | the play screen | engine side, stays; switched to `TaikoCore` | `tests/bridge_test.gd` | todo (switch) |
+| `scripts/player.gd` drawing, sounds, key reading, debug report | the play screen | engine side, stays; switched to `TaikoCore` | `tests/bridge_test.gd`, `tests/switch_test.gd` | switched |
 | `scripts/hud.gd` `prepare` (density) | the song bar's density | `core/view/` | `tests/game/pin_run_*` | ported |
 | `scripts/hud.gd` the rest | drawing around the lane | engine side, stays | - | kept: drawing |
 | `scripts/history.gd` `timing_hist` | the run's histogram | `core/score/` | `tests/game/pin_run_*` | ported |

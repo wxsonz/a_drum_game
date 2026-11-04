@@ -71,7 +71,7 @@ have no update function.
 | Script | What it does |
 |---|---|
 | `scripts/main.gd` | the screens and how they switch; command line; library hot reload |
-| `scripts/player.gd` | the play screen: lane, notes, drum, sounds; today also the play rules (moving to the core) |
+| `scripts/player.gd` | the play screen: lane, notes, drum, sounds; sends inputs to TaikoCore and draws its view (its old rule functions are dead code until cleanup-01) |
 | `scripts/hud.gd` | the play screen around the lane: header, score, gauge, timing bar, song bar |
 | `scripts/song_clock.gd` | the song clock: maps the µs timer to the audio being heard (G-001) |
 | `scripts/tja.gd` | the GDScript TJA reader, kept for the browser and rating (G-002) |

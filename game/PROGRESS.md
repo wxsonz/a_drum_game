@@ -22,11 +22,12 @@
 | score-01 | core/score/ | qa, then worker | - | done | |
 | view-01 | core/view/ | qa, then worker | - | done | |
 | bridge-01 | engine/godot/ | worker, then qa | - | done | godot-cpp fetch OKed by the human |
-| switch-01 | scripts/player.gd | qa, then worker | qa-1 | QA (test 28/28) | CONVERT-7 step 2; stacked on bridge-01 |
+| switch-01 | scripts/player.gd | qa, then worker | - | done | CONVERT-7 step 2; stacked on bridge-01 |
 | run-02 | core/run/ | worker | - | done | include by path (no_engine) |
 | pin-fix-01 | tests/pin/ | qa | - | done | harness: field order, exact doubles |
 | check-03 | tools/check/ | worker | - | done | dump_complete over whole runs |
 | library-01 | tests/pin/ | qa | - | done | 2459/2476 identical; 17 differ by 1 ulp in scroll |
+| switch-02 | scripts/player.gd | worker, then qa | worker-1 | working | QA's 3 engine-side findings |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
@@ -40,8 +41,10 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
   system tests, all 23 pins (the old code's numbers exactly), the old
   tests. The bridge is merged and built; bridge_test 166/166. The library
   check: 2459 of 2476 charts identical, 17 by 1 ulp in scroll (difference 5).
-- Then: bridge-01 (fix, QA again with the real core), library-01, then
-  switch-01 (CONVERT-7 step 2), cleanup-01. Queued cards: team/run/queued/.
+- The switch is merged (2026-11-04 14:06): the game plays through
+  TaikoCore. switch_test 28/28; a real library song played headless with
+  autoplay through main.gd. Next: switch-02 (QA's engine-side findings),
+  then cleanup-01 (CONVERT-7 step 4), then MIGRATION.md becomes finished.
 - After the port: split core/lib/ and core/chart/ (the human's choice):
   core/num/, core/text/, core/chart/. Show the plan first.
 
