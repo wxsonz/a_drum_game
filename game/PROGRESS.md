@@ -5,12 +5,12 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | - | fix (queued) | tests/lib/*.c from B1-B9 |
+| lib-01 | core/lib/ | qa, then worker | worker-3 | working (fix 1) | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | fix (queued) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
-| data-01 | core/data/ | qa, then worker | worker-3 | working | on the lib-01 branch |
-| chart-01 | core/chart/ | qa, then worker | worker-1 | working | must pass pin_chart_* |
+| data-01 | core/data/ | qa, then worker | - | QA (queued) | on the lib-01 branch |
+| chart-01 | core/chart/ | qa, then worker | worker-1 | working (fix 1: has once) | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | worker-2 | working | |
@@ -39,8 +39,10 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 - Then QA: lib-01 (and QA adds a misaligned-base case to tests/lib/B2),
   check-01, input-01 (verify), bridge-01 (write tests/bridge_test.gd,
   verify).
-- core/lib/ is 915 lines (> ~800, TEAM-12): the number reader (lib_num +
-  lib_bn, ~760) could be its own folder. A change to the top: ask first.
+- Over the ~800-line folder size (TEAM-12): core/lib/ 915 (the number
+  reader, lib_num + lib_bn ~760, could be its own folder) and core/chart/
+  ~1420 (the text helpers chart_text.c could join the number reader).
+  Changes to the top: ask the human before splitting.
 - chart-01, data-01, run-01 sit on the lib-01 branch: once lib-01 merges,
   rebase them onto main. run-01 then needs chart and data merged first.
 - Next QA test cards: autoplay, judge, branch, score, view.
