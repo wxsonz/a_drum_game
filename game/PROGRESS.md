@@ -5,7 +5,7 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | qa-2 | QA (fix 1) | tests/lib/*.c from B1-B9 |
+| lib-01 | core/lib/ | qa, then worker | - | done | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
@@ -16,7 +16,7 @@
 | run-01 | core/run/ | qa, then worker | - | tests to fix (QA) | |
 | route-01 | core/route/ | qa, then worker | worker-2 | working | stacked on chart + data | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
-| judge-01 | core/judge/ | qa, then worker | - | todo | |
+| judge-01 | core/judge/ | qa, then worker | qa-2 | working | stacked on chart + data | |
 | branch-01 | core/branch/ | qa, then worker | - | todo | |
 | score-01 | core/score/ | qa, then worker | - | todo | |
 | view-01 | core/view/ | qa, then worker | - | todo | then every pin_run_* passes |
