@@ -5,3 +5,4 @@
 covers
 sounds/argon
 data/ratings.json
+engine/godot/godot-cpp
