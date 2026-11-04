@@ -91,6 +91,10 @@ const COVER_MAX := 640  ## px, longest side kept in memory
 ## each): memory climbed by hundreds of MB. Past this, the least recently drawn are dropped and
 ## load again (on a worker) if they come back on screen.
 const COVER_KEEP := 96
+## cover decodes allowed to run at once. A fast scroll used to queue one for every row it passed
+## (~2400), and every one of them decoded and stayed: past this, _cover() returns null and a
+## cover still on screen asks again next frame, so the rows scrolled past are never decoded.
+const COVER_INFLIGHT := 4
 var thumps := {}
 var _bv: Control  ## the backdrop's layer, behind everything
 var _wv: Control  ## the song list's layer: clipped at the filters, so rows slide under a clean edge
@@ -701,6 +705,7 @@ func _process(delta: float) -> void:
 		_bv.queue_redraw()
 		_wv.queue_redraw()
 		queue_redraw()
+	_trim_covers()  # also while no cover finishes loading, so a fast scroll cannot hold the cap open
 
 
 ## Where a song's preview starts: its DEMOSTART kept inside the audio. Four songs have a negative one
@@ -1008,6 +1013,7 @@ func _backdrop_layer(dir: String, a: float, W: float, H: float) -> void:
 		return
 	var cv = _cover_tex.get(dir)
 	if cv:
+		_cover_used[dir] = Time.get_ticks_msec()  # it was drawn: the trim must not drop it mid-fade
 		_bv.draw_texture_rect(cv[1], Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.56 * a))
 	else:
 		UI.fade_v(_bv, Rect2(0, 0, W, H), Color(_tint, 0.34 * a), Color(_tint, 0.05 * a))
@@ -1725,6 +1731,7 @@ func _xf_text(id: String, value: String, pos: Vector2, size: int, col: Color, f 
 func _cover_art(info: Array, card: Rect2, a: float) -> void:
 	var cv = _cover_tex.get(info[0])
 	if cv:
+		_cover_used[info[0]] = Time.get_ticks_msec()  # drawn while it fades out: keep it loaded
 		draw_texture_rect_region(cv[0], card, _cover_square(cv[0]), Color(1, 1, 1, a))
 	else:
 		UI.fade_v(self, card, Color(info[2], 0.6 * a), Color(C_BG, a))
@@ -1966,6 +1973,8 @@ func _cover(dir: String) -> Variant:
 	var mtime := FileAccess.get_modified_time(path)
 	if _cover_bad.get(dir, -1) == mtime or _ctasks.has(dir):
 		return null  # failed to load before and the file hasn't changed / already loading
+	if _ctasks.size() >= COVER_INFLIGHT:
+		return null  # the cap: a cover still on screen asks again next frame
 	_ctasks[dir] = WorkerThreadPool.add_task(func():
 		var img := Image.load_from_file(path)
 		if img != null and not img.is_empty():
@@ -1995,7 +2004,9 @@ func _cover_loaded(dir: String, path: String, mtime: int, img: Image) -> void:
 
 
 ## Drop the least recently drawn covers past COVER_KEEP. A dropped cover still on screen
-## (one drawn this second) is never dropped: the cap only bounds what scrolled away.
+## (one drawn this frame or the last quarter second: the wheel draws it every frame) is never
+## dropped, so the cap only bounds what scrolled away. Called from _cover_loaded and, so that
+## the list keeps being trimmed while no cover finishes loading, from _process.
 func _trim_covers() -> void:
 	if _cover_tex.size() <= COVER_KEEP:
 		return
@@ -2003,7 +2014,7 @@ func _trim_covers() -> void:
 	dirs.sort_custom(func(a, b): return _cover_used.get(a, 0) < _cover_used.get(b, 0))
 	var now := Time.get_ticks_msec()
 	for d in dirs.slice(0, dirs.size() - COVER_KEEP):
-		if now - int(_cover_used.get(d, 0)) < 1000:
+		if now - int(_cover_used.get(d, 0)) < 250:
 			break  # sorted oldest first: everything after this is on screen too
 		_cover_tex.erase(d)
 		_cover_mtime.erase(d)
