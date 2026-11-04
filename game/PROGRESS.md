@@ -62,8 +62,7 @@ merged). Every page is built in its own worktree, NOT merged: the human
 reviews the whole set before anything merges (agreed). Screenshots for the
 review: reports/redesign/<page>/ and reports/mockups/.
 - skins-e: QA passed + fixes done. Ready for review.
-- calibrate-e: QA passed timing; worker-3 fixing ON TIME format error,
-  "or Space" label, keys from Settings.keys_text(). Then ready.
+- calibrate-e: QA fixes done by worker-3 (02:54). Ready for review.
 - diagnose-e: R1-R5 + the repeated number fixed by worker-1 (02:51). Ready for review.
 - run-e: built (fills any window); QA by qa-1 paused on the claude-b limit,
   resumes by itself at 04:40.
