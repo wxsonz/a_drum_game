@@ -1,0 +1,13 @@
+# B2: speed 2: the window stays 0.108 s, so 4.054 (4 + 0.108/2) is early
+chart tests/branch/acc.tja
+set branch.decisions_count 2
+set run.phase 1
+set run.now_s 4.054
+set run.speed 2
+set route.order[0] 0
+set route.count 1
+set judge.grade[0] 1
+run branch_update 1
+expect branch.decisions_count 0
+expect branch.next 0
+expect branch.version 0

@@ -1,0 +1,19 @@
+# B2: decides from next: next 1 skips group 0
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 10.108000000000001
+set branch.next 1
+set route.order[0] 0
+set route.order[1] 18
+set route.order[2] 19
+set route.count 3
+set judge.grade[0] 1
+set judge.grade[18] 1
+set judge.grade[19] 2
+run branch_update 1
+expect branch.decisions_count 1
+expect branch.next 2
+expect branch.want[0] 0
+expect branch.decisions[0].group 1
+expect branch.decisions[0].want 2
+expect branch.decisions[0].value 75

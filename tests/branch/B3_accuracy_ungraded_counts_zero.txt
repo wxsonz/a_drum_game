@@ -1,0 +1,20 @@
+# B3: a NONE grade counts 0 but still counts in the number: 3/6*100 = 50
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set judge.grade[0] 1
+set judge.grade[1] 1
+set judge.grade[2] 2
+set judge.grade[3] 2
+set judge.grade[4] 3
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 2
+expect branch.decisions[0].value 50

@@ -1,0 +1,10 @@
+# B2: next == group_count: nothing more to decide
+chart tests/branch/acc.tja
+set branch.decisions_count 2
+set run.phase 1
+set run.now_s 1000
+set branch.next 2
+run branch_update 1
+expect branch.decisions_count 0
+expect branch.next 2
+expect branch.version 0

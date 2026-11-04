@@ -1,0 +1,13 @@
+# B1: decisions are this tick's only: tick 1 decides group 0, tick 2 none
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.count 1
+set judge.grade[0] 1
+run branch_update 1
+expect branch.decisions_count 1
+run branch_update 1
+expect branch.decisions_count 0
+expect branch.next 1
+expect branch.version 1

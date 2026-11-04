@@ -1,0 +1,15 @@
+# B4: group 1 decides N with want[1] NONE (no change), group 0 changes: + 1
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 10.108000000000001
+set route.order[0] 0
+set route.count 1
+set judge.grade[0] 1
+run branch_update 1
+expect branch.want[0] 3
+expect branch.want[1] 0
+expect branch.version 1
+expect branch.decisions_count 2
+expect branch.decisions[1].group 1
+expect branch.decisions[1].want 1
+expect branch.decisions[1].value 0

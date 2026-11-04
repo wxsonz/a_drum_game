@@ -1,0 +1,9 @@
+# B1: phase WAITING decides nothing, and decisions_count is reset to 0
+chart tests/branch/acc.tja
+set run.phase 0
+set run.now_s 100
+set branch.decisions_count 3
+run branch_update 1
+expect branch.decisions_count 0
+expect branch.next 0
+expect branch.version 0

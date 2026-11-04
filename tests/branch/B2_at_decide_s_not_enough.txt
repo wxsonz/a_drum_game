@@ -1,0 +1,12 @@
+# B2: now_s == decide_s alone is not enough, the bad window must pass
+chart tests/branch/acc.tja
+set branch.decisions_count 2
+set run.phase 1
+set run.now_s 4
+set route.order[0] 0
+set route.count 1
+set judge.grade[0] 1
+run branch_update 1
+expect branch.decisions_count 0
+expect branch.next 0
+expect branch.version 0

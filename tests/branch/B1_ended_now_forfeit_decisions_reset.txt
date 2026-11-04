@@ -1,0 +1,9 @@
+# B1: a forfeit tick still resets decisions_count to 0
+chart tests/branch/acc.tja
+set run.phase 2
+set run.ended_now 1
+set run.forfeit 1
+set run.now_s 100
+set branch.decisions_count 2
+run branch_update 1
+expect branch.decisions_count 0

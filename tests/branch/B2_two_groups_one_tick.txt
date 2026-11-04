@@ -1,0 +1,20 @@
+# B2: both groups are due in one tick (a stall): both decided, in order
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 10.108000000000001
+set route.order[0] 0
+set route.order[1] 18
+set route.order[2] 19
+set route.count 3
+set judge.grade[0] 1
+set judge.grade[18] 1
+set judge.grade[19] 2
+run branch_update 1
+expect branch.decisions_count 2
+expect branch.next 2
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 3
+expect branch.decisions[0].value 100
+expect branch.decisions[1].group 1
+expect branch.decisions[1].want 2
+expect branch.decisions[1].value 75

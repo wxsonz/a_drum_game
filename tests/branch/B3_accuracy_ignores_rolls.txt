@@ -1,0 +1,20 @@
+# B3: accuracy counts hit notes only: roll 5 and balloon 7 are not in the number
+chart tests/branch/roll.tja
+set run.phase 1
+set run.now_s 14.108000000000001
+set branch.next 1
+set route.order[0] 5
+set route.order[1] 6
+set route.order[2] 7
+set route.order[3] 20
+set route.order[4] 21
+set route.count 5
+set judge.grade[5] 1
+set judge.grade[6] 3
+set judge.grade[7] 1
+set judge.grade[20] 3
+set judge.grade[21] 1
+run branch_update 1
+expect branch.decisions[0].group 1
+expect branch.decisions[0].want 1
+expect branch.decisions[0].value 33.33333333333333

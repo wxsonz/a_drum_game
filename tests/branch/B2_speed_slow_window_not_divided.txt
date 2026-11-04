@@ -1,0 +1,11 @@
+# B2: speed 0.5: decided at decide_s + 0.108, not at + 0.216
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set run.speed 0.5
+set route.order[0] 0
+set route.count 1
+set judge.grade[0] 1
+run branch_update 1
+expect branch.decisions_count 1
+expect branch.next 1

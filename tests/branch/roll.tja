@@ -1,0 +1,33 @@
+// tests/branch/roll.tja: a roll group (r) after a section, and a p group
+// after it with no #SECTION of its own, made for the branch tests.
+// 120 BPM, 4/4: a measure is 2 s, measure m starts at (m-1)*2 s.
+TITLE:branch roll
+BPM:120
+COURSE:Oni
+LEVEL:5
+BALLOON:5
+#START
+1010,
+5008,
+1020,
+#SECTION
+50801070,
+8000,
+#BRANCHSTART r,10,20
+#N
+1111,
+#E
+1111,
+#M
+1111,
+#BRANCHEND
+1010,
+1010,
+#BRANCHSTART p,50,80
+#N
+1111,
+#M
+1111,
+#BRANCHEND
+1111,
+#END

@@ -1,0 +1,11 @@
+# B3: by_rolls with no hits: v = 0
+chart tests/branch/roll.tja
+set run.phase 1
+set run.now_s 8.1080000000000005
+set route.order[0] 5
+set route.order[1] 7
+set route.count 2
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 1
+expect branch.decisions[0].value 0

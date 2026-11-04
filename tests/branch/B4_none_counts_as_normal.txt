@@ -1,0 +1,15 @@
+# B4: want NONE and b = N: no change, want stays NONE, version stays
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.order[1] 1
+set route.count 2
+set judge.grade[0] 3
+set judge.grade[1] 3
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 1
+expect branch.decisions[0].value 0
+expect branch.want[0] 0
+expect branch.version 0

@@ -1,0 +1,21 @@
+# B4: v = 100: Master
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set judge.grade[0] 1
+set judge.grade[1] 1
+set judge.grade[2] 1
+set judge.grade[3] 1
+set judge.grade[4] 1
+set judge.grade[5] 1
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 3
+expect branch.decisions[0].value 100

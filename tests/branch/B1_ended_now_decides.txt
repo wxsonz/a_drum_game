@@ -1,0 +1,17 @@
+# B1: the tick the run ends (ended_now, no forfeit) still decides
+chart tests/branch/acc.tja
+set run.phase 2
+set run.ended_now 1
+set run.now_s 100
+set route.order[0] 0
+set route.count 1
+set judge.grade[0] 1
+run branch_update 1
+expect branch.decisions_count 2
+expect branch.next 2
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 3
+expect branch.decisions[0].value 100
+expect branch.decisions[1].group 1
+expect branch.decisions[1].want 1
+expect branch.decisions[1].value 0

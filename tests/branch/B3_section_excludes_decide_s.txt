@@ -1,0 +1,15 @@
+# B3: a note at t == decide_s (note 6, t 4) is out; v from notes 0,1 only
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 6
+set route.count 3
+set judge.grade[0] 1
+set judge.grade[1] 2
+set judge.grade[6] 1
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 2
+expect branch.decisions[0].value 75

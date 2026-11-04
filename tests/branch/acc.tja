@@ -1,0 +1,29 @@
+// tests/branch/acc.tja: two accuracy groups (p), made for the branch tests.
+// 120 BPM, 4/4: a measure is 2 s, measure m starts at (m-1)*2 s.
+TITLE:branch acc
+BPM:120
+COURSE:Oni
+LEVEL:5
+#START
+1010,
+1111,
+2020,
+#BRANCHSTART p,50,80
+#N
+1111,
+#E
+2222,
+#M
+1010,
+#BRANCHEND
+#SECTION
+1010,
+1111,
+#BRANCHSTART p,60,90
+#N
+1111,
+#E
+1111,
+#BRANCHEND
+1111,
+#END

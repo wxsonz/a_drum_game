@@ -1,0 +1,9 @@
+# B1/B2: a chart with no branch group has nothing to decide while playing
+chart tests/charts/basic.tja
+set branch.decisions_count 2
+set run.phase 1
+set run.now_s 1000
+run branch_update 1
+expect branch.decisions_count 0
+expect branch.next 0
+expect branch.version 0

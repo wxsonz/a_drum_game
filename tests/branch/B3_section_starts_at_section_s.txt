@@ -1,0 +1,18 @@
+# B3: group 1, section 8..10: notes 17 (t 7) and 20 (t 10) are out, 18 (t 8) in
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 10.108000000000001
+set branch.next 1
+set route.order[0] 17
+set route.order[1] 18
+set route.order[2] 19
+set route.order[3] 20
+set route.count 4
+set judge.grade[17] 1
+set judge.grade[18] 2
+set judge.grade[19] 3
+set judge.grade[20] 1
+run branch_update 1
+expect branch.decisions[0].group 1
+expect branch.decisions[0].want 1
+expect branch.decisions[0].value 25

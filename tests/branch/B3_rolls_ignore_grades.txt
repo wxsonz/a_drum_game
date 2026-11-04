@@ -1,0 +1,17 @@
+# B3: by_rolls: grades don't matter, only roll_hits
+chart tests/branch/roll.tja
+set run.phase 1
+set run.now_s 8.1080000000000005
+set route.order[0] 5
+set route.order[1] 6
+set route.order[2] 7
+set route.count 3
+set judge.grade[5] 1
+set judge.grade[6] 1
+set judge.grade[7] 1
+set judge.roll_hits[5] 2
+set judge.roll_hits[7] 1
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 1
+expect branch.decisions[0].value 3

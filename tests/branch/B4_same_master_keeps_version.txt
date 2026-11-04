@@ -1,0 +1,23 @@
+# B4: want M and b = M: version stays 2
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set branch.want[0] 3
+set branch.version 2
+set route.order[0] 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set judge.grade[0] 1
+set judge.grade[1] 1
+set judge.grade[2] 1
+set judge.grade[3] 1
+set judge.grade[4] 1
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 3
+expect branch.decisions[0].value 100
+expect branch.want[0] 3
+expect branch.version 2

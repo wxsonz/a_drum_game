@@ -1,0 +1,14 @@
+# B3: a section with only a roll and a balloon has no hit notes: v = 0
+chart tests/branch/roll.tja
+set run.phase 1
+set run.now_s 14.108000000000001
+set branch.next 1
+set route.order[0] 5
+set route.order[1] 7
+set route.count 2
+set judge.grade[5] 1
+set judge.grade[7] 1
+run branch_update 1
+expect branch.decisions[0].group 1
+expect branch.decisions[0].want 1
+expect branch.decisions[0].value 0

@@ -1,0 +1,24 @@
+# B2: group 1 waits for its own decide_s (10) + 0.108 after group 0
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.order[1] 18
+set route.order[2] 19
+set route.count 3
+set judge.grade[0] 1
+set judge.grade[18] 1
+set judge.grade[19] 2
+run branch_update 1
+expect branch.next 1
+set run.now_s 10.107999999999999
+run branch_update 1
+expect branch.next 1
+expect branch.decisions_count 0
+set run.now_s 10.108000000000001
+run branch_update 1
+expect branch.next 2
+expect branch.decisions_count 1
+expect branch.decisions[0].group 1
+expect branch.decisions[0].want 2
+expect branch.decisions[0].value 75

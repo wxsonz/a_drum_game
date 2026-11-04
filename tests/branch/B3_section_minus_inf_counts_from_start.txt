@@ -1,0 +1,13 @@
+# B3: group 0 has section_s -inf: note 0 at t 0 is counted
+chart tests/branch/acc.tja
+set run.phase 1
+set run.now_s 4.1079999999999997
+set route.order[0] 0
+set route.order[1] 5
+set route.count 2
+set judge.grade[0] 1
+set judge.grade[5] 3
+run branch_update 1
+expect branch.decisions[0].group 0
+expect branch.decisions[0].want 2
+expect branch.decisions[0].value 50
