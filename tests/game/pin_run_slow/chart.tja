@@ -1,0 +1,12 @@
+// pin_run_slow (made for the test)
+TITLE:pin_run_slow
+BPM:120
+OFFSET:0.0
+COURSE:Oni
+LEVEL:7
+#START
+1212,
+1010,
+2121,
+1111,
+#END

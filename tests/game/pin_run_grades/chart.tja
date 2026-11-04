@@ -1,0 +1,13 @@
+// pin_run_grades (made for the test)
+TITLE:pin_run_grades
+BPM:120
+OFFSET:0.0
+COURSE:Oni
+LEVEL:7
+#START
+1212,
+3434,
+1122,
+2211,
+1111,
+#END

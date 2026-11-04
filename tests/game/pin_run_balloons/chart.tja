@@ -1,0 +1,14 @@
+// pin_run_balloons (made for the test)
+TITLE:pin_run_balloons
+BPM:120
+OFFSET:0.0
+BALLOON:5 8 2
+COURSE:Oni
+LEVEL:7
+#START
+7008,
+7008,
+1000,
+9008,
+1000,
+#END
