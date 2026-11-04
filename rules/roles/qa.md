@@ -56,6 +56,10 @@ expect move.pos_x[3] 0.0833333358
   ```
   For a CONTRACT PROBLEM, send `problem` instead of `report`.
 - Then stop. Your next card comes in a new session.
+- Never commit, branch, rebase or stash. Leave your changes in the
+  worktree: the manager commits them (R-024).
+- If `$TEAM_HOME` is empty in your shell, use the folder of the inbox
+  command in your first message: `<path>/team/bin/mail` (R-024).
 
 ## When the contract is unclear
 
