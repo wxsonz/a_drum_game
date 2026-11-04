@@ -14,6 +14,7 @@ note() {
 for d in core/*/; do
 	b=${d%/}
 	[ "$b" = "core/state" ] && continue
+	git check-ignore -q "$b" && continue
 	[ -f "$b/CONTRACT.md" ] || note "$b"
 done
 
@@ -21,6 +22,7 @@ for d in tools/*/; do
 	b=${d%/}
 	# G-002: the old tools (tools/vkey/) are kept as they are.
 	[ "$b" = "tools/vkey" ] && continue
+	git check-ignore -q "$b" && continue
 	[ -f "$b/CONTRACT.md" ] || note "$b"
 done
 
