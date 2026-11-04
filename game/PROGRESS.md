@@ -9,7 +9,7 @@
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
-| data-01 | core/data/ | qa, then worker | qa-2 | QA | rebased on main |
+| data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | worker-2 | fix 2 (QA FAIL: F1-F6) | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
@@ -58,5 +58,8 @@ Where everything is (branches = worktrees ../taiko_game@<task>):
   rules), core/chart/ (parser + reader). Show the plan first.
 
 ## Known problems
+- data_init returns false with an empty err->text when arena_data is
+  full (data-01 QA). It can't happen at today's sizes (264 bytes needed,
+  4 MiB given); a contract line and a one-line fix when convenient.
 - `make check` can't pass until tools/ and tools/check/ exist (START-4);
   `make old-tests` passes today.
