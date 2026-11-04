@@ -80,6 +80,9 @@ var _course_name := ""  ## the course asked for (Ura finds Edit)
 var _measure_m := {}  ## bar start (s) -> measure number, for the HUD label
 var _clock_pending := false  ## start the song clock on the first tick (when the core says where)
 var _prepared := false  ## Hud.prepare has run (the core's density and span are in)
+var _stopped := false  ## CMD_STOP sent for this run: one per run, and only while it plays (ENGINE-11)
+var _over := false  ## the core said the run ended this tick: read its last view, then finish
+var _forfeit := false  ## that end was the player leaving early
 var _note_fx := {}  ## note id -> {hit_at, popped_at}, for the drawing
 var report: DebugReport  ## this run's debug report (written when the run ends)
 
@@ -166,7 +169,7 @@ func set_skin(s: TaikoSkin) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and run and not results:
 		if core:  # ask the core for the result first, so the record is whole
-			core.stop()
+			_stop_core()
 			core.tick()
 			view = core.state()
 			_read_view(view)
@@ -243,6 +246,9 @@ func start(opts := {}) -> void:
 	}
 	view = {}
 	results = null
+	_stopped = false
+	_over = false
+	_forfeit = false
 	_prepared = false
 	_note_fx.clear()
 	_score_shown = 0.0
@@ -266,13 +272,21 @@ func start(opts := {}) -> void:
 
 
 func stop() -> void:
-	if core:
-		core.stop()
+	_stop_core()
 	if _song_fade:
 		_song_fade.kill()
 		_song_fade = null
 	song_player.volume_db = 0.0
 	clock.stop()
+
+
+## CMD_STOP, once per run and only while it plays (ENGINE-11): a second one, or one to a core
+## whose run already ended, changes nothing and is not sent.
+func _stop_core() -> void:
+	if core == null or _stopped or run == null or results != null:
+		return
+	_stopped = true
+	core.stop()
 
 
 var _song_fade: Tween
@@ -370,7 +384,8 @@ func _branch_at(t: float) -> String:
 
 
 ## One physics tick (250 a second): the song clock's audio time in, the core's
-## tick, then every event and the view the drawing reads (ENGINE-5).
+## tick, then every event (ENGINE-5). Nothing bigger crosses at tick rate
+## (ENGINE-3): the view and the notes are read once a frame, in _process.
 func _physics_process(_delta: float) -> void:
 	if run == null or results != null:
 		return
@@ -383,26 +398,36 @@ func _physics_process(_delta: float) -> void:
 	_mark("tick")
 	_read_events(core.events())
 	_mark("events")
-	view = core.state()
-	_read_view(view)
-	_read_notes()
-	_mark("view")
-	if _clock_pending:
+	if _clock_pending:  # the one view read a tick needs: where the core starts the audio
+		_read_core()
 		clock.start(song_player, float(view.get("start_audio_s", 0.0)), float(view.get("speed", 1.0)))
 		_clock_pending = false
-	if not _prepared and int(view.get("phase", 0)) == 1:
-		Hud.prepare(self)
-		_prepared = true
+	var over := _over
+	if over:  # the run ended this tick: its last view, then the result
+		_over = false
+		_read_core()
 	_proc_us = Time.get_ticks_usec() - t0
-	if int(view.get("has_result", 0)) == 1:
-		_finish(int(view.get("forfeit", 0)) == 1)
+	if over:
+		_finish(_forfeit)
 
 
 func _process(delta: float) -> void:
 	clock.update(delta)
+	if run != null and results == null and not _clock_pending:  # once a frame, not 250 times a second
+		_read_core()
+		_read_notes()
+		if not _prepared and int(view.get("phase", 0)) == 1:
+			Hud.prepare(self)
+			_prepared = true
 	if Settings.render_due:
 		queue_redraw()
 	_animate(delta)
+
+
+## The view, once a frame (ENGINE-3): the core's state and the scalars the drawing reads.
+func _read_core() -> void:
+	view = core.state()
+	_read_view(view)
 
 
 ## Every event of the tick: sounds and the flashes the drawing pops from
@@ -448,6 +473,9 @@ func _read_events(events: Array) -> void:
 					run.flying.append({"kind": "roll", "big": false, "at": at, "grade": ""})
 			2:  # BRANCH: the chosen branch, for the flash
 				run.branch_flash = {"b": BRANCH_NAMES[int(e.branch)], "at": at}
+			3:  # OVER: the run ended on this tick; the result comes off the last view
+				_over = true
+				_forfeit = int(e.forfeit) == 1
 
 
 ## The view's scalars into what the drawing and the HUD read.
@@ -570,11 +598,12 @@ func _input(event: InputEvent) -> void:
 		if not skin.play(key[0]):
 			drum_players[key[0]].play()
 		if run and not results:
-			var t: float = clock.heard(usec) + chart.offset - float(Settings.get_v("offset_ms")) / 1000.0 * run.speed
+			var audio_s: float = clock.heard(usec)  # the core applies the offsets itself (judge B2)
 			if timing_log:
+				var t: float = audio_s + chart.offset - float(Settings.get_v("offset_ms")) / 1000.0 * run.speed
 				var unix := Time.get_unix_time_from_system() - (Time.get_ticks_usec() - usec) / 1e6
 				print("key %s %.6f %.6f" % [key[0] + key[1], unix, t])
-			_hit(key[0], key[1], t, PADS[key[2]])
+			_hit(key[0], key[1], audio_s, PADS[key[2]])
 		get_viewport().set_input_as_handled()
 	elif code == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
@@ -600,15 +629,13 @@ static func _is_restart_key(event: InputEventKey) -> bool:
 
 
 ## A drum key (or a replay's hit) into the core: the colour and hand as the
-## core's enums, and the audio time it wants. `t` is a chart time with the
-## player's calibration taken out (what the old judge compared), so undo
-## that: the core applies chart.offset_s and run.offset_s itself.
-func _hit(color: String, hand: String, t: float, pad := "") -> void:
+## core's enums, and the audio time it was heard. The core applies the chart
+## and run offsets itself (judge B2), so no timing maths happens here.
+func _hit(color: String, hand: String, audio_s: float, pad := "") -> void:
 	if run == null or results != null:
 		return
 	var r = run
 	r.pads[pad if pad != "" else hand + color] = Time.get_ticks_msec()  # a key lights its own part, whatever colour it plays
-	var audio_s: float = (t + float(Settings.get_v("offset_ms")) / 1000.0 * float(r.speed)) - chart.offset
 	core.hit(1 if color.begins_with("d") else 2, {"L": 1, "R": 2}.get(hand, 0), audio_s)
 
 
