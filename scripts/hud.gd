@@ -24,9 +24,10 @@ static func prepare(p: Player) -> void:
 	var st: Dictionary = p.view
 	r.span = [float(st.get("span0_s", 0.0)), float(st.get("span1_s", 1.0))]
 	var dens := PackedFloat64Array(st.get("density", PackedFloat64Array()))
-	if dens.size() < BINS:
-		dens.resize(BINS)
-	r.density = dens
+	if dens.size() > 0:  # the core's density, once it has one: until then the run keeps what it had
+		if dens.size() < BINS:
+			dens.resize(BINS)
+		r.density = dens
 	var name: String = "Ura" if p.course.name == "Edit" else p.course.name
 	p.best_score = int(History.chart_stats(p.run.layout).get("%s|%s" % [p.song.get("dir", ""), name], {}).get("best", 0))
 
@@ -232,12 +233,15 @@ static func _ribbon(p: Player, W: float, H: float) -> void:
 	var dens: PackedFloat64Array = r.density
 	var cells := int(w / 3.0)
 	var cw := w / cells
-	for b in cells:
-		var u := (float(b) + 0.5) / cells * (BINS - 1)
-		var i0 := int(u)
-		var nps: float = lerpf(dens[i0], dens[mini(i0 + 1, BINS - 1)], u - i0)
-		var played := (float(b) + 0.5) / cells <= prog
-		p.draw_rect(Rect2(x0 + b * cw, by, cw + 0.6, bh), Color(Browser.density_color(nps), 0.92 if played else 0.34))
+	if dens.size() < BINS:  # no density yet (before the core's first tick): the bar, without the colours
+		p.draw_rect(Rect2(x0, by, w * prog, bh), Color(Palette.rim, 0.35))
+	else:
+		for b in cells:
+			var u := (float(b) + 0.5) / cells * (BINS - 1)
+			var i0 := int(u)
+			var nps: float = lerpf(dens[i0], dens[mini(i0 + 1, BINS - 1)], u - i0)
+			var played := (float(b) + 0.5) / cells <= prog
+			p.draw_rect(Rect2(x0 + b * cw, by, cw + 0.6, bh), Color(Browser.density_color(nps), 0.92 if played else 0.34))
 	p.draw_rect(Rect2(x0, by, w, bh), Color(1, 1, 1, 0.16), false, 1.0)
 	for m in r.marks:
 		var mx := x0 + clampf((m[0] - t0) / (t1 - t0), 0.0, 1.0) * w

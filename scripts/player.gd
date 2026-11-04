@@ -428,7 +428,9 @@ func _read_view(st: Dictionary) -> void:
 	run.branch = BRANCH_NAMES[int(st.get("branch_now", 0))]
 	run.gogo = int(st.get("gogo", 0))
 	run.span = [float(st.get("span0_s", 0.0)), float(st.get("span1_s", 1.0))]
-	run.density = st.get("density", PackedFloat64Array())
+	var dens: PackedFloat64Array = st.get("density", PackedFloat64Array())
+	if dens.size() > 0:  # once the core has one: a view without it keeps the last (start(), a closed core)
+		run.density = dens
 	var s: Dictionary = run.stats
 	s.good = int(st.get("good", 0))
 	s.ok = int(st.get("ok", 0))
