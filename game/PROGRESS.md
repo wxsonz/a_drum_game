@@ -7,7 +7,7 @@
 |---|---|---|---|---|---|
 | lib-01 | core/lib/ | qa, then worker | - | QA (queued, fix 1) | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
-| check-01 | tools/check/ | worker | worker-1 | working (fix 1) | B1-B12 |
+| check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | QA (queued) | on the lib-01 branch |
 | chart-01 | core/chart/ | qa, then worker | - | QA (queued) | must pass pin_chart_* |
@@ -37,7 +37,7 @@ Where everything is (branches = worktrees ../taiko_game@<task>):
   past text on a NUL). Fixed by worker-3 (committed on lib-01). Then QA again; QA adds a
   misaligned-base case to tests/lib/B2.
 - check-01: QA FAIL (scope misses renames; no_static false positive; small
-  misses). worker-1 is on the fix. Then QA.
+  misses). Fixed by worker-1 (committed on check-01). Then QA.
 - data-01, chart-01 (11/11 pins), input-01: built, my checks pass; need QA.
 - bridge-01: built; QA writes tests/bridge_test.gd and verifies.
 - run-01: built (stacked on chart-01 + data-01 in its worktree). 16 run tests
