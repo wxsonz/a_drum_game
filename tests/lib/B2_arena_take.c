@@ -50,6 +50,7 @@ int	main(void)
 {
 	t_arena	a;
 	size_t	i;
+	void	*p;
 
 	/* a run of takes with growing alignment */
 	lib_arena_init(&a, g_buf, sizeof(g_buf));
@@ -109,6 +110,28 @@ int	main(void)
 	lib_arena_init(&a, g_buf, 16);
 	if (step(&a, 8, 1, 0) || refuse(&a, SIZE_MAX, 1, "SIZE_MAX")
 		|| refuse(&a, SIZE_MAX - 4, 1, "used + size wraps to 3"))
+		return (1);
+	/* a misaligned base: the ADDRESS is aligned, not the offset */
+	lib_arena_init(&a, g_buf + 1, 15);
+	p = lib_arena_take(&a, 1, 8);
+	if (p != g_buf + 8)
+		FAIL("base+1, take(1, 8) gave %p, want %p", p, (void *)(g_buf + 8));
+	if (a.used != 8)
+		FAIL("base+1, take(1, 8): used is %zu, want 8", a.used);
+	p = lib_arena_take(&a, 3, 4);
+	if (p != g_buf + 12 || a.used != 14)
+		FAIL("base+1, take(3, 4): want offset 12 and used 14, used %zu",
+			a.used);
+	/* a take that fits only without the padding must fail */
+	lib_arena_init(&a, g_buf + 1, 8);
+	if (refuse(&a, 8, 8, "base+1: pad 7 + 8 > 8"))
+		return (1);
+	if (refuse(&a, 2, 8, "base+1: pad 7 + 2 > 8"))
+		return (1);
+	p = lib_arena_take(&a, 1, 8);
+	if (p != g_buf + 8 || a.used != 8)
+		FAIL("base+1, take(1, 8) in cap 8: want offset 8 and used 8");
+	if (refuse(&a, 1, 1, "base+1: full"))
 		return (1);
 	return (0);
 }
