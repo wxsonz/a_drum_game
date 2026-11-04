@@ -4,10 +4,13 @@
 #   harness: which launcher in team/harness/ starts it
 #   model:   "-" means the command's own default model
 #   command: what to run: a Hermes profile (fuka), a Claude account (claude-b)
-# name      role     harness  model                    command
-manager     manager  claude   opus                     claude
-worker-1    worker   hermes   -                        fuka
-worker-2    worker   hermes   -                        fumika
-worker-3    worker   agy      gemini-3.8-flash-medium  agy
-qa-1        qa       claude   -                        claude-b
-human       human    none     -                        -
+#   good_at: which cards a worker gets (TEAM-13): routine (quick, mechanical
+#            work), reasoning (work that needs thinking), or any
+# name      role     harness  model                    command   good_at
+manager     manager  claude   opus                     claude    -
+worker-1    worker   hermes   -                        fuka      reasoning
+worker-2    worker   hermes   -                        fumika    reasoning
+worker-3    worker   agy      gemini-3.8-flash-medium  agy       routine
+qa-1        qa       claude   -                        claude-b  -
+human       human    none     -                        -         -
+qa-2        qa       claude   -                        claude-b  -

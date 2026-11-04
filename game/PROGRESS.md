@@ -6,13 +6,13 @@
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
 | lib-01 | core/lib/ | qa, then worker | worker-2 | working | tests/lib/*.c from B1-B9 |
-| tools-01 | tools/ | worker | qa-1 | QA | run, test_system, pin_diff (stubs stand in for the core) |
+| tools-01 | tools/ | worker | qa-2 | QA (fix 1) | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | QA (queued) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
-| data-01 | core/data/ | qa, then worker | - | todo | |
-| chart-01 | core/chart/ | qa, then worker | - | todo | must pass pin_chart_* |
+| data-01 | core/data/ | qa, then worker | - | tests done | worker after lib-01 |
+| chart-01 | core/chart/ | qa, then worker | - | tests done | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | todo | |
-| pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | - | todo | old_run.gd + replays |
+| pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | working | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | todo | |
 | route-01 | core/route/ | qa, then worker | - | todo | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
@@ -20,7 +20,7 @@
 | branch-01 | core/branch/ | qa, then worker | - | todo | |
 | score-01 | core/score/ | qa, then worker | - | todo | |
 | view-01 | core/view/ | qa, then worker | - | todo | then every pin_run_* passes |
-| bridge-01 | engine/godot/ | worker, then qa | worker-1 | working | godot-cpp fetch OKed by the human |
+| bridge-01 | engine/godot/ | worker, then qa | - | QA (queued) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 

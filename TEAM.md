@@ -5,17 +5,24 @@
 
 ## The roster (`team/roster`)
 
-| Name | Role | Harness | Model | Command |
-|---|---|---|---|---|
-| manager | manager | claude | opus | `claude` (the main Claude account) |
-| worker-1 | worker | hermes | the profile's own | `fuka` (Hermes, DeepSeek) |
-| worker-2 | worker | hermes | the profile's own | `fumika` (Hermes, GLM) |
-| worker-3 | worker | agy | gemini-3.8-flash-medium | `agy` (Gemini) |
-| qa-1 | qa | claude | the account's own | `claude-b` (the second Claude account) |
-| human | human | none | - | - |
+| Name | Role | Harness | Model | Command | Good at |
+|---|---|---|---|---|---|
+| manager | manager | claude | opus | `claude` (the main Claude account) | - |
+| worker-1 | worker | hermes | the profile's own | `fuka` (Hermes, DeepSeek) | reasoning |
+| worker-2 | worker | hermes | the profile's own | `fumika` (Hermes, GLM) | reasoning |
+| worker-3 | worker | agy | gemini-3.8-flash-medium | `agy` (Gemini) | routine |
+| qa-1 | qa | claude | the account's own | `claude-b` (the second Claude account) | - |
+| qa-2 | qa | claude | the account's own | `claude-b` (added 2026-11-04: QA was the bottleneck) | - |
+| human | human | none | - | - | - |
 
 QA is Claude, a different model from every worker, so it doesn't share
 their blind spots (TEAM-1).
+
+**Good at** is your call on each worker's model (TEAM-13). DeepSeek and GLM
+are about even at code, so they get the cards that need reasoning. Gemini
+Flash is quick, so it gets the routine ones. The manager decides each
+card's kind from its contract, and keeps every agent busy with work that
+fits it. Change `good_at` in the roster when you learn more about a model.
 
 ## Running it
 
@@ -42,10 +49,10 @@ The top pane of the team window is the panel. It shows the whole team,
 refreshed every second, with the postman's last lines under it:
 
 ```
- #  NAME       ROLE     HARNESS  COMMAND    MODEL      STATE    MAIL  TASK
- 1  manager    manager  claude   claude     opus       running  0     -
- 2  worker-1   worker   hermes   fuka       -          running  0     move-03
- 5  qa-1       qa       claude   claude-b   -          done     1     move-03
+ #  NAME       ROLE     GOOD AT   HARNESS  COMMAND    MODEL      STATE    MAIL  TASK
+ 1  manager    manager  -         claude   claude     opus       running  0     -
+ 2  worker-1   worker   reasoning hermes   fuka       -          running  0     move-03
+ 5  qa-1       qa       -         claude   claude-b   -          done     1     move-03
 ```
 
 | State | Means |
@@ -107,6 +114,11 @@ so the agents stay in view. The menus need `gum`.
     written for it, to the manager. The letter quotes its last lines and
     says what to do. The manager gets no such letter, because it talks with
     you in its own pane.
+  - **An agent that never read its card** is held up by something in its
+    pane, such as a "trust this folder?" question. After 30 still seconds
+    the letter goes to you, because only you can answer there. It isn't
+    poked meanwhile: a poke ends with Enter, and in Claude's trust question
+    Enter means "No, exit".
   - Screens are compared with the digits left out. A status bar clock
     (Hermes has one) changes every second, so without that, a Hermes agent
     would never look still and would never be poked.
@@ -143,20 +155,19 @@ One small script per harness turns a roster line into a command:
   - `--settings` trusts the task's worktree for that session only, so agy
     doesn't stop at "Do you trust the contents of this project?" in every
     new worktree. Nothing is saved to your settings.
-  - agy still asks "Run this command?" before every shell command, even in
-    `--mode auto` (tested). Approve in its pane. A worker waiting there
-    goes still, so the postman tells the manager, and the manager tells
-    you.
-  - To let agy run commands unattended, like Hermes's `--yolo`, add
-    `--dangerously-skip-permissions` in `team/harness/agy`. That is your
-    call, not the team's.
+  - Without help, agy asks "Run this command?" before every shell command,
+    even in `--mode auto` (tested). You chose to let it run commands
+    unattended, like Hermes's `--yolo`: `--dangerously-skip-permissions`
+    in `team/harness/agy` (2026-11-04). Take it out to approve each
+    command in its pane instead.
   - Check once whether agy loads `AGENTS.md`. If it does, the first lines of
     `AGENTS.md` send it to its card anyway.
 - **`fake`**: a stand-in agent that answers every card with a report. Use it
   to test the team without spending tokens: make a roster with `fake` as the
   harness of every agent. Its command field picks a behaviour: `-` (as
-  above), `silent` (never reports) or `clock` (a ticking clock, like
-  Hermes).
+  above), `silent` (never reports), `clock` (a ticking clock, like Hermes)
+  or `stuck` (asks a question before it starts, like Claude's trust
+  question).
 
 ## Things to know
 
@@ -165,11 +176,13 @@ One small script per harness turns a roster line into a command:
   team keeps running when you leave it.
 - Tested with the real harnesses on 2026-11-04 (a private tmux server):
   - a poke reaches `claude`, `claude-b`, `fuka` (Hermes) and `agy`
-  - `claude-b` starts blind in a new worktree without asking anything, but
-    only because that account once trusted the folder the worktrees sit
-    in (`~/_gaming/taiko`). Claude trusts a folder whose parent you
-    trusted. For a game somewhere else, start each Claude account once in
-    the game's parent folder and say yes to "trust this folder". If you
-    don't, a fresh QA waits at that question, and the postman tells the
-    manager.
-  - agy asks before every shell command (see its launcher above)
+  - Claude asks "Do you trust this folder?" once per git repo, for each
+    account. A worktree counts as its repo, and a trusted parent folder
+    doesn't count for a git repo (a plain folder inherits it). So the first
+    QA card of a new game stops at that question, and you get a letter.
+    Answer yes once in its pane, and that account never asks in that game
+    again. To skip even that, run `claude-b` once in the game's folder and
+    answer yes.
+  - a Claude worker or QA gets its first message after `--`, because
+    `--add-dir` takes every word after it as a folder name (without it, QA
+    sat idle until the postman's reminder)
