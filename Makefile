@@ -49,15 +49,22 @@ tools/test_system: $(BUILD)/tools/test_system.o $(TOOL_OBJ) $(BUILD)/libcore.a
 tools/pin_diff: $(BUILD)/tools/pin_diff.o
 	$(CC) $(CFLAGS) $^ -o $@ $(LDLIBS)
 
-# lib has no update function: its tests are small C programs (tests/lib/*.c)
-test-lib: $(BUILD)/libcore.a
-	@set -e; for t in tests/lib/*.c; do \
-		$(CC) $(CFLAGS) $$t $(BUILD)/libcore.a -o $(BUILD)/$$(basename $$t .c) $(LDLIBS); \
-		$(BUILD)/$$(basename $$t .c); \
-	done
-
-$(addprefix test-,$(filter-out lib,$(SYSTEMS))): test-%: tools/test_system
-	tools/test_system tests/$*/*.txt
+# tests/<x>/*.c: small C programs linked with libcore.a, for what a system
+# test can't reach (lib, init errors, read functions); each returns 0 on pass.
+# tests/<x>/*.txt: system tests (CHECK-9). A folder may have both.
+$(addprefix test-,$(SYSTEMS)): test-%: $(BUILD)/libcore.a
+	@set -e; n=0; \
+	for t in $(wildcard tests/$*/*.c); do \
+		$(CC) $(CFLAGS) $$t $(BUILD)/libcore.a -o $(BUILD)/$*_$$(basename $$t .c) $(LDLIBS); \
+		$(BUILD)/$*_$$(basename $$t .c); n=$$((n+1)); \
+	done; \
+	if [ -n "$(wildcard tests/$*/*.txt)" ]; then \
+		$(MAKE) -s tools/test_system; \
+		tools/test_system $(wildcard tests/$*/*.txt); \
+		n=$$((n+$(words $(wildcard tests/$*/*.txt)))); \
+	fi; \
+	[ $$n -gt 0 ] || { echo "test-$*: no tests in tests/$*/"; exit 1; }; \
+	echo "test-$*: $$n pass"
 
 structure: all
 	tools/check/all
