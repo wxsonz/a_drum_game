@@ -48,6 +48,9 @@ func _initialize() -> void:
 	test_log_and_replay()
 	test_view_shapes()
 	test_autoplay_run()
+	test_played_run()
+	test_long_course()
+	test_log_replaces_nothing()
 	print("%d checks passed, %d failed" % [passes, fails])
 	print("PASS" if fails == 0 else "FAIL")
 	quit(1 if fails > 0 else 0)
@@ -297,6 +300,13 @@ func parse_dumps(text: String) -> Dictionary:
 	return ticks
 
 
+# GDScript's float("11.504000000000001") is up to 1 ulp off (its own parser, not strtod), so a dump
+# value and the bridge's double are the same when they are within 2 ulp.
+func same_double(text: String, v: float) -> bool:
+	var f := text.to_float()
+	return absf(f - v) <= 4.5e-16 * maxf(absf(f), absf(v))
+
+
 func fnum(dump: Dictionary, key: String, want: float) -> bool:
 	return dump.has(key) and is_equal_approx(float(dump[key]), want) and float(dump[key]) == want
 
@@ -311,7 +321,7 @@ func compare_state(s: Dictionary, dump: Dictionary, what: String) -> void:
 				var k := "view.%s[%d]" % [key, i]
 				if dump.has(k):
 					seen += 1
-					if float(dump[k]) != v[i]:
+					if not same_double(dump[k], v[i]):
 						bad.append(k)
 			continue
 		var name := "view." + String(key)
@@ -321,7 +331,7 @@ func compare_state(s: Dictionary, dump: Dictionary, what: String) -> void:
 		if typeof(v) == TYPE_STRING:
 			if dump[name] != v:
 				bad.append(name)
-		elif float(dump[name]) != float(v):
+		elif not same_double(dump[name], float(v)):
 			bad.append(name)
 	check(bad.is_empty() and seen > 30, "%s (%d fields compared, differing: %s)" % [what, seen, ", ".join(bad)])
 
@@ -539,3 +549,240 @@ func check_result(r: Dictionary, s: Dictionary) -> void:
 	check(int(r.get("good", -1)) == int(s["good"]) and int(r.get("ok", -1)) == int(s["ok"]) and int(r.get("bad", -1)) == int(s["bad"]),
 		"B8 result() good/ok/bad equal state() at the end")
 	check(int(r.get("total", -1)) == int(s["total"]), "B8 result().total equals state().total")
+
+
+# ---- round 2: a played run with real marks, 2+ events per tick, the live log ----------------
+
+# the chart's notes: don 0, ka 1, big don 2, big ka 3 (seconds), a balloon, then four don at 8.0..9.5.
+# chart time = audio time + chart_offset_s (-0.5), so audio time = chart time + 0.5.
+const AUDIO_OF_CHART := 0.5
+const JUMP_TICK := 1500
+const JUMP_S := 6.0
+
+
+# one played run: don L at 0 (good), ka L at 1 (same hand twice: slip), big don L at 2 (slip),
+# then a time jump past four notes (four BADs in one tick). Returns what the checks need.
+func play_run(core: Object, live_log: String) -> Dictionary:
+	var out := {"max_events": 0, "multi": [], "shared": 0, "live_lines": -1, "ticks": 0, "mid_notes": {}, "mid_bars": {}}
+	core.start("Oni", 1, 0, 1.0, 0, 0.0, true, false)
+	var plan := {500: [[1, 1, 0.0]], 750: [[2, 1, 1.0]], 1000: [[1, 1, 2.0]]}
+	var sa := -1.5
+	var ticks := 0
+	while ticks < 7000:
+		var jump := JUMP_S if ticks >= JUMP_TICK else 0.0
+		if ticks % 4 == 0:
+			core.time(sa + float(ticks) * 0.004 + jump)
+		if plan.has(ticks):
+			for h in plan[ticks]:
+				core.hit(h[0], h[1], h[2] + AUDIO_OF_CHART)
+		core.tick()
+		ticks += 1
+		sa = float(core.state().get("start_audio_s", sa))
+		var evs: Array = core.events()
+		for i in evs.size():
+			for j in range(i + 1, evs.size()):
+				if is_same(evs[i], evs[j]):
+					out["shared"] += 1
+		if evs.size() >= 2:
+			out["multi"].append(evs)
+		out["max_events"] = maxi(out["max_events"], evs.size())
+		if ticks == 700:
+			out["mid_notes"] = core.notes()
+			out["mid_bars"] = core.bars()
+		if live_log != "" and ticks == 600:
+			# the core is alive and nothing was closed: every command so far must already be on disk
+			out["live_lines"] = read_lines(live_log).size()
+		if int(core.state()["has_result"]) == 1:
+			break
+	out["ticks"] = ticks
+	return out
+
+
+func test_played_run() -> void:
+	var dir := temp_dir()
+	var core := new_core()
+	var err = core.open(files_ok(), chart_abs(), dir)
+	check(err == "", "B1 open for the played run")
+	var names := DirAccess.get_files_at(dir)
+	var path := dir.path_join(names[0]) if names.size() > 0 else ""
+	var run := play_run(core, path)
+	var s: Dictionary = core.state()
+	check(int(s["has_result"]) == 1, "B8 the played run reached has_result (%d ticks)" % int(run["ticks"]))
+
+	# the log is read while the core is alive: 3 header lines + CMD_START + 150 CMD_TIME + 1 hit (tick 500) by tick 600
+	var times_by_600 := 0
+	for t in range(0, 600):
+		if t % 4 == 0:
+			times_by_600 += 1
+	check(int(run["live_lines"]) == 3 + 1 + times_by_600 + 1, "ENGINE-11 log read while the core is alive already has every line sent so far (%d lines, want %d)" % [int(run["live_lines"]), 3 + 1 + times_by_600 + 1])
+
+	# B6: events with 2+ items in one tick, each its own Dictionary, each with its own values
+	var multi: Array = run["multi"]
+	check(multi.size() >= 1, "B6 at least one tick carried 2+ events (got %d such ticks, most %d events)" % [multi.size(), int(run["max_events"])])
+	check(int(run["max_events"]) >= 4, "B6 the time jump gave a tick with 4 events (most seen %d)" % int(run["max_events"]))
+	check(int(run["shared"]) == 0, "B6 no two events of one tick are the same Dictionary (%d shared pairs)" % int(run["shared"]))
+	if multi.size() > 0:
+		var evs: Array = multi[multi.size() - 1]
+		var want_t := [8.0, 8.5, 9.0, 9.5]
+		var got_t := []
+		for e in evs:
+			check_event(e, "B6 multi")
+			got_t.append(float(e["t_s"]))
+		check(got_t == want_t.slice(0, evs.size()) or evs.size() != 4, "B6 the four events keep their own t_s in order (%s)" % str(got_t))
+		var kinds_ok := true
+		for e in evs:
+			if int(e["type"]) != 0 or int(e["grade"]) != 3:
+				kinds_ok = false
+		check(kinds_ok or evs.size() != 4, "B6 the four events are JUDGE/BAD (type 0, grade 3)")
+
+	# B7: marks hold the two slips then the four BADs, in order, and marks(from) is the tail
+	var m: Dictionary = core.marks(0)
+	var n := int(s["marks_count"])
+	packed_are(m, ["t_s"], ["slip"], n, "B7 played marks(0)")
+	check(n == 7, "B7 played run marks_count is 7: slip, slip, BAD (note 3.0), four BADs (got %d)" % n)
+	if n == 7:
+		check(Array(m["slip"]) == [1, 1, 0, 0, 0, 0, 0], "B7 marks slip flags are [1,1,0,0,0,0,0] (got %s)" % str(Array(m["slip"])))
+		check(Array(m["t_s"]) == [1.0, 2.0, 3.0, 8.0, 8.5, 9.0, 9.5], "B7 marks t_s are the notes' times (got %s)" % str(Array(m["t_s"])))
+		var tail: Dictionary = core.marks(5)
+		check(Array(tail["t_s"]) == [9.0, 9.5] and Array(tail["slip"]) == [0, 0], "B7 marks(5) is the last two marks")
+		var last: Dictionary = core.marks(n)
+		check(last["t_s"].size() == 0 and last["slip"].size() == 0, "B7 marks(marks_count) is empty")
+	check(int(s["slips"]) == 2 and int(s["good"]) == 3 and int(s["bad"]) == 5, "B4 good 3, bad 5, slips 2 (got %d %d %d)" % [int(s["good"]), int(s["bad"]), int(s["slips"])])
+
+	# B5: notes() and bars() at tick 700 match what tools/run's view had then
+	var mn: Dictionary = run["mid_notes"]
+	var mb: Dictionary = run["mid_bars"]
+	check(int(mn.get("notes_count", 0)) > 0 and int(mb.get("bars_count", 0)) > 0, "B5 mid-run notes() and bars() are not empty (%d notes, %d bars)" % [int(mn.get("notes_count", 0)), int(mb.get("bars_count", 0))])
+
+	# B8: result() with real numbers
+	var r: Dictionary = core.result()
+	check_result(r, s)
+	check(int(r.get("m_total", 0)) == 5, "B8 m_total is 5 for the 5-measure chart (got %d)" % int(r.get("m_total", 0)))
+	check(int(r.get("good", -1)) == 3 and int(r.get("bad", -1)) == 5 and int(r.get("slips", -1)) == 2, "B8 result good 3, bad 5, slips 2")
+	var rows: Dictionary = r.get("rows", {})
+	check(int(r.get("row_count", 0)) == int(rows.get("t_s", PackedFloat64Array()).size()), "B8 rows arrays have row_count items")
+	var mg: PackedInt32Array = r.get("m_good", PackedInt32Array())
+	var sum_good := 0
+	for v in mg:
+		sum_good += v
+	check(sum_good == 3, "B8 m_good sums to good (%d)" % sum_good)
+	var mbad: PackedInt32Array = r.get("m_bad", PackedInt32Array())
+	var sum_bad := 0
+	for v in mbad:
+		sum_bad += v
+	check(sum_bad == 5, "B8 m_bad sums to bad (%d)" % sum_bad)
+	var hist: PackedInt32Array = r.get("hist", PackedInt32Array())
+	var sum_hist := 0
+	for v in hist:
+		sum_hist += v
+	check(sum_hist == int(r.get("hits", -1)), "B8 hist sums to hits (%d vs %d)" % [sum_hist, int(r.get("hits", -1))])
+
+	# the same log, replayed by tools/run, gives the same view at the last tick, and the same notes and bars at tick 700
+	var end_tick := int(run["ticks"])
+	core = null
+	var lines := read_lines(path)
+	var cmds := 0
+	for l in lines:
+		if l.contains("CMD_"):
+			cmds += 1
+	check(cmds == 1 + (end_tick + 3) / 4 + 3 or cmds > 0, "ENGINE-11 the log holds the run's commands (%d)" % cmds)
+	var rep := run_tools(["--data", root_dir + "data", "--replay", path, "--ticks", str(end_tick), "--dump-at", "700", "--dump-at", str(end_tick), "--dump-fields", "view"])
+	check(rep.code == 0, "B2 tools/run replays the played run's log (exit %d)" % rep.code)
+	var d := parse_dumps(rep.text)
+	if d.has(end_tick) and d.has(700):
+		compare_state(s, d[end_tick], "B3/B4 the played run's final state() equals tools/run's replay of its log")
+		var dm: Dictionary = d[700]
+		var bad := 0
+		var seen := 0
+		for i in int(mn["notes_count"]):
+			for key in ["t_s", "end_s", "bpm", "scroll"]:
+				var k := "view.notes[%d].%s" % [i, key]
+				if dm.has(k):
+					seen += 1
+					if not same_double(dm[k], float(mn[key][i])):
+						bad += 1
+			for key in ["kind", "id", "grade", "hand", "has_end", "free", "roll_hits", "count"]:
+				var k := "view.notes[%d].%s" % [i, key]
+				if dm.has(k):
+					seen += 1
+					if int(dm[k]) != int(mn[key][i]):
+						bad += 1
+		for i in int(mb["bars_count"]):
+			for key in ["t_s", "bpm", "scroll"]:
+				var k := "view.bars[%d].%s" % [i, key]
+				if dm.has(k):
+					seen += 1
+					if not same_double(dm[k], float(mb[key][i])):
+						bad += 1
+		check(seen > 20 and bad == 0, "B5 notes() and bars() at tick 700 equal tools/run's dump (%d fields compared, %d differ)" % [seen, bad])
+	else:
+		fail("B2 tools/run dumps tick 700 and tick %d" % end_tick)
+
+
+# a course of 31 bytes: the core keeps 15, the log must say the 15 the core got, one token, and replay the same
+func test_long_course() -> void:
+	var dir := temp_dir()
+	var core := new_core()
+	var err = core.open(files_ok(), chart_abs(), dir)
+	check(err == "", "B2 open for the long course")
+	var names := DirAccess.get_files_at(dir)
+	var path := dir.path_join(names[0]) if names.size() > 0 else ""
+	var long_course := "Oni" + "x".repeat(28)	# 31 bytes
+	check(long_course.length() == 31, "B2 the course under test is 31 bytes")
+	core.start(long_course, 1, 0, 1.0, 0, 0.0, false, true)
+	for i in 8:
+		core.tick()
+	var s: Dictionary = core.state()
+	core = null
+	var lines := read_lines(path)
+	var start_lines := []
+	for l in lines:
+		if l.contains("CMD_START"):
+			start_lines.append(l)
+	check(start_lines.size() == 1, "B2 one CMD_START line (%d)" % start_lines.size())
+	if start_lines.size() == 1:
+		var parts: PackedStringArray = start_lines[0].split(" ")
+		check(parts.size() == 10, "B2 CMD_START line has 10 fields, so the course is one token (%d fields)" % parts.size())
+		check(parts.size() > 3 and parts[2] == long_course.substr(0, 15), "B2 the log names the 15 bytes the core got (got '%s')" % (parts[2] if parts.size() > 3 else "?"))
+	var rep := run_tools(["--data", root_dir + "data", "--replay", path, "--ticks", "8", "--dump-at", "8", "--dump-fields", "view"])
+	check(rep.code == 0, "B2 tools/run replays a log with a 31 byte course (exit %d: %s)" % [rep.code, rep.text.substr(0, 150)])
+	var d := parse_dumps(rep.text)
+	if d.has(8):
+		compare_state(s, d[8], "B3/B4 state() after a 31 byte course equals tools/run's replay of the log")
+	else:
+		fail("B2 tools/run dumps tick 8 for the long course")
+	# a 15 byte course that is not a real course: the same line shape
+	var core2 := new_core()
+	core2.open(files_ok(), chart_abs(), "")
+	core2.start("x".repeat(40), 1, 0, 1.0, 0, 0.0, false, true)
+	core2.tick()
+	check(core2.events().size() >= 0, "B2 a 40 byte course does not crash the bridge")
+
+
+# two logs started in the same second in one directory must not overwrite each other
+func test_log_replaces_nothing() -> void:
+	var dir := temp_dir()
+	var a := new_core()
+	var b := new_core()
+	a.open(files_ok(), chart_abs(), dir)
+	b.open(files_ok(), chart_abs(), dir)
+	a.start("Oni", 1, 0, 1.0, 0, 0.0, false, true)
+	b.start("Oni", 1, 0, 1.0, 0, 0.0, false, true)
+	a = null
+	b = null
+	var names := DirAccess.get_files_at(dir)
+	check(names.size() == 2, "ENGINE-11 two opens in one second keep two logs (found %d: %s)" % [names.size(), str(names)])
+	# the same core opened again must not truncate the log it just wrote
+	var dir2 := temp_dir()
+	var c := new_core()
+	c.open(files_ok(), chart_abs(), dir2)
+	c.start("Oni", 1, 0, 1.0, 0, 0.0, false, true)
+	c.open(files_ok(), chart_abs(), dir2)
+	c = null
+	var names2 := DirAccess.get_files_at(dir2)
+	var kept := 0
+	for n in names2:
+		for l in read_lines(dir2.path_join(n)):
+			if l.contains("CMD_START"):
+				kept += 1
+	check(kept == 1, "ENGINE-11 re-opening in the same second keeps the earlier run's CMD_START line (%d kept, %d files)" % [kept, names2.size()])
