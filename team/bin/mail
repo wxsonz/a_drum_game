@@ -10,7 +10,25 @@ source "$(dirname "$0")/lib.sh"
 to=$1
 subject=$2
 task=${3:--}
-from=${TEAM_AGENT:-human}
+from=${TEAM_AGENT:-}
+if [ -z "$from" ]; then
+	# Some harnesses run shell commands without our environment (seen: a
+	# Hermes profile). Inside a task's worktree, the sender is the busy
+	# agent on that task.
+	top=$(git rev-parse --show-toplevel 2>/dev/null || true)
+	case $(basename "$top") in
+		"$(basename "$REPO")@"*)
+			wt_task=${top##*@}
+			for who in $(roster_names); do
+				if [ "$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null)" = "$wt_task" ] \
+					&& [ "$(state_of "$who")" != done ]; then
+					from=$who
+				fi
+			done
+			;;
+	esac
+fi
+from=${from:-human}
 case $subject in
 	card|report|problem|note|stopped) ;;
 	*) die "unknown subject '$subject' (card, report, problem, note)" ;;
