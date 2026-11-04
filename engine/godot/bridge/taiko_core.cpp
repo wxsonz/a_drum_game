@@ -233,7 +233,7 @@ String TaikoCore::open(const Dictionary &files, const String &chart_path,
 	memset(this->memory, 0, size);
 	memset(&cfg, 0, sizeof cfg);
 	cfg.seed = 0;
-	cfg.ups = 250;
+	cfg.ups = 1000;
 	cfg.files = file;
 	cfg.file_count = FILE_COUNT;
 	memset(&err, 0, sizeof err);

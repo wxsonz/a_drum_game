@@ -411,7 +411,7 @@ bool	tool_state_start(t_tool_state *tool, const t_tool_setup *setup,
 	files[3].len = lens[3];
 	memset(&cfg, 0, sizeof(cfg));
 	cfg.seed = setup->seed;
-	cfg.ups = 250;
+	cfg.ups = 1000;
 	cfg.files = files;
 	cfg.file_count = 4;
 	memory = malloc(core_memory_size());

@@ -31,7 +31,7 @@ display_server/driver.linuxbsd="wayland"
 
 [physics]
 
-common/physics_ticks_per_second=250
+common/physics_ticks_per_second=1000
 
 
 [rendering]
