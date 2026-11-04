@@ -722,7 +722,8 @@ func _process(delta: float) -> void:
 ## ("Error during vorbis synthesis -135") and loses count of the position.
 static func _preview_pos(s: Dictionary, stream: AudioStream) -> float:
 	var top := maxf(0.0, stream.get_length() - 2.0) if stream else 0.0
-	return clampf(float(s.get("pv", 0.0)), 0.0, top)
+	var pv = s.get("pv")
+	return clampf(float(pv) if pv != null else 0.0, 0.0, top)
 
 
 ## at: -1 starts at the song's own preview point; a position continues from there (resuming a
