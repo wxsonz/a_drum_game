@@ -22,7 +22,7 @@
 | score-01 | core/score/ | qa, then worker | - | done | |
 | view-01 | core/view/ | qa, then worker | - | done | |
 | bridge-01 | engine/godot/ | worker, then qa | worker-1 | fix 2 (log overwrite) | godot-cpp fetch OKed by the human |
-| switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
+| switch-01 | scripts/player.gd | qa, then worker | qa-1 | working (acceptance test) | CONVERT-7 step 2; stacked on bridge-01 |
 | run-02 | core/run/ | worker | - | done | include by path (no_engine) |
 | pin-fix-01 | tests/pin/ | qa | - | done | harness: field order, exact doubles |
 | check-03 | tools/check/ | worker | worker-3 | working | dump_complete over whole runs |
