@@ -1,0 +1,10 @@
+# B3: from 2 to 4: start_s = 2 - 2 = 0, end_s = t of measure 5 = 8
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 2
+set input.start.to 4
+set input.has_start 1
+run run_update 1
+expect run.start_s 0
+expect run.end_s 8
+expect run.start_audio_s 1.5

@@ -1,0 +1,12 @@
+# B3: from past the last measure: no measure matches, measure 0 is used
+# (t 0): start_s = 0 - lead_s; run.from keeps the asked number
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 7
+set input.has_start 1
+run run_update 1
+expect run.from 7
+expect run.start_s -2
+expect run.now_s -2
+expect run.end_s 12
+expect run.phase 1

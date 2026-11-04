@@ -1,0 +1,17 @@
+# B2: from, to, speed, alternate, autoplay are copied; offset_s = offset_ms / 1000
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 2
+set input.start.to 4
+set input.start.speed 0.75
+set input.start.offset_ms 250
+set input.start.alternate 1
+set input.start.autoplay 1
+set input.has_start 1
+run run_update 1
+expect run.from 2
+expect run.to 4
+expect run.speed 0.75
+expect run.offset_s 0.25
+expect run.alternate 1
+expect run.autoplay 1

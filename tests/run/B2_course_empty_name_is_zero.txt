@@ -1,0 +1,7 @@
+# B2: an empty course name matches none: course 0
+chart tests/run/run_a.tja
+set run.course 3
+set input.has_start 1
+run run_update 1
+expect run.course 0
+expect run.phase 1

@@ -1,0 +1,13 @@
+# B1: in OVER the flags set by hand are still cleared, nothing else changes
+chart tests/run/run_a.tja
+set run.phase 2
+set run.forfeit 1
+set run.now_s 7
+set run.started_now 1
+set run.ended_now 1
+run run_update 1
+expect run.started_now 0
+expect run.ended_now 0
+expect run.phase 2
+expect run.forfeit 1
+expect run.now_s 7

@@ -1,0 +1,10 @@
+# B4: without has_now, now_s stays where it was (even if now_audio_s is set)
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 3
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.now_audio_s 9
+run run_update 5
+expect run.now_s 2

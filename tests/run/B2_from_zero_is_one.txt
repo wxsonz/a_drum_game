@@ -1,0 +1,9 @@
+# B2: from 0 gives run.from 1
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 0
+set input.has_start 1
+run run_update 1
+expect run.from 1
+# measure 1 is at 0 s: start_s = 0 - lead_s 2
+expect run.start_s -2

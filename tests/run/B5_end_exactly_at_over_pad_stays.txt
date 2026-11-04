@@ -1,0 +1,14 @@
+# B5: the last Oni: end_s 12, over_pad_s 0.5. now_s exactly 12.5 is not over (> only)
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.has_now 1
+# now_s = now_audio_s - 1.5 = 12.5
+set input.now_audio_s 14
+run run_update 1
+expect run.now_s 12.5
+expect run.phase 1
+expect run.ended_now 0
+expect run.forfeit 0

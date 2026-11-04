@@ -1,0 +1,6 @@
+# B2: Edit written as Edit also finds Edit
+chart tests/run/run_a.tja
+set input.start.course Edit
+set input.has_start 1
+run run_update 1
+expect run.course 4

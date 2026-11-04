@@ -1,0 +1,54 @@
+// tests/run/run_a.tja: made for the run tests (core/run/CONTRACT.md).
+// 120 BPM, 4/4: a measure is 2 s, measure 1 starts at 0 s. OFFSET -1.5.
+// course index: 0 Easy, 1 Normal, 2 Oni (first), 3 Oni (last), 4 Edit,
+// 5 Hard P1, 6 Hard P2. end_s: 5, 6.5, 2, 11, 9.5, 4, 6.
+TITLE:run a
+BPM:120
+OFFSET:-1.5
+COURSE:Easy
+#START
+1000,
+1000,
+0010,
+#END
+COURSE:Normal
+#START
+1000,
+1000,
+1000,
+0100,
+#END
+COURSE:Oni
+#START
+1000,
+1000,
+#END
+COURSE:Oni
+#START
+1000,
+1000,
+1000,
+1000,
+1000,
+0010,
+#END
+COURSE:Edit
+#START
+1000,
+1000,
+1000,
+1000,
+0001,
+#END
+COURSE:Hard
+#START P1
+1000,
+1000,
+1000,
+#END
+#START P2
+1000,
+1000,
+1000,
+1000,
+#END

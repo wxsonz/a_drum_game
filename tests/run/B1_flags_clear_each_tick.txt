@@ -1,0 +1,8 @@
+# B1: started_now and ended_now are 0 at the start of every tick
+chart tests/run/run_a.tja
+set run.started_now 1
+set run.ended_now 1
+run run_update 1
+expect run.started_now 0
+expect run.ended_now 0
+expect run.phase 0

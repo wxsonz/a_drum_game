@@ -1,0 +1,18 @@
+# B5: to 2: end_s 4 (no end pad), over at now_s > 4.5
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.to 2
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.has_now 1
+# now_s = 4.5: not over
+set input.now_audio_s 6
+run run_update 1
+expect run.phase 1
+# now_s = 4.5625: over
+set input.now_audio_s 6.0625
+run run_update 1
+expect run.phase 2
+expect run.ended_now 1
+expect run.forfeit 0

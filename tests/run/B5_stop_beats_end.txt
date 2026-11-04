@@ -1,0 +1,14 @@
+# B5: stop and the end on the same tick: stop wins (forfeit 1)
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.to 2
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.stop 1
+set input.has_now 1
+set input.now_audio_s 50
+run run_update 1
+expect run.phase 2
+expect run.forfeit 1
+expect run.ended_now 1

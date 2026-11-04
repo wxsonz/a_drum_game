@@ -1,0 +1,12 @@
+# B6: stop in WAITING does nothing: still WAITING, no forfeit, no ended_now
+chart tests/run/run_a.tja
+set input.stop 1
+run run_update 3
+expect run.phase 0
+expect run.forfeit 0
+expect run.ended_now 0
+# the run still starts afterwards
+set input.stop 0
+set input.has_start 1
+run run_update 1
+expect run.phase 1

@@ -1,0 +1,7 @@
+# B3: Ura plays Edit: clear line of Edit, 80
+chart tests/run/run_a.tja
+set run.clear_pct 5
+set input.start.course Ura
+set input.has_start 1
+run run_update 1
+expect run.clear_pct 80

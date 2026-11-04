@@ -1,0 +1,12 @@
+# B1: ended_now is 1 on the tick the run ends, 0 on the next (OVER)
+chart tests/run/run_a.tja
+set input.start.course Easy
+set input.has_start 1
+run run_update 1
+set input.stop 1
+run run_update 1
+expect run.ended_now 1
+expect run.phase 2
+run run_update 1
+expect run.ended_now 0
+expect run.phase 2

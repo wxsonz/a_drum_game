@@ -1,0 +1,14 @@
+# B3: without has_start nothing starts: WAITING, fields unchanged
+chart tests/run/run_a.tja
+set input.start.course Oni
+run run_update 3
+expect run.phase 0
+expect run.started_now 0
+expect run.course 0
+expect run.end_s 0
+expect run.now_s 0
+# and the run starts when has_start comes
+set input.has_start 1
+run run_update 1
+expect run.phase 1
+expect run.course 3

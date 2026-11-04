@@ -1,0 +1,6 @@
+# B3: clear_pct is the course.csv row of the course's base: Easy 60
+chart tests/run/run_a.tja
+set input.start.course Easy
+set input.has_start 1
+run run_update 1
+expect run.clear_pct 60

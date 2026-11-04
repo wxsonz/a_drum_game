@@ -1,0 +1,16 @@
+# B6: in OVER has_now does not move now_s
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 3
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.stop 1
+run run_update 1
+set input.stop 0
+set input.has_now 1
+set input.now_audio_s 8
+run run_update 2
+expect run.now_s 2
+expect run.phase 2
+expect run.ended_now 0

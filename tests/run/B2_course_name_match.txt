@@ -1,0 +1,8 @@
+# B2: course is the index of the course named start.course (Easy is 0, Normal 1)
+chart tests/run/run_a.tja
+set run.course 5
+set input.start.course Normal
+set input.has_start 1
+run run_update 1
+expect run.course 1
+expect run.phase 1

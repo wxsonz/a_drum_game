@@ -1,0 +1,8 @@
+# B2: two courses are named Oni (index 2 and 3): the last one is played
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.has_start 1
+run run_update 1
+expect run.course 3
+# the last Oni has 6 measures: its end_s is 11, plus end_pad_s 1
+expect run.end_s 12

@@ -1,0 +1,15 @@
+# B3: from 3 on the last Oni: measure 3 is at 4 s; start_s = 4 - lead_s 2
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 3
+set input.has_start 1
+run run_update 1
+expect run.from 3
+expect run.start_s 2
+# start_audio_s = start_s - offset_s (-1.5)
+expect run.start_audio_s 3.5
+expect run.now_s 2
+# course end_s 11 + end_pad_s 1
+expect run.end_s 12
+expect run.phase 1
+expect run.started_now 1

@@ -1,0 +1,8 @@
+# B3: to 2: the end is the t of measure 3 (4 s), no end_pad_s added
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.to 2
+set input.has_start 1
+run run_update 1
+expect run.to 2
+expect run.end_s 4

@@ -1,0 +1,17 @@
+# B6: after ending by time, forfeit stays 0, and a late stop changes nothing
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.has_now 1
+set input.now_audio_s 20
+run run_update 1
+expect run.phase 2
+expect run.ended_now 1
+expect run.forfeit 0
+set input.stop 1
+run run_update 1
+expect run.phase 2
+expect run.forfeit 0
+expect run.ended_now 0

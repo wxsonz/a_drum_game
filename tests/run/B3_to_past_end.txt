@@ -1,0 +1,8 @@
+# B3: to 99, past the last measure: end_s = 11 + 1
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.to 99
+set input.has_start 1
+run run_update 1
+expect run.to 99
+expect run.end_s 12

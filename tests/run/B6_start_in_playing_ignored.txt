@@ -1,0 +1,24 @@
+# B6: has_start in PLAYING changes nothing (course, from, speed, times)
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 3
+set input.start.speed 0.5
+set input.has_start 1
+run run_update 1
+expect run.course 3
+set input.start.course Easy
+set input.start.from 1
+set input.start.to 1
+set input.start.speed 2
+set input.start.autoplay 1
+run run_update 3
+expect run.course 3
+expect run.from 3
+expect run.to 0
+expect run.speed 0.5
+expect run.autoplay 0
+expect run.start_s 2
+expect run.end_s 12
+expect run.now_s 2
+expect run.started_now 0
+expect run.phase 1

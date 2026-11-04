@@ -1,0 +1,10 @@
+# B4: chart OFFSET 0.75: now_s = now_audio_s + 0.75
+chart tests/run/no_edit.tja
+set input.start.course Oni
+set input.has_start 1
+run run_update 1
+set input.has_start 0
+set input.has_now 1
+set input.now_audio_s 1
+run run_update 1
+expect run.now_s 1.75

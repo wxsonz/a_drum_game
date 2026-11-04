@@ -1,0 +1,8 @@
+# B2: "Hard" is not the name of any course (they are Hard P1, Hard P2): none -> 0
+chart tests/run/run_a.tja
+set run.course 5
+set input.start.course Hard
+set input.has_start 1
+run run_update 1
+expect run.course 0
+expect run.phase 1

@@ -1,0 +1,16 @@
+# B2: alternate and autoplay 0 are copied over stale values; offset_ms may be negative
+chart tests/run/run_a.tja
+set run.alternate 1
+set run.autoplay 1
+set run.to 9
+set run.speed 3
+set input.start.course Oni
+set input.start.speed 1
+set input.start.offset_ms -150
+set input.has_start 1
+run run_update 1
+expect run.alternate 0
+expect run.autoplay 0
+expect run.to 0
+expect run.speed 1
+expect run.offset_s -0.15

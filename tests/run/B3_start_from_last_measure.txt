@@ -1,0 +1,9 @@
+# B3: from 6, the last measure of the last Oni, at 10 s
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 6
+set input.has_start 1
+run run_update 1
+expect run.start_s 8
+expect run.now_s 8
+expect run.end_s 12

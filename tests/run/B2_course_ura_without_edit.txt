@@ -1,0 +1,8 @@
+# B2: Ura on a chart with no Edit course matches none: course 0 (Oni is 1)
+chart tests/run/no_edit.tja
+set run.course 1
+set input.start.course Ura
+set input.has_start 1
+run run_update 1
+expect run.course 0
+expect run.end_s 3

@@ -1,0 +1,6 @@
+# B3: Hard P1: the name has no row, the base Hard does (70, not the default 80)
+chart tests/run/run_a.tja
+set input.start.course Hard P1
+set input.has_start 1
+run run_update 1
+expect run.clear_pct 70
