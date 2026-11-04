@@ -32,6 +32,7 @@
 | ups-01 | project.godot, engine/godot/, tools/ | worker-3, then qa | - | done | G-005: 1000 UPS (the human feels 250) |
 | hud-01 | scripts/hud.gd, player.gd | worker-1, then qa | - | done | _ribbon indexes an empty density (seen by the human) |
 | mem-01 | tools/mem_soak.gd, scripts/stats.gd | worker-1 | - | done | measure memory per screen and per repeat (step 1 of the memory plan) |
+| mem-02 | scripts/browser.gd, play.sh | worker-1 | - | doing | cover decodes capped at 4 in flight; trim from _process; MALLOC_ARENA_MAX |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
