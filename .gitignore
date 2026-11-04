@@ -17,3 +17,11 @@ data/ratings.json
 # Their docs are copied to docs/covers*.md and docs/sounds_credits.md.
 covers/
 sounds/
+
+# Build output
+build/
+tools/run
+tools/test_system
+tools/pin_diff
+engine/godot/godot-cpp/
+engine/godot/bin/

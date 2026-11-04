@@ -1,0 +1,4 @@
+name,window_s,gauge,accuracy,points
+good,0.025,1.0,1.0,2
+ok,0.075,0.5,0.5,1
+bad,0.108,-1.0,0.0,0

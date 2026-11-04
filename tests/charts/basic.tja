@@ -1,0 +1,15 @@
+// tests/charts/basic.tja: the tools' default chart (tools/CONTRACT.md).
+// 120 BPM, 4/4: a measure is 2 s. Measure 1 starts at 0 s.
+TITLE:basic
+BPM:120
+OFFSET:-0.5
+COURSE:Oni
+LEVEL:5
+BALLOON:4
+#START
+1020,
+3040,
+50000008,
+70008000,
+1111,
+#END

@@ -1,0 +1,2 @@
+lead_s,end_pad_s,over_pad_s,break_reset_s,clear_default_pct,score_max,drum_points,hist_range_s,auto_balloon_s
+2.0,1.0,0.5,1.5,80,1000000,100,0.08,0.07

@@ -5,13 +5,31 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| <move-03> | core/move/ | worker | hermes / deepseek | QA | B4, B5 |
+| lib-01 | core/lib/ | qa, then worker | qa-1 | card | tests/lib/*.c from B1-B9 |
+| tools-01 | tools/ | worker | worker-1 | card | run, test_system, pin_diff (stubs stand in for the core) |
+| check-01 | tools/check/ | worker | - | todo | B1-B12 |
+| pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | - | todo | old_chart.gd + small charts |
+| data-01 | core/data/ | qa, then worker | - | todo | |
+| chart-01 | core/chart/ | qa, then worker | - | todo | must pass pin_chart_* |
+| input-01 | core/input/ | qa, then worker | - | todo | |
+| pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | - | todo | old_run.gd + replays |
+| run-01 | core/run/ | qa, then worker | - | todo | |
+| route-01 | core/route/ | qa, then worker | - | todo | |
+| autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
+| judge-01 | core/judge/ | qa, then worker | - | todo | |
+| branch-01 | core/branch/ | qa, then worker | - | todo | |
+| score-01 | core/score/ | qa, then worker | - | todo | |
+| view-01 | core/view/ | qa, then worker | - | todo | then every pin_run_* passes |
+| bridge-01 | engine/godot/ | worker, then qa | - | blocked | needs godot-cpp fetched (asks the human) |
+| switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
+| cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
-Status: `card` → `working` → `checks` → `QA` → `done`, or `blocked` (waiting
-for the human).
+Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
+(waiting for the human).
 
 ## Waiting for the human
--
+- Nothing. (The map and the top were approved on 2026-11-04.)
 
 ## Known problems
--
+- `make check` can't pass until tools/ and tools/check/ exist (START-4);
+  `make old-tests` passes today.
