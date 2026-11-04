@@ -61,11 +61,11 @@ The street-print redesign (the human chose mockup E; style kit kit-01 is
 merged). Every page is built in its own worktree (../taiko_game@<task>),
 NOT merged: the human reviews the whole set before anything merges
 (agreed). Screenshots: reports/redesign/<page>/ and reports/mockups/.
-- Ready for review (QA passed): skins-e, calibrate-e, diagnose-e,
-  settings-e.
-- run-e: QA PASS (re-check 06:17); two tiny text polishes by worker-1. Ready for review.
-- hud-e: QA fixes done (worker-2); needs a short re-check (qa-2).
-- browser-e: in QA (qa-2).
+- ALL SEVEN pages passed QA (06:53): browser-e, run-e, diagnose-e,
+  settings-e, skins-e, calibrate-e, hud-e. Combined, uncommitted, in the
+  trial worktree ../taiko_game@redesign (branch redesign): make check
+  passes, 0 script errors in an autoplay run. The human plays it there
+  (./play.sh in that folder) and reviews; merge after their OK.
 - worker-2 (fumika)'s Hermes works in the MAIN checkout whatever folder it
   starts in (twice; its hud.gd was moved into the worktree each time, the
   last from its scratch copy hud.gd.mine). No code cards for fumika until
