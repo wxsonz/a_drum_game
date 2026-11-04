@@ -420,6 +420,7 @@ static void	chart_branch_start(t_chart_build *b, t_chart_scan *rest)
 static void	chart_branch(t_chart_build *b, uint8_t branch)
 {
 	t_chart_group	*g;
+	uint8_t			i;
 
 	if (b->grp < 0)
 		return ;
@@ -438,10 +439,18 @@ static void	chart_branch(t_chart_build *b, uint8_t branch)
 	b->branch = branch;
 	if (g->first == CHART_BRANCH_NONE)
 		g->first = branch;
-	if (g->has_count < 3)
+	/* has[] keeps each branch once, in first-written order: a branch
+	   written again in the same group isn't added (B2) */
+	for (i = 0; i < g->has_count; i++)
+	{
+		if (g->has[i] == branch)
+			return ;
+	}
+	if (g->has_count < sizeof g->has)
+	{
 		g->has[g->has_count] = branch;
-	if (g->has_count < 255)
 		g->has_count++;
+	}
 }
 
 /* 8. a line that starts with '#': a branch keyword or a queued command */
