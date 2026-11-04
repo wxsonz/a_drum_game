@@ -18,8 +18,7 @@ The player's minute: play a passage, read what went wrong, play it again.
 - Engine: Godot 4.7 (the project at the repo root, G-003; the bridge in
   `engine/godot/`)
 - UPS: 250 (see `TICK.md`); song time comes from the engine's clock (G-001)
-- Layout changes from `rules/02_layout.md`: G-003 (project at the root),
-  `stubs/` (temporary, see its README)
+- Layout changes from `rules/02_layout.md`: G-003 (project at the root)
 
 ## Content outside git (LAYOUT-12)
 - `../taiko_library/`: the songs (one folder per song: `.tja` + audio),

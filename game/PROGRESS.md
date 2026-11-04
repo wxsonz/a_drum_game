@@ -28,7 +28,7 @@
 | check-03 | tools/check/ | worker | - | done | dump_complete over whole runs |
 | library-01 | tests/pin/ | qa | - | done | 2459/2476 identical; 17 differ by 1 ulp in scroll |
 | switch-02 | scripts/player.gd | worker, then qa (test _press) | qa-2 | QA (+ test _press) | QA's 3 engine-side findings |
-| cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
+| cleanup-01 | scripts/player.gd | worker | - | todo | CONVERT-7 step 4 (stubs/ removed by the manager) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).

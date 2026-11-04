@@ -13,11 +13,8 @@ GODOT   ?= godot
 
 SYSTEMS := lib data chart input run route autoplay judge branch score view
 
-# a folder with no .c file yet is stood in for by stubs/<x>_stub.c
-have_code = $(wildcard core/$(1)/*.c)
 CORE_SRC  := core/core.c core/tick.c \
-             $(foreach s,$(SYSTEMS),$(if $(call have_code,$(s)), \
-                 $(call have_code,$(s)),stubs/$(s)_stub.c))
+             $(foreach s,$(SYSTEMS),$(wildcard core/$(s)/*.c))
 CORE_OBJ  := $(CORE_SRC:%.c=$(BUILD)/%.o)
 
 TOOL_MAINS  := tools/run.c tools/test_system.c tools/pin_diff.c
