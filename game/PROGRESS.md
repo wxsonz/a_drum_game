@@ -6,13 +6,13 @@
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
 | lib-01 | core/lib/ | qa, then worker | worker-2 | working | tests/lib/*.c from B1-B9 |
-| tools-01 | tools/ | worker | qa-2 | QA (fix 1) | run, test_system, pin_diff (stubs stand in for the core) |
-| check-01 | tools/check/ | worker | - | QA (queued) | B1-B12 |
+| tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
+| check-01 | tools/check/ | worker | qa-2 | QA | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | tests done | worker after lib-01 |
 | chart-01 | core/chart/ | qa, then worker | - | tests done | must pass pin_chart_* |
-| input-01 | core/input/ | qa, then worker | - | todo | |
-| pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | working | old_run.gd + replays |
+| input-01 | core/input/ | qa, then worker | qa-1 | working | |
+| pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | todo | |
 | route-01 | core/route/ | qa, then worker | - | todo | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
