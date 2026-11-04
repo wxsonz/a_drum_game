@@ -2,6 +2,7 @@
    (ENGINE-10, ENGINE-11). Everything here copies; nothing here decides. */
 # include "taiko_core.h"
 
+# include <cerrno>
 # include <cstdarg>
 # include <cstdio>
 # include <cstdlib>
@@ -135,18 +136,34 @@ bool TaikoCore::open_log(const String &log_dir, const String &chart_path)
 	time_t now = ::time(nullptr);
 	struct tm stamp_tm;
 	char stamp[32];
+	char tail[32];
+	String base;
 	String path;
 	CharString path_utf8;
 	FILE *file;
+	uint32_t suffix;
 
+	/* 1. the name up to the second: a quick restart may share it */
 	memset(&stamp_tm, 0, sizeof stamp_tm);
 	localtime_r(&now, &stamp_tm);
 	strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &stamp_tm);
-	path = log_dir + String("/replay-") + String(stamp) + String(".txt");
-	path_utf8 = path.utf8();
-	file = fopen(path_utf8.get_data(), "w");
-	if (file == nullptr)
-		return (false);
+	base = log_dir + String("/replay-") + String(stamp);
+
+	/* 2. the first name no file holds: .txt, then -1, -2 ... (B1) */
+	file = nullptr;
+	for (suffix = 0; file == nullptr; suffix++)
+	{
+		if (suffix == 0)
+			snprintf(tail, sizeof tail, ".txt");
+		else
+			snprintf(tail, sizeof tail, "-%u.txt", (unsigned)suffix);
+		path = base + String(tail);
+		path_utf8 = path.utf8();
+		/* "x" fails instead of truncating an earlier replay (B1) */
+		file = fopen(path_utf8.get_data(), "wx");
+		if (file == nullptr && errno != EEXIST)
+			return (false);
+	}
 	this->log = file;
 	this->log_line("build %s\n", TAIKO_BUILD_ID);
 	this->log_line("seed 0\n");
@@ -255,6 +272,15 @@ void TaikoCore::start(const String &course, int64_t from, int64_t to,
 {
 	t_cmd cmd;
 
+	/* 1. a value the field cannot hold is not a command (B2) */
+	if (from < 0 || from > (int64_t)UINT32_MAX)
+		return;
+	if (to < 0 || to > (int64_t)UINT32_MAX)
+		return;
+	if (offset_ms < (int64_t)INT32_MIN || offset_ms > (int64_t)INT32_MAX)
+		return;
+
+	/* 2. the command, then the log line the core was given */
 	memset(&cmd, 0, sizeof cmd);
 	cmd.type = CMD_START;
 	copy_text(cmd.course, sizeof cmd.course, course);
@@ -302,6 +328,13 @@ void TaikoCore::hit(int64_t color, int64_t hand, double audio_s)
 {
 	t_cmd cmd;
 
+	/* 1. a value the field cannot hold is not a command (B2) */
+	if (color < INPUT_DON || color >= INPUT_COLOR_COUNT)
+		return;
+	if (hand < INPUT_HAND_NONE || hand >= INPUT_HAND_COUNT)
+		return;
+
+	/* 2. the command, then the log line the core was given */
 	memset(&cmd, 0, sizeof cmd);
 	cmd.type = CMD_HIT;
 	cmd.color = (uint8_t)color;
