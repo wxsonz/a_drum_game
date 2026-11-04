@@ -9,7 +9,7 @@
 #include "lib/lib_internal.h"
 
 /* significant digits kept; the rest only shift the exponent, and a tie
-   that a double can see never has more than ~340 digits */
+   that a double can see never has more than ~767 digits */
 # define LIB_NUM_DIGITS 1200
 /* guard bits: value * 2^GUARD is an integer holding every double's
    mantissa with its exponent folded in (exponents down to 10^-400) */

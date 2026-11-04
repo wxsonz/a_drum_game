@@ -113,7 +113,11 @@ bool	lib_csv_next(t_lib_csv *csv, t_lib_csv_row *row)
 
 bool	lib_slice_is(t_lib_slice s, const char *text)
 {
-	if (strncmp(s.ptr, text, s.len) != 0)
+	/* 1. text must be exactly s.len bytes long */
+	if (strlen(text) != s.len)
 		return (false);
-	return (text[s.len] == '\0');
+	/* 2. compare exactly s.len bytes */
+	if (s.len == 0)
+		return (true);
+	return (memcmp(s.ptr, text, s.len) == 0);
 }

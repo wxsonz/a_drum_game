@@ -82,12 +82,14 @@ void	bn_mul_bn(t_bn *out, const t_bn *a, const t_bn *b)
 	int32_t		i;
 	int32_t		j;
 
+	/* 1. zero times anything is zero */
 	bn_zero(&t);
 	if (a->n == 0 || b->n == 0)
 	{
 		*out = t;
 		return;
 	}
+	/* 2. zero the limbs in the temporary product */
 	t.n = a->n + b->n;
 	i = 0;
 	while (i < t.n)
@@ -95,6 +97,7 @@ void	bn_mul_bn(t_bn *out, const t_bn *a, const t_bn *b)
 		t.limb[i] = 0;
 		i++;
 	}
+	/* 3. multiply each limb of a by each limb of b, adding into t */
 	i = 0;
 	while (i < a->n)
 	{
@@ -111,6 +114,7 @@ void	bn_mul_bn(t_bn *out, const t_bn *a, const t_bn *b)
 		t.limb[i + b->n] = (uint32_t)carry;
 		i++;
 	}
+	/* 4. drop high zero limbs and store the result */
 	bn_trim(&t);
 	*out = t;
 }
@@ -198,8 +202,10 @@ void	bn_shl(t_bn *a, uint32_t bits)
 	int32_t		old;
 	int32_t		i;
 
+	/* 1. shifting zero or by zero bits changes nothing */
 	if (a->n == 0 || bits == 0)
 		return;
+	/* 2. shift whole limbs upwards and zero the low limbs */
 	limbs = bits / 32;
 	sh = bits % 32;
 	old = a->n;
@@ -218,6 +224,7 @@ void	bn_shl(t_bn *a, uint32_t bits)
 	a->n = old + limbs;
 	if (sh == 0)
 		return;
+	/* 3. shift within limbs by sh bits with carry */
 	carry = 0;
 	i = 0;
 	while (i < a->n)
@@ -340,8 +347,10 @@ void	bn_divmod(t_bn *q, t_bn *rem, const t_bn *nu, const t_bn *de)
 	t_bn		r;
 	uint32_t	i;
 
+	/* 1. zero the quotient and the running remainder */
 	bn_zero(q);
 	bn_zero(&r);
+	/* 2. shift-and-subtract division from top bit down to bit 0 */
 	i = bn_bitlen(nu);
 	while (i > 0)
 	{
@@ -363,5 +372,6 @@ void	bn_divmod(t_bn *q, t_bn *rem, const t_bn *nu, const t_bn *de)
 			bn_set_bit(q, i);
 		}
 	}
+	/* 3. store the final remainder */
 	bn_copy(rem, &r);
 }
