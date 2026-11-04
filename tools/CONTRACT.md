@@ -26,10 +26,13 @@ One table of every `game/FIELDS.md` field, shared by dump, `set` and
 - **B3** Dumps (CHECK-2): `tick T`, then `section.field[i].member value`
   per line, in FIELDS.md order; doubles `%.17g` (`inf`, `-inf`), strings
   as-is, enums as numbers. `--dump-at 0` is right after init.
-- **B4** What prints: queues and lists `[0, count)`; per-note arrays
-  `[0, note_count of run.course)`; per-measure arrays `[1, last measure m
-  of run.course]`; per-group arrays `[0, group_count of run.course)`;
-  chart arrays all items. `view.result` only when `view.has_result`.
+- **B4** What prints: an array with its own count field `[0, count)`
+  (queues, lists, `route.order` to `route.count`, `score.errs_s`,
+  `view.result.route` to `view.result.group_count`, `view.result.m_*`
+  `[1, view.result.m_total]`); other per-note arrays `[0, note_count of
+  run.course)`; per-measure arrays `[1, last measure m of run.course]`;
+  per-group arrays `[0, group_count of run.course)`; chart arrays all
+  items. `view.result` only when `view.has_result`.
 
 ## tools/test_system (CHECK-9)
 - **B5** `tools/test_system FILE...`: per file, core_init with `data/` and
@@ -38,7 +41,9 @@ One table of every `game/FIELDS.md` field, shared by dump, `set` and
   without the tick), `set FIELD VALUE`, `run <system>_update N`, `expect
   FIELD VALUE`. `data.` and `chart.` fields can't be `set`.
 - **B6** A mismatch prints `FAIL <file> <field>: got <x>, want <y>`; the
-  exit code is 1 if any test failed. Doubles compare as in B7.
+  exit code is 1 if any test failed. Doubles compare as in B7; integers
+  and strings must be equal as text. A bad line (unknown field, missing
+  value or path) prints `<file>:<line>: <reason>` and fails the file.
 
 ## tools/pin_diff A B
 - **B7** Compares two dumps line by line. Names must match; values match
