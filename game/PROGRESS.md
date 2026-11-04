@@ -46,7 +46,9 @@
 | browser-e | scripts/browser.gd | worker-4, then qa-1 | kit-01 | doing | the browser rebuilt as mockup E; the poster drifts very slowly; selected row = "ink tab" (the human, not the paper strip) |
 | run-e | scripts/run_page.gd, spots.gd | worker-1, then qa | kit-01 | doing | run page as a scorecard poster |
 | diagnose-e | scripts/diagnose_page.gd | worker-5, then qa | kit-01 | doing | diagnose as a case file |
-| wave 2 | settings, skins, calibrate, play HUD | - | browser-e | todo | each its own shape; the play HUD last. Transitions keep their dots (the human likes them there) |
+| skins-e | scripts/skin_page.gd | worker-2, then qa | kit-01 | doing | skins as a workbench |
+| calibrate-e | scripts/calibrate.gd | worker-3, then qa | kit-01 | doing | calibrate as one big number |
+| wave 2 | settings, play HUD | - | browser-e | todo | each its own shape; the play HUD last. Transitions keep their dots (the human likes them there) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
