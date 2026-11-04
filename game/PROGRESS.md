@@ -40,6 +40,7 @@
 | pull-01 | scripts/transition.gd, main.gd | worker-4 | - | done | tool pages pull vertically (data from the top, setup from the bottom); the play flow stays sideways |
 | lean-02 | scripts/browser.gd | worker-1 | - | done | radar always shown; nav as one icon row beside the title |
 | mock-01 | tools/mock_browser.gd | worker-4 | - | done | three street-print mockups of the browser (PNG), for the human to pick |
+| mock-02 | tools/mock_browser.gd | worker-4 | - | doing | mockup D: B poster + A difficulty slab + C bottom band |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
