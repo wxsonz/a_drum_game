@@ -15,7 +15,7 @@
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | QA PASS, merges after chart | |
 | route-01 | core/route/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| autoplay-01 | core/autoplay/ | qa, then worker | qa-2 | QA (and fixes one test) | stacked on chart + data |
+| autoplay-01 | core/autoplay/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | judge-01 | core/judge/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | branch-01 | core/branch/ | qa, then worker | - | fix (queued: style only) | stacked on chart + data |
 | score-01 | core/score/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
@@ -58,6 +58,9 @@ Where everything is (branches = worktrees ../taiko_game@<task>):
   rules), core/chart/ (parser + reader). Show the plan first.
 
 ## Known problems
+- run.speed 0 or less isn't guarded anywhere (autoplay, judge, route
+  divide by it). The engine side must never send it; a run contract line
+  (refuse or clamp) when convenient.
 - data doesn't check DATA.md's ranges (score-01 QA): hist_range_s 0 or a
   huge score_max in play.csv makes score's float-to-int casts undefined.
   The shipped data is safe. Fix: data_init refuses values out of range.
