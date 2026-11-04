@@ -3,6 +3,17 @@
 set -eu
 
 TEAM_HOME=$(cd "${TEAM_HOME:-$(dirname "${BASH_SOURCE[0]}")/..}" && pwd)
+# a task's worktree (<repo>@<task>) has its own copy of team/: the mail,
+# the roster and the run state live only in the main checkout's
+case $(basename "$(dirname "$TEAM_HOME")") in
+	*@*)
+		main=$(git -C "$TEAM_HOME" rev-parse --path-format=absolute \
+			--git-common-dir 2>/dev/null || true)
+		if [ -n "$main" ] && [ -d "$(dirname "$main")/team" ]; then
+			TEAM_HOME=$(dirname "$main")/team
+		fi
+		;;
+esac
 export TEAM_HOME
 REPO=$(cd "$TEAM_HOME/.." && pwd)
 SESSION=${TEAM_SESSION:-team-$(basename "$REPO")}
