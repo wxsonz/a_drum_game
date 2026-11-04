@@ -18,7 +18,7 @@ from `godot --dump-extension-api` for Godot 4.7). Built into
   to PackedByteArray. Frees any earlier block, allocates
   `core_memory_size()`, `core_init` (seed 0, ups 250). Returns "" or the
   error text. With log_dir != "", starts `<log_dir>/replay-YYYYMMDD-HHMMSS
-  .txt`: `build <BUILD_ID>`, `seed 0`, `chart <chart_path>`. The caller passes
+  .txt` (never over an existing file: then `-1`, `-2`... before `.txt`): `build <BUILD_ID>`, `seed 0`, `chart <chart_path>`. The caller passes
   chart_path as a file path tools/run can read (globalized, not `res://`).
 - **B2** `start(course, from, to, speed, offset_ms, extra_lead_s,
   alternate, autoplay)`, `stop()`, `time(audio_s)`, `hit(color, hand,
