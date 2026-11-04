@@ -53,7 +53,9 @@ Where everything is (branches = worktrees ../taiko_game@<task>):
 - Queued cards: team/run/queued/ (sent-* were sent).
 - Next QA test cards: autoplay, judge, branch, score, view.
 - Over the ~800-line folder size (TEAM-12): core/lib/ 915, core/chart/
-  ~1420. Splitting is a change to the top: ask the human first.
+  ~1430. The human chose (2026-11-04): split after the port, in one change
+  of its own: core/num/ (float + int reading), core/text/ (Godot string
+  rules), core/chart/ (parser + reader). Show the plan first.
 
 ## Known problems
 - `make check` can't pass until tools/ and tools/check/ exist (START-4);
