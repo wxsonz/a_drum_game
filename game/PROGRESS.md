@@ -16,9 +16,9 @@
 | run-01 | core/run/ | qa, then worker | - | QA PASS, merges after chart | |
 | route-01 | core/route/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | QA (queued; QA fixes B5_dropped_not_retried: want 8) | stacked on chart + data |
-| judge-01 | core/judge/ | qa, then worker | qa-1 | QA | stacked on chart + data |
+| judge-01 | core/judge/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | branch-01 | core/branch/ | qa, then worker | - | QA (queued) | stacked on chart + data |
-| score-01 | core/score/ | qa, then worker | qa-2 | QA | stacked on chart + data |
+| score-01 | core/score/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | view-01 | core/view/ | qa, then worker | worker-1 | working | then every pin_run_* passes |
 | bridge-01 | engine/godot/ | worker, then qa | - | QA (queued) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
@@ -58,6 +58,9 @@ Where everything is (branches = worktrees ../taiko_game@<task>):
   rules), core/chart/ (parser + reader). Show the plan first.
 
 ## Known problems
+- data doesn't check DATA.md's ranges (score-01 QA): hist_range_s 0 or a
+  huge score_max in play.csv makes score's float-to-int casts undefined.
+  The shipped data is safe. Fix: data_init refuses values out of range.
 - data_init returns false with an empty err->text when arena_data is
   full (data-01 QA). It can't happen at today's sizes (264 bytes needed,
   4 MiB given); a contract line and a one-line fix when convenient.
