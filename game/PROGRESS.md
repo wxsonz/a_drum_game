@@ -39,7 +39,7 @@
 | lean-01 | scripts/browser.gd | worker-1 | - | done | nav buttons left, playback panel top right, leaner song panel (approved mockup) |
 | pull-01 | scripts/transition.gd, main.gd | worker-4 | - | done | tool pages pull vertically (data from the top, setup from the bottom); the play flow stays sideways |
 | lean-02 | scripts/browser.gd | worker-1 | - | done | radar always shown; nav as one icon row beside the title |
-| mock-01 | tools/mock_browser.gd | worker-4 | - | doing | three street-print mockups of the browser (PNG), for the human to pick |
+| mock-01 | tools/mock_browser.gd | worker-4 | - | done | three street-print mockups of the browser (PNG), for the human to pick |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
