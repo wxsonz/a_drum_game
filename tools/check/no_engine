@@ -42,6 +42,12 @@ for f in $(find core -type f \( -name '*.c' -o -name '*.h' \) | sort); do
 		q = quoted($0)
 		if (q == "" || q ~ /\.\./ || system("test -f core/" q) != 0)
 			bad("#include \"" q "\" is not a path from core/")
+		next
+	}
+	# any other #include names no header this check can read: a macro, a
+	# bare word, or nothing at all
+	/^[ \t]*#[ \t]*include([ \t]|$)/ {
+		bad("#include is neither <header> nor \"path\"")
 	}
 	END { exit failed ? 1 : 0 }
 	' "$f" || status=1

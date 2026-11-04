@@ -1,6 +1,11 @@
 #!/bin/sh
 # B3 no_static: a static or file-scope variable in core/ that isn't
 # static const (STATE-1). Static functions are fine.
+#
+# The file is read as a token stream, not a line stream: a declaration may
+# put its "(" or "{" on a later line than its name ("static int" alone on a
+# line), while a function pointer variable ("static int (*fp)(int);") is a
+# pointer declarator inside the "(", not a function.
 set -u
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
 cd "$root" || exit 1
@@ -9,28 +14,132 @@ status=0
 for f in $(find core -type f \( -name '*.c' -o -name '*.h' \) | sort); do
 	awk -v file="$f" '
 	function bad(msg) {
-		printf "no_static: %s:%d: %s\n", file, FNR, msg
+		printf "no_static: %s:%d: %s\n", file, startline, msg
 		failed = 1
 	}
-	# a static declaration that is not a function and not static const
-	/^[ \t]*static[ \t]/ {
-		rest = $0
-		sub(/^[ \t]*static[ \t]+/, "", rest)
-		if (rest ~ /^const[ \t]/) next
-		paren = index(rest, "(")
-		semi = index(rest, ";")
-		eq = index(rest, "=")
-		if (paren > 0 && (semi == 0 || paren < semi) \
-		    && (eq == 0 || paren < eq))
-			next
-		bad("static variable")
-		next
+	# one completed declaration at file scope
+	function flush(   s, p, fp, eq, isfunc, rest) {
+		s = buf
+		buf = ""
+		started = 0
+		gsub(/[ 	]+/, " ", s)
+		sub(/^ /, "", s)
+		sub(/ $/, "", s)
+		if (s == "") return
+		# a type or an extern declaration is not a variable definition
+		if (s ~ /^typedef( |$)/) return
+		if (s ~ /^extern( |$)/) return
+		# "struct s_x;" names a type; "struct s_x x;" defines a variable
+		if (match(s, /^(struct|union|enum) [A-Za-z0-9_]+/)) {
+			rest = substr(s, RLENGTH + 1)
+			sub(/^ +/, "", rest)
+			if (rest == "") return
+			s = rest
+		}
+		# the parameter list is a "(" before any "="; "(" after "=" is
+		# an initialiser call, and "( *" is a pointer declarator, so
+		# neither of those is a function
+		fp = index(s, "(")
+		eq = index(s, "=")
+		isfunc = (fp > 0) && (eq == 0 || eq > fp) && (s !~ /\([ 	]*\*/)
+		if (s ~ /^static( |$)/) {
+			if (s ~ /^static const /) return
+			if (isfunc) return
+			bad("static variable")
+			return
+		}
+		if (isfunc) return
+		bad("file-scope variable")
 	}
-	# a definition at file scope (column 0) that looks like a variable
-	/^[A-Za-z_]/ {
-		if ($0 ~ /;/ && $0 !~ /\(/ \
-		    && $0 !~ /^(typedef|struct|enum|union|extern)[ \t]/)
-			bad("file-scope variable")
+	function append(c) {
+		if (!started) {
+			if (c == " ") return
+			started = 1
+			startline = FNR
+		}
+		if (c == " " && buf == "") return
+		buf = buf c
+	}
+	{
+		# a preprocessor line takes no part in the declaration stream,
+		# and a multi-line #define skips its continuation lines too
+		if ($0 ~ /^[ 	]*#/) {
+			ppcont = ($0 ~ /\\[ 	]*$/)
+			next
+		}
+		if (ppcont) {
+			ppcont = ($0 ~ /\\[ 	]*$/)
+			next
+		}
+		n = length($0)
+		for (k = 1; k <= n; k++) {
+			c = substr($0, k, 1)
+			if (inblock) {
+				if (c == "*" && substr($0, k + 1, 1) == "/") {
+					inblock = 0
+					k++
+				}
+				continue
+			}
+			if (c == "/" && substr($0, k + 1, 1) == "*") {
+				inblock = 1
+				k++
+				continue
+			}
+			if (c == "/" && substr($0, k + 1, 1) == "/") break
+			if (c == "\"" || c == "\047") {
+				q = c
+				k++
+				while (k <= n) {
+					c = substr($0, k, 1)
+					if (c == "\\") { k += 2; continue }
+					if (c == q) break
+					k++
+				}
+				append(" ")
+				continue
+			}
+			if (depth > 0) {
+				if (c == "{") depth++
+				else if (c == "}") {
+					depth--
+					if (depth == 0 && !aggregate) {
+						buf = ""
+						started = 0
+					}
+				}
+				continue
+			}
+			if (c == "{") {
+				# extern "C" { ... } holds declarations, not a
+				# body: its braces are not a scope
+				if (buf ~ /^extern *$/) {
+					buf = ""
+					started = 0
+					continue
+				}
+				# a struct/enum body or an initialiser, or a
+				# function body
+				if (buf ~ /(^| )(typedef|struct|enum|union)( |$)/ \
+				    || index(buf, "=") > 0) {
+					aggregate = 1
+					depth = 1
+					continue
+				}
+				flush()
+				depth = 1
+				aggregate = 0
+				continue
+			}
+			if (c == "}") continue
+			if (c == ";") {
+				flush()
+				aggregate = 0
+				continue
+			}
+			append(c == "\t" ? " " : c)
+		}
+		append(" ")
 	}
 	END { exit failed ? 1 : 0 }
 	' "$f" || status=1

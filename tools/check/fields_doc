@@ -34,6 +34,8 @@ function used_as_array(a,   i) {
 }
 function walk(st, p, depth,   i, m, t, c) {
 	if (depth > 8) return
+	if ((st, p) in done) return
+	done[st, p] = 1
 	for (i = 1; i <= nmem[st]; i++) {
 		m = sname[st, i]
 		if (!has_row(p, m, 0)) {
@@ -50,17 +52,6 @@ function walk(st, p, depth,   i, m, t, c) {
 	}
 }
 BEGIN {
-	section["state_core"] = "core"
-	section["data"] = "data"
-	section["chart"] = "chart"
-	section["input"] = "input"
-	section["run"] = "run"
-	section["route"] = "route"
-	section["autoplay"] = "autoplay"
-	section["judge"] = "judge"
-	section["branch"] = "branch"
-	section["score"] = "score"
-	section["view"] = "view"
 	infield = 0
 	inbody = 0
 }
@@ -83,6 +74,9 @@ FILENAME == fields {
 	sub(/^typedef struct s_/, "", cur)
 	sub(/[^A-Za-z0-9_].*$/, "", cur)
 	nmem[cur] = 0
+	# every state header is walked, not a fixed list of sections
+	defs[++ndef] = cur
+	deffile[ndef] = FILENAME
 	inbody = 1
 	next
 }
@@ -115,7 +109,22 @@ inbody {
 	sline[cur, nmem[cur]] = FNR
 }
 END {
-	for (sec in section) walk(sec, section[sec], 0)
+	# the sections are the members of t_state: core/state/state.h says
+	# which struct sits at which row, and a new section added there is
+	# walked without touching this script
+	for (i = 1; i <= nmem["state"]; i++)
+		walk(stype["state", i], sname["state", i], 0)
+	# and a state_<name>.h whose struct is s_<name> is a section even
+	# before it is listed in t_state
+	for (i = 1; i <= ndef; i++) {
+		f = deffile[i]
+		sub(/.*\//, "", f)
+		if (f !~ /^state_[A-Za-z0-9_]+\.h$/) continue
+		sub(/^state_/, "", f)
+		sub(/\.h$/, "", f)
+		if (f != defs[i]) continue
+		walk(defs[i], defs[i], 0)
+	}
 	exit failed ? 1 : 0
 }
 ' core/state/state_*.h game/FIELDS.md
