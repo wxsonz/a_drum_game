@@ -17,10 +17,10 @@
 | route-01 | core/route/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | autoplay-01 | core/autoplay/ | qa, then worker | qa-2 | QA (and fixes one test) | stacked on chart + data |
 | judge-01 | core/judge/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| branch-01 | core/branch/ | qa, then worker | qa-1 | QA | stacked on chart + data |
+| branch-01 | core/branch/ | qa, then worker | - | fix (queued: style only) | stacked on chart + data |
 | score-01 | core/score/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | view-01 | core/view/ | qa, then worker | worker-1 | working | then every pin_run_* passes |
-| bridge-01 | engine/godot/ | worker, then qa | - | QA (queued) | godot-cpp fetch OKed by the human |
+| bridge-01 | engine/godot/ | worker, then qa | qa-1 | QA (writes bridge_test.gd) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
