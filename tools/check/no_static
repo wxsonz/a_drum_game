@@ -41,13 +41,14 @@ for f in $(find core -type f \( -name '*.c' -o -name '*.h' \) | sort); do
 		# neither of those is a function
 		fp = index(s, "(")
 		eq = index(s, "=")
-		isfunc = (fp > 0) && (eq == 0 || eq > fp) && (s !~ /\([ 	]*\*/)
+		isfunc = (fp > 0) && (eq == 0 || eq > fp) && (substr(s, fp) !~ /^\([ 	]*\*/)
 		if (s ~ /^static( |$)/) {
 			if (s ~ /^static const /) return
 			if (isfunc) return
 			bad("static variable")
 			return
 		}
+		if (depth > 0) return
 		if (isfunc) return
 		bad("file-scope variable")
 	}
@@ -99,13 +100,12 @@ for f in $(find core -type f \( -name '*.c' -o -name '*.h' \) | sort); do
 				append(" ")
 				continue
 			}
-			if (depth > 0) {
+			if (aggregate) {
 				if (c == "{") depth++
 				else if (c == "}") {
 					depth--
-					if (depth == 0 && !aggregate) {
-						buf = ""
-						started = 0
+					if (depth == agg_depth) {
+						aggregate = 0
 					}
 				}
 				continue
@@ -118,23 +118,33 @@ for f in $(find core -type f \( -name '*.c' -o -name '*.h' \) | sort); do
 					started = 0
 					continue
 				}
-				# a struct/enum body or an initialiser, or a
-				# function body
+				# a struct/enum body or an initialiser
 				if (buf ~ /(^| )(typedef|struct|enum|union)( |$)/ \
 				    || index(buf, "=") > 0) {
 					aggregate = 1
+					agg_depth = depth
+					depth++
+					continue
+				}
+				if (depth == 0) {
+					flush()
 					depth = 1
 					continue
 				}
-				flush()
-				depth = 1
-				aggregate = 0
+				# an inner block inside a function
+				depth++
+				buf = ""
+				started = 0
 				continue
 			}
-			if (c == "}") continue
+			if (c == "}") {
+				if (depth > 0) depth--
+				buf = ""
+				started = 0
+				continue
+			}
 			if (c == ";") {
 				flush()
-				aggregate = 0
 				continue
 			}
 			append(c == "\t" ? " " : c)
