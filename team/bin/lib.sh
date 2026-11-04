@@ -26,17 +26,23 @@ roster_names() { awk '$1 !~ /^#/ && NF { print $1 }' "$TEAM_HOME/roster"; }
 
 pane_of() { cat "$TEAM_HOME/run/$1.pane" 2>/dev/null || true; }
 
-# state_of <name>: waiting (no card yet), running (working on a card),
-# done (sent its report)
+# state_of <name>: one word per agent, kept in run/<name>.state
+#   waiting  no card yet (a worker or QA)
+#   running  busy: on a card, or (the manager) talking with the human
+#   idle     busy, but its screen has been still for TEAM_IDLE seconds
+#   done     sent its report or problem
 state_of() { cat "$TEAM_HOME/run/$1.state" 2>/dev/null || echo none; }
 
-# pane_idle <pane>: true when the screen didn't change for 2 seconds
-pane_idle() {
-	local a b
-	a=$(t capture-pane -p -t "$1" | md5sum)
-	sleep 2
-	b=$(t capture-pane -p -t "$1" | md5sum)
-	[ "$a" = "$b" ]
+# screen_sig <pane>: a fingerprint of what the pane shows, with the digits
+# left out. A status bar clock (Hermes has one) or a token counter changes
+# every second even when the agent is idle; without the digits, an idle
+# screen stays the same.
+screen_sig() { t capture-pane -p -t "$1" | tr -d '0-9' | md5sum; }
+
+# screen_tail <pane> <n>: the last n lines of text on the pane
+screen_tail() {
+	t capture-pane -p -t "$1" | sed -e 's/[[:space:]]*$//' | awk 'NF' \
+		| tail -n "$2"
 }
 
 # wt_path <task>: a task's worktree, next to the repo (<repo>@<task>), so
@@ -65,20 +71,23 @@ link_shared() {
 poke_line() { echo "You have new mail. Run: $TEAM_HOME/bin/inbox $1"; }
 
 # envs <name>: the environment every pane gets
+# (and the TEAM_ settings you set before sclaude, see TEAM.md)
 envs() {
-	local e="TEAM_HOME='$TEAM_HOME' TEAM_SESSION='$SESSION' TEAM_AGENT='$1'"
-	if [ -n "${TEAM_TMUX_SOCKET:-}" ]; then
-		e="$e TEAM_TMUX_SOCKET='$TEAM_TMUX_SOCKET'"
-	fi
-	if [ -n "${TEAM_NOTIFY:-}" ]; then
-		e="$e TEAM_NOTIFY='$TEAM_NOTIFY'"
-	fi
+	local e="TEAM_HOME='$TEAM_HOME' TEAM_SESSION='$SESSION' TEAM_AGENT='$1'" v
+	for v in TEAM_TMUX_SOCKET TEAM_NOTIFY TEAM_IDLE TEAM_STALL TEAM_REPOKE; do
+		if [ -n "${!v:-}" ]; then
+			e="$e $v='${!v}'"
+		fi
+	done
 	echo "$e"
 }
 
-# pane_alive <pane>: true if that tmux pane still exists
+# pane_alive <pane>: true if that tmux pane still exists. tmux 3.8 answers
+# a question about a closed pane with an empty line and success, so the
+# answer itself is checked.
 pane_alive() {
-	[ -n "$1" ] && t display-message -p -t "$1" '#{pane_id}' >/dev/null 2>&1
+	[ -n "$1" ] \
+		&& [ "$(t display-message -p -t "$1" '#{pane_id}' 2>/dev/null)" = "$1" ]
 }
 
 # start_pane <name>: give an agent its pane in the team window. The manager

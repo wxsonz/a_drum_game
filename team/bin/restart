@@ -11,9 +11,14 @@ if [ "${2:-}" != --yes ] && command -v gum >/dev/null; then
 	gum confirm "Restart $who? It loses its context." || exit 0
 fi
 pane=$(pane_of "$who")
-pane_alive "$pane" || die "$who has no pane"
 
 if [ "$(roster_field "$who" 2)" = manager ]; then
+	if ! pane_alive "$pane"; then
+		start_pane "$who"
+		relayout
+		echo "restarted $who in a new pane"
+		exit 0
+	fi
 	t respawn-pane -k -t "$pane" -c "$REPO" \
 		"env $(envs "$who") '$TEAM_HOME/harness/$(roster_field "$who" 3)' \
 		manager '$(roster_field "$who" 4)' '$(roster_field "$who" 5)'"

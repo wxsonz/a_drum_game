@@ -6,11 +6,17 @@ source "$(dirname "$0")/lib.sh"
 
 who=$1
 task=$2
-pane=$(pane_of "$who")
-[ -n "$pane" ] || die "$who has no pane: is the team up?"
 case $task in
 	''|-|*/*|*..*|-*) die "bad task name '$task'" ;;
 esac
+t has-session -t "$SESSION" 2>/dev/null || die "the team is not up"
+pane=$(pane_of "$who")
+if ! pane_alive "$pane"; then
+	# its program exited and took the pane with it: make a new one
+	start_pane "$who"
+	relayout
+	pane=$(pane_of "$who")
+fi
 
 wt=$(wt_path "$task")
 if [ ! -d "$wt" ]; then

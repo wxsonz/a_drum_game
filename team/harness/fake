@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # team/harness/fake: a stand-in agent, for testing the team without spending
 # tokens. Every line typed into it (a poke) makes it read its mail, and it
-# answers every card with a report to whoever sent it.
+# answers every card with a report to whoever sent it. The command field
+# of the roster picks how it behaves:
+#   -       as above
+#   silent  reads its mail but never reports (tests the stopped letter)
+#   clock   as above, with a clock that ticks every second in the corner,
+#           like Hermes's status bar (tests that a clock doesn't hide a
+#           still screen)
 #   fake <role> <model> <command> [first message]
 role=$1
+cmd=${3:--}
 first=${4:-}
 
 handle() {
@@ -11,7 +18,8 @@ handle() {
 	echo "> $1"
 	out=$("$TEAM_HOME/bin/inbox" "$TEAM_AGENT")
 	echo "$out"
-	if printf '%s\n' "$out" | grep -q '^Subject: card'; then
+	if [ "$cmd" != silent ] \
+		&& printf '%s\n' "$out" | grep -q '^Subject: card'; then
 		task=$(printf '%s\n' "$out" | sed -n 's/^Task: //p' | head -n 1)
 		from=$(printf '%s\n' "$out" | sed -n 's/^From: //p' | head -n 1)
 		printf 'TASK      %s\nRESULT    done (fake agent)\n' "$task" \
@@ -19,7 +27,13 @@ handle() {
 	fi
 }
 
-echo "fake $TEAM_AGENT ($role) in $(pwd)"
+echo "fake $TEAM_AGENT ($role, $cmd) in $(pwd)"
+if [ "$cmd" = clock ]; then
+	while true; do
+		printf '\0337\033[1;50Hclock %s\0338' "$(date +%s)"
+		sleep 1
+	done &
+fi
 if [ -n "$first" ]; then
 	handle "$first"
 fi

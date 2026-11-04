@@ -30,3 +30,4 @@ A decision is `proposed` until the human accepts it.
 | R-019 | [One command: sclaude](R-019-sclaude.md) | accepted |
 | R-020 | [Adopting existing projects](R-020-adopt-projects.md) | proposed |
 | R-021 | [Git holds only the code](R-021-only-code-in-git.md) | accepted |
+| R-022 | [A silent stop becomes mail](R-022-silent-stop-is-mail.md) | proposed |

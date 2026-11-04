@@ -45,9 +45,11 @@ Use these words, with these meanings, in code comments, docs and reports.
 | **game test** | a golden replay of the whole game | `tests/game/` |
 | **scope check** | checks that a task changed only what its card allows | `tools/check/scope` |
 | **roster** | who is on the team: name, role, harness, model, command | `team/roster` |
-| **mail** | a plain-text message in an agent's mailbox: a card, report, problem or note | `team/mail/<name>/` |
+| **mail** | a plain-text message in an agent's mailbox: a card, report, problem or note, or a stopped letter | `team/mail/<name>/` |
 | **panel** | the team's control panel, in the top pane: the whole team at a glance, and single keys to change it | `team/bin/panel` |
-| **postman** | the script that delivers mail: a fresh start for a new card, a poke for anything else | `team/bin/postman` |
+| **postman** | the script that delivers mail (a fresh start for a new card, a poke for anything else) and watches the screens | `team/bin/postman` |
+| **idle** | a busy agent whose screen has been still for 30 seconds | `team/bin/postman` |
+| **stopped letter** | what the postman writes to the manager for a worker or QA that went still without a report (TEAM-18) | `team/bin/postman` |
 | **poke** | one line typed into an agent's pane, telling it to read its mail | `team/bin/poke` |
 | **fresh start** | an agent restarted with an empty context, in its task's worktree | `team/bin/fresh` |
 | **board** | `game/PROGRESS.md`: one line per task, kept by the manager | `game/` |

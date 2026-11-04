@@ -7,6 +7,10 @@ are worth adding when their time comes. Each says where it comes from.
   and won't let the session end until it passes. A hook after each edit runs
   quick checks on the edited file. Sources: Claude Code hooks docs;
   HumanLayer ("never send an LLM to do a linter's job"); everything-claude-code.
+  A Stop hook would also say exactly when a Claude agent's turn ends.
+  TEAM-18 guesses that from the screen instead, because that works for
+  every harness (R-022). If the guess misfires often, add the hook for
+  Claude agents and keep the screen watch for the others.
 - **Rules that load only when needed.** Path-scoped rules (`.claude/rules/`
   with `paths:`) and skills, so a session loads fewer rules at once.
   Sources: Claude Code memory docs; Anthropic's skill authoring guide. The

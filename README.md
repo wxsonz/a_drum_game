@@ -184,12 +184,12 @@ hand: hand labels and same-hand slips are off, alternation isn't scored, and the
 accordingly. Test option: `--layout NAME` for one run.
 
 ## Transitions
-Song list -> play -> run page: a striped swipe from A straight to B (`scripts/transition.gd`). Diagonal stripes wipe the old
-page away from right to left, each leaving a coloured edge, and the new page is already there underneath. It eases out
-(quick, then slowing) and takes 0.3 s. No page in between: the song loads on a worker while the list stays alive, and keys go
-straight through. A run started this way gets 0.3 s more lead-in so the count-in is whole; restarting mid-run is instant.
+Song list -> play -> run page: a swipe from A straight to B (`scripts/transition.gd`). One big diagonal stripe wipes the old
+page away from right to left, leaving a black band, a white band and comic-panel dots in the song cover's colours (each colour as common as it is in the cover), and the new page is already there underneath. It eases out
+(quick, then slowing) and takes 0.3 s by default. No page in between: the song loads on a worker while the list stays alive, and keys go
+straight through. A run started this way gets the swipe's length more lead-in so the count-in is whole; restarting mid-run is instant.
 Esc on the run page swipes back to the list. The run page ignores keys for its first 0.6 s, so a stray drum hit as the song
-ends can't press D (diagnose) or anything else. The stripes are the `STRIPES` table; `--no-swipe` cuts instead.
+ends can't press D (diagnose) or anything else. `--no-swipe` cuts instead. Settings > Display > Page swipe sets how long it takes (0 = cut), default 300 ms.
 
 ## The diagnose page
 **G** in the song list, or **D** on the run page (which opens that run). It answers "what is the real

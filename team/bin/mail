@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # team/bin/mail: send one message; the body comes from stdin.
 #   team/bin/mail <to> <card|report|problem|note> [task] < body
-# Maildir delivery: write in tmp/, then rename into new/, so the postman
-# never sees half a message. Sending a report or problem marks you done.
+# Only the postman sends "stopped" (TEAM-18). Maildir delivery: write in
+# tmp/, then rename into new/, so the postman never sees half a message.
+# Sending a report or problem marks you done.
 source "$(dirname "$0")/lib.sh"
 
 [ $# -ge 2 ] || die "usage: mail <to> <card|report|problem|note> [task] < body"
@@ -11,7 +12,7 @@ subject=$2
 task=${3:--}
 from=${TEAM_AGENT:-human}
 case $subject in
-	card|report|problem|note) ;;
+	card|report|problem|note|stopped) ;;
 	*) die "unknown subject '$subject' (card, report, problem, note)" ;;
 esac
 [ -n "$(roster_field "$to" 1)" ] || die "nobody called '$to' in team/roster"

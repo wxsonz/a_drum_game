@@ -54,7 +54,12 @@ design, the top and the rules. Everything else you decide and report.
   agent fresh in the task's worktree, `<repo>@<task>` (next to the repo).
 - **When you are poked**, read your mail: `team/bin/inbox manager`.
 - **`team/bin/status`** shows who is free. Send a card only to an agent that
-  is `waiting` or `done`.
+  is `waiting`, `done` or `idle`. A card to an `idle` agent starts it over.
+- **A `stopped` letter** comes from the postman when a worker or QA went
+  still without a report (TEAM-18). It quotes the agent's last lines and
+  says what to do: answer with a note, send the card again, or, if the
+  agent waits on a prompt in its own pane, mail the human. Only the human
+  can answer there.
 - **After QA's tests come back**, commit them in the task's worktree
   (`git -C <repo>@<task> add tests/`, then commit). That commit is the
   worker's base commit for the scope check.

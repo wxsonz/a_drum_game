@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# team/bin/postman: delivers the team's mail, and nothing else. Every second,
-# for each agent with unread mail:
-#   - a new card for a worker or QA restarts it fresh in the task's worktree,
-#     but only once it is done with its last card (TEAM-7)
-#   - any other new mail: the agent is poked once its pane is idle
-#   - the human gets a notification instead of a poke
+# team/bin/postman: carries the team's news, and decides nothing. Every
+# second, for each agent:
+#   1. watch: note when its screen last changed (digits left out, so a
+#      ticking clock doesn't count as a change)
+#   2. stall: a busy agent whose screen stays still shows as idle. A worker
+#      or QA that stays still for TEAM_STALL seconds without a report gets a
+#      "stopped" letter written for it, to the manager (TEAM-18)
+#   3. deliver its unread mail:
+#      - a new card for a worker or QA restarts it fresh in the task's
+#        worktree, but only once it is done with its last card (TEAM-7)
+#      - any other mail: the agent is poked once its screen is still
+#      - the human gets one notification per new letter instead
 # Unread mail is poked about again every TEAM_REPOKE seconds. The postman
-# reads only the Subject and Task lines: it never decides anything.
+# reads only the screens and the Subject and Task lines of the mail.
 source "$(dirname "$0")/lib.sh"
 
 REPOKE=${TEAM_REPOKE:-120}
-declare -A seen poked
+IDLE=${TEAM_IDLE:-30}
+STALL=${TEAM_STALL:-180}
+# per agent: its last screen and pane size, when the screen last changed,
+# whether a stopped letter went out, the newest letter seen, the last poke
+declare -A sig size still told seen poked
 
 log() {
 	local line
@@ -21,30 +31,110 @@ log() {
 
 header() { sed -n "s/^$2: //p" "$1" | head -n 1; }
 
+# notify <name> <letter>: tell the human about one new letter
 notify() {
+	local text
+	text="mail for $1 from $(header "$2" From): $(header "$2" Subject)"
 	if [ "${TEAM_NOTIFY:-1}" = 1 ] && command -v notify-send >/dev/null; then
-		notify-send "team" "new mail for $1" || true
+		notify-send "team $SESSION" "$text" || true
 	fi
-	t display-message -t "$SESSION" "team: new mail for $1" 2>/dev/null || true
+	t display-message -t "$SESSION" "team: $text" 2>/dev/null || true
+}
+
+# watch <name>: note when the agent's screen last changed. A new pane size
+# (a zoom, another layout) redraws the screen, but that isn't the agent
+# doing anything, so it doesn't count.
+watch() {
+	local who=$1 pane z s
+	pane=$(pane_of "$who")
+	pane_alive "$pane" || return 0
+	z=$(t display-message -p -t "$pane" '#{pane_width}x#{pane_height}')
+	s=$(screen_sig "$pane")
+	if [ -z "${still[$who]:-}" ] \
+		|| { [ "$z" = "${size[$who]:-}" ] && [ "$s" != "${sig[$who]:-}" ]; }; then
+		still[$who]=$(date +%s)
+		told[$who]=
+		if [ "$(state_of "$who")" = idle ]; then
+			echo running > "$TEAM_HOME/run/$who.state"
+		fi
+	fi
+	size[$who]=$z
+	sig[$who]=$s
+}
+
+# stopped_letter <name> <task>: the letter the postman writes for an agent
+# that went still without a report. It says what to do, so the manager
+# needs no rule to read it.
+stopped_letter() {
+	local who=$1 task=$2 lines
+	lines=$(screen_tail "$(pane_of "$who")" 15 2>/dev/null | sed 's/^/    /')
+	if [ -z "$lines" ]; then
+		lines="    (its pane is closed: its program exited)"
+	fi
+	cat <<EOF
+$who is on $task, but its screen hasn't changed for $STALL seconds and it
+sent no report or problem. Its last lines:
+
+$lines
+
+What it can mean, and what to do:
+- it finished but didn't report: send it a note asking for its report
+- it asked a question: answer it with a note
+- it waits on a question in its own pane (a permission, a menu): only the
+  human can answer there, so mail the human
+- it is still running a long command: wait
+- it is lost: send its card again, and it starts over with an empty context
+This letter comes once each time $who goes still.
+EOF
+}
+
+# stall <name>: a busy agent still for IDLE seconds shows as idle. A worker
+# or QA still for STALL seconds, with no report or problem sent, gets a
+# stopped letter to the manager. The manager itself only shows as idle: it
+# talks with the human in its own pane.
+stall() {
+	local who=$1 state quiet task mgr
+	state=$(state_of "$who")
+	[ "$state" = running ] || [ "$state" = idle ] || return 0
+	[ -n "${still[$who]:-}" ] || return 0
+	quiet=$(( $(date +%s) - ${still[$who]} ))
+	if [ "$state" = running ] && [ "$quiet" -ge "$IDLE" ]; then
+		echo idle > "$TEAM_HOME/run/$who.state"
+	fi
+	mgr=$(manager_name)
+	if [ -z "$mgr" ] || [ "$who" = "$mgr" ] || [ "$quiet" -lt "$STALL" ] \
+		|| [ -n "${told[$who]:-}" ]; then
+		return 0
+	fi
+	told[$who]=1
+	task=$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null || echo -)
+	if stopped_letter "$who" "$task" | TEAM_AGENT=postman \
+		"$TEAM_HOME/bin/mail" "$mgr" stopped "$task" >/dev/null; then
+		log "$who went still on $task with no report: wrote to $mgr"
+	else
+		log "could not write to $mgr about $who"
+	fi
 }
 
 deliver() {
-	local who=$1 box first newest now subject task role pane
+	local who=$1 box first newest now subject task role pane need
 	box=$TEAM_HOME/mail/$who/new
 	first=$(ls "$box" 2>/dev/null | sort | head -n 1)
 	[ -n "$first" ] || return 0
 	newest=$(ls "$box" | sort | tail -n 1)
 	now=$(date +%s)
-	if [ "$newest" = "${seen[$who]:-}" ] \
-		&& [ $((now - ${poked[$who]:-0})) -lt "$REPOKE" ]; then
+
+	# the human: one notification per new letter, never a reminder
+	if [ "$(roster_field "$who" 3)" = none ]; then
+		if [ "$newest" != "${seen[$who]:-}" ]; then
+			log "mail for $who from $(header "$box/$newest" From)"
+			notify "$who" "$box/$newest"
+			seen[$who]=$newest
+		fi
 		return 0
 	fi
-
-	if [ "$(roster_field "$who" 3)" = none ]; then
-		log "new mail for $who"
-		notify "$who"
-		seen[$who]=$newest
-		poked[$who]=$now
+	if [ "$newest" = "${seen[$who]:-}" ] \
+		&& [ $((now - ${poked[$who]:-0})) -lt "$REPOKE" ]; then
 		return 0
 	fi
 	pane=$(pane_of "$who")
@@ -53,7 +143,7 @@ deliver() {
 	task=$(header "$box/$first" Task)
 	role=$(roster_field "$who" 2)
 
-	# 1. a card nobody started yet: fresh session in the task's worktree
+	# a. a card nobody started yet: fresh session in the task's worktree
 	if [ "$subject" = card ] && [ "$role" != manager ] \
 		&& [ "$(cat "$TEAM_HOME/run/$who.card" 2>/dev/null)" != "$first" ]; then
 		if [ "$(state_of "$who")" = running ]; then
@@ -71,11 +161,19 @@ deliver() {
 		return 0
 	fi
 
-	# 2. other mail: poke, but only an agent whose harness is running
+	# b. other mail: a poke, once the screen is still. Never an agent that
+	#    has no harness running yet. The manager waits until it is idle,
+	#    so a poke doesn't land in the middle of what the human is typing.
 	if [ "$(state_of "$who")" = waiting ]; then
 		return 0
 	fi
-	pane_idle "$pane" || return 0
+	need=2
+	if [ "$role" = manager ]; then
+		need=$IDLE
+	fi
+	if [ $((now - ${still[$who]:-$now})) -lt "$need" ]; then
+		return 0
+	fi
 	log "poke $who"
 	"$TEAM_HOME/bin/poke" "$who" || log "could not poke $who"
 	seen[$who]=$newest
@@ -85,6 +183,8 @@ deliver() {
 log "postman up"
 while true; do
 	for who in $(roster_names); do
+		watch "$who"
+		stall "$who"
 		deliver "$who"
 	done
 	sleep 1

@@ -48,6 +48,16 @@ refreshed every second, with the postman's last lines under it:
  5  qa-1       qa       claude   claude-b   -          done     1     move-03
 ```
 
+| State | Means |
+|---|---|
+| `waiting` | no card yet |
+| `running` | busy: on a card, or (the manager) talking with you |
+| `idle` | busy, but its screen has been still for 30 seconds |
+| `done` | sent its report or problem |
+
+When the manager is idle and nobody else is busy, the top line says
+**your turn**: nothing moves until you answer the manager in its pane.
+
 | Key | Does |
 |---|---|
 | `t` | talk: go to the manager's pane |
@@ -82,13 +92,29 @@ so the agents stay in view. The menus need `gum`.
     task's git worktree. The worktree is `<repo>@<task>` (next to the repo), made with the
     first card of a task. The new session's first message tells the agent
     to read its mail.
-  - **Any other mail.** Once the agent's pane has been quiet for 2 seconds,
-    `team/bin/poke` types one line into it:
+  - **Any other mail.** Once the agent's screen has been still for 2
+    seconds, `team/bin/poke` types one line into it:
     `You have new mail. Run: .../inbox <name>`. If the mail is still unread
-    two minutes later, the postman pokes again.
-  - **Mail for the human.** A desktop notification and a tmux message.
+    two minutes later, the postman pokes again. The manager is poked only
+    once it has been idle for 30 seconds, so a poke doesn't land in the
+    middle of what you are typing.
+  - **Mail for the human.** One desktop notification and one tmux message
+    per letter. Reading your mail from the panel (`m` on your own row)
+    marks it read.
+  - **An agent that goes still without writing** (TEAM-18). The postman
+    watches every screen. A worker or QA whose screen has been still for 3
+    minutes, with no report or problem sent, gets a `stopped` letter
+    written for it, to the manager. The letter quotes its last lines and
+    says what to do. The manager gets no such letter, because it talks with
+    you in its own pane.
+  - Screens are compared with the digits left out. A status bar clock
+    (Hermes has one) changes every second, so without that, a Hermes agent
+    would never look still and would never be poked.
 - An agent counts as busy from its fresh start until it sends a `report` or
-  a `problem`. The postman never restarts a busy agent.
+  a `problem`. The postman never restarts a busy (`running`) agent.
+- The times can be changed before `sclaude` starts the team:
+  `TEAM_IDLE=30`, `TEAM_STALL=180` and `TEAM_REPOKE=120` seconds.
+  `TEAM_NOTIFY=0` turns the desktop notifications off.
 - **Big assets kept out of git** (say, generated images) are listed in
   `team/shared`. Each task's worktree gets a link to the main checkout's
   copy, so nothing is copied and nothing is missing.
@@ -111,20 +137,39 @@ One small script per harness turns a roster line into a command:
   - `--yolo` lets it run unattended. That is safe only because the agent
     works in its own worktree and the scope check (CHECK-10) checks what it
     changed.
-- **`agy`**: `agy --mode accept-edits --add-dir team/ [--model <model>] -i
+- **`agy`**: `agy --mode accept-edits --add-dir team/ --settings
+  '{"trustedWorkspaces":["<worktree>"]}' [--model <model>] -i
   "<first message>"`.
-  - If agy stops to ask before running commands, approve in its pane, or add
-    `--dangerously-skip-permissions` in `team/harness/agy`.
+  - `--settings` trusts the task's worktree for that session only, so agy
+    doesn't stop at "Do you trust the contents of this project?" in every
+    new worktree. Nothing is saved to your settings.
+  - agy still asks "Run this command?" before every shell command, even in
+    `--mode auto` (tested). Approve in its pane. A worker waiting there
+    goes still, so the postman tells the manager, and the manager tells
+    you.
+  - To let agy run commands unattended, like Hermes's `--yolo`, add
+    `--dangerously-skip-permissions` in `team/harness/agy`. That is your
+    call, not the team's.
   - Check once whether agy loads `AGENTS.md`. If it does, the first lines of
     `AGENTS.md` send it to its card anyway.
 - **`fake`**: a stand-in agent that answers every card with a report. Use it
   to test the team without spending tokens: make a roster with `fake` as the
-  harness of every agent.
+  harness of every agent. Its command field picks a behaviour: `-` (as
+  above), `silent` (never reports) or `clock` (a ticking clock, like
+  Hermes).
 
 ## Things to know
 
 - Your `~/.tmux.conf` has `destroy-unattached on`, which kills detached
   sessions. `team/bin/up` turns it off for the team session only, so the
   team keeps running when you leave it.
-- A poke only works if the harness accepts typed input when it is idle.
-  Watch the first real run of each harness.
+- Tested with the real harnesses on 2026-11-04 (a private tmux server):
+  - a poke reaches `claude`, `claude-b`, `fuka` (Hermes) and `agy`
+  - `claude-b` starts blind in a new worktree without asking anything, but
+    only because that account once trusted the folder the worktrees sit
+    in (`~/_gaming/taiko`). Claude trusts a folder whose parent you
+    trusted. For a game somewhere else, start each Claude account once in
+    the game's parent folder and say yes to "trust this folder". If you
+    don't, a fresh QA waits at that question, and the postman tells the
+    manager.
+  - agy asks before every shell command (see its launcher above)

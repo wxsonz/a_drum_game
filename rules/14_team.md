@@ -57,8 +57,8 @@ each folder's `CONTRACT.md`, `<system>.h` and `<system>_read.h`, the
 - **TEAM-7** **Workers start blind on purpose.** Every card starts its
   worker or QA fresh: a new session with an empty context, in the task's git
   worktree (`team/bin/fresh`), with the project rules turned off (Hermes
-  `--ignore-rules`, or a Claude Code subagent with `omitClaudeMd: true`). The
-  agent gets only its card. `TEAM.md` shows how.
+  `--ignore-rules`; Claude Code with the settings in `team/harness/claude`).
+  The agent gets only its card. `TEAM.md` shows how.
 - **TEAM-8** **Results are checked, never trusted.** After a worker finishes,
   the manager runs the scope check (CHECK-10), the folder's system tests and
   `make check` itself. Then QA verifies. Nothing merges on a worker's word.
@@ -91,12 +91,24 @@ each folder's `CONTRACT.md`, `<system>.h` and `<system>_read.h`, the
   (`team/mail/<name>/`), and the postman script delivers it:
   - a new card starts the worker or QA fresh
   - any other mail gets a poke
+  - mail for the human gets one desktop notification
 
-  The postman reads only the Subject and Task lines, and decides nothing.
+  The postman reads only the screens and the Subject and Task lines, and
+  decides nothing.
 - **TEAM-17** **Everyone is visible.** Every agent runs in its own tmux pane
   (`team/bin/up`), so the human can watch them all at once and type into any
   pane to step in. The panel on top shows the whole team and changes it
   (`TEAM.md`). All mail stays on disk as plain text.
+- **TEAM-18** **A silent stop becomes mail.** An agent can stop without
+  writing: it forgot its report, asked a question in its own pane, or waits
+  on a prompt. Then nothing moves, and nobody knows. So the postman watches
+  the screens, with the digits left out (a status bar clock doesn't count):
+  - a busy agent whose screen is still for 30 seconds shows as `idle`
+  - a worker or QA still for 3 minutes, with no report or problem sent,
+    gets a `stopped` letter written for it, to the manager, with its last
+    lines. The manager decides what to do.
+  - the manager gets no letter: it talks with the human in its own pane.
+    When it is idle and nobody else is busy, the panel says "your turn".
 
 ## Why
 

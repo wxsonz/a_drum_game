@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # team/bin/mailview: all of one agent's mail, newest first, in a pager.
-# Looking doesn't mark anything read.   team/bin/mailview <name>
+# Looking at an agent's mail doesn't mark it read: the agent still has to
+# read it. Only the human's own mail is marked read once shown.
+#   team/bin/mailview <name>
 source "$(dirname "$0")/lib.sh"
 
 who=${1:-}
@@ -14,3 +16,10 @@ box=$TEAM_HOME/mail/$who
 		echo
 	done
 } | if command -v gum >/dev/null; then gum pager; else less; fi
+if [ "$(roster_field "$who" 2)" = human ]; then
+	for f in "$box"/new/*; do
+		if [ -e "$f" ]; then
+			mv "$f" "$box/cur/"
+		fi
+	done
+fi
