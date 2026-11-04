@@ -25,7 +25,7 @@
 | switch-01 | scripts/player.gd | qa, then worker | qa-1 | working (acceptance test) | CONVERT-7 step 2; stacked on bridge-01 |
 | run-02 | core/run/ | worker | - | done | include by path (no_engine) |
 | pin-fix-01 | tests/pin/ | qa | - | done | harness: field order, exact doubles |
-| check-03 | tools/check/ | worker | qa-2 | QA | dump_complete over whole runs |
+| check-03 | tools/check/ | worker | - | done | dump_complete over whole runs |
 | library-01 | tests/pin/ | qa | - | done | 2459/2476 identical; 17 differ by 1 ulp in scroll |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
@@ -36,9 +36,10 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
 ## Now (2026-11-04 12:44)
-- Every core system is merged in main, and make game-tests passes: all
-  23 pins (11 chart, 12 run) give the old code's numbers exactly. Every
-  rule check passes but dump_complete (check-03 redesigns it).
+- make check passes on main (2026-11-04 13:10): every rule check, 453
+  system tests, all 23 pins (the old code's numbers exactly), the old
+  tests. The bridge is merged and built; bridge_test 166/166. The library
+  check: 2459 of 2476 charts identical, 17 by 1 ulp in scroll (difference 5).
 - Then: bridge-01 (fix, QA again with the real core), library-01, then
   switch-01 (CONVERT-7 step 2), cleanup-01. Queued cards: team/run/queued/.
 - After the port: split core/lib/ and core/chart/ (the human's choice):
@@ -54,5 +55,3 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 - data_init returns false with an empty err->text when arena_data is
   full (data-01 QA). It can't happen at today's sizes (264 bytes needed,
   4 MiB given); a contract line and a one-line fix when convenient.
-- `make check` can't pass until tools/ and tools/check/ exist (START-4);
-  `make old-tests` passes today.
