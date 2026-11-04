@@ -73,7 +73,22 @@ var cover = null  ## [texture, blurred texture, tint] of the song's cover, or nu
 var best_score := 0  ## your best whole-song score on this chart, 0 = none yet
 var timing_log := false
 var autoplay := false  ## --autoplay: hits every note on time (tests, demos)
+var core = null  ## TaikoCore (engine/godot): the run's rules and view
+var view := {}  ## the last state() from the core
+var _tja_path := ""  ## the chart file, globalized: what the core opens
+var _course_name := ""  ## the course asked for (Ura finds Edit)
+var _measure_m := {}  ## bar start (s) -> measure number, for the HUD label
+var _clock_pending := false  ## start the song clock on the first tick (when the core says where)
+var _prepared := false  ## Hud.prepare has run (the core's density and span are in)
+var _note_fx := {}  ## note id -> {hit_at, popped_at}, for the drawing
 var report: DebugReport  ## this run's debug report (written when the run ends)
+
+## the core's enums (core/state), as the drawing and the note log name them
+const KIND_NAMES := ["d", "k", "D", "K", "roll", "bigroll", "balloon"]
+const GRADE_NAMES := ["", "good", "ok", "bad"]
+const HAND_NAMES := ["", "L", "R"]
+const COLOR_NAMES := ["", "d", "k"]
+const BRANCH_NAMES := ["", "N", "E", "M"]
 var _proc_us := 0  ## time in _process this frame
 var _last_draw := 0  ## usec of the previous frame's draw
 var _draw_chart := 0.0  ## chart time this frame was drawn at
@@ -150,6 +165,11 @@ func set_skin(s: TaikoSkin) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and run and not results:
+		if core:  # ask the core for the result first, so the record is whole
+			core.stop()
+			core.tick()
+			view = core.state()
+			_read_view(view)
 		_finish(true)  # still write the debug report
 
 
@@ -166,53 +186,72 @@ func setup(entry: Dictionary, parsed: Dictionary, course_name: String, audio: Au
 	for c in chart.courses:
 		if c.name == course_name or (course_name == "Ura" and c.name == "Edit"):
 			course = c
+	_course_name = course_name
+	_tja_path = str(entry.get("tja", ""))
+	if _tja_path != "" and not _tja_path.is_absolute_path():
+		_tja_path = Settings.library.path_join(_tja_path)
+	_measure_m = {}
+	for m in course.get("measures", []):
+		_measure_m[snappedf(m.t, 0.0001)] = m.m
+
+
+## Open the core on this chart: the three data tables and the chart's bytes.
+## A fresh block each run (B1 frees the earlier one), so a restart really restarts.
+func _open_core() -> bool:
+	if _tja_path == "" or not FileAccess.file_exists(_tja_path):
+		push_error("Player: chart file not found: %s" % _tja_path)
+		return false
+	var files := {}
+	for f in ["judge.csv", "course.csv", "play.csv"]:
+		files[f] = FileAccess.get_file_as_bytes("res://data/" + f)
+	files["chart.tja"] = FileAccess.get_file_as_bytes(_tja_path)
+	var log_dir := ProjectSettings.globalize_path("user://logs")
+	DirAccess.make_dir_recursive_absolute(log_dir)
+	if core == null:
+		core = TaikoCore.new()
+	var err: String = core.open(files, _tja_path, log_dir)
+	if err != "":
+		push_error("Player: TaikoCore.open: %s" % err)
+		return false
+	return true
 
 
 # ---------- run ----------
 
-## opts: from (measure), to (measure, 0 = end), speed
+## opts: from (measure), to (measure, 0 = end), speed, lead (chart s before the start)
 func start(opts := {}) -> void:
 	stop()
 	_keymap = Settings.keymap()
-	var from: int = maxi(1, opts.get("from", 1))
-	var to: int = opts.get("to", 0)
-	var speed: float = opts.get("speed", 1.0)
-	var m_from = course.measures[0]
-	for m in course.measures:
-		if m.m >= from:
-			m_from = m
-			break
-	var end_t: float = course.end + 1.0
-	if to > 0:
-		for m in course.measures:
-			if m.m > to:
-				end_t = m.t
-				break
-	var base: float = m_from.t - float(opts.get("lead", LEAD))  # chart time at the start
+	var from: int = maxi(1, int(opts.get("from", 1)))
+	var to: int = int(opts.get("to", 0))
+	var speed: float = float(opts.get("speed", 1.0))
+	var extra_lead: float = maxf(0.0, float(opts.get("lead", LEAD)) - LEAD)
+	if not _open_core():
+		run = null
+		return
+	var layout: String = Settings.layout()
+	core.start(_course_name, from, to, speed, int(Settings.get_v("offset_ms")), extra_lead,
+		History.is_alternating(layout), autoplay)
 	run = {
-		"from": from, "to": to, "speed": speed, "end_t": end_t,
-		"route": course.branches.map(func(_g): return "N"),
-		"pending": course.branches.duplicate(),
-		"notes": [], "copies": {}, "total": 1,
+		"from": from, "to": to, "speed": speed, "layout": layout,
+		"alt": History.is_alternating(layout), "clear": 80.0,
 		"stats": {"good": 0, "ok": 0, "bad": 0, "combo": 0, "max_combo": 0, "slips": 0, "checked": 0, "drum": 0, "gauge": 0.0},
-		"clear": CLEAR.get(course.base if course.base != "" else course.name, 80),
-		"by_measure": {}, "last_hand": "", "judge": null, "pads": {}, "branch_flash": null, "errs": [],
-		"flying": [], "landed": -100000,
-		"layout": Settings.layout(), "alt": History.is_alternating(Settings.layout()),  ## alt: hands can alternate, so hand labels and slips apply
-		"flip": {},  ## stretch (n.seg) -> true when its labels are swapped to the hand actually used
-		"ticks": [],  ## the latest hits for the timing bar: [msec, dt (s, + = late), grade]
-		"marks": [],  ## where in the song it went wrong: [chart time, 0 = BAD / 1 = same hand]
-		"density": [], "span": [0.0, 1.0],  ## notes per second across the part being played, for the progress ribbon
+		"points": 0, "gauge": 0.0, "gauge_shown": 0.0, "total": 1, "now_s": 0.0, "phase": 0,
+		"notes": [], "rolls": [], "bars": [], "marks": [], "ticks": [], "flying": [], "pads": {},
+		"judge": null, "branch_flash": null, "branch": "", "gogo": 0, "landed": -100000,
+		"span": [0.0, 1.0], "density": PackedFloat64Array(),
 	}
+	view = {}
 	results = null
-	_lay_notes()
-	Hud.prepare(self)
+	_prepared = false
+	_note_fx.clear()
 	_score_shown = 0.0
 	_gauge_shown = 0.0
 	_prev_gauge = 0.0
 	_combo_at = -100000
 	_flash_at = -100000
 	_clear_at = -100000
+	_clock_pending = true  # the core says where the audio starts, on the first tick
 	report = null if Settings.args.has("no-report") else DebugReport.new()  # --no-report: test runs leave your reports alone
 	if report: report.begin({
 		"song": "%s (%s)" % [song.get("title", chart.title), song.get("dir", "")],
@@ -224,10 +263,11 @@ func start(opts := {}) -> void:
 	_last_draw = 0
 	if Settings.args.has("timing-log"):  # lets outside tools line their samples up with the report
 		print("run start ticks_usec %d unix %.6f" % [Time.get_ticks_usec(), Time.get_unix_time_from_system()])
-	clock.start(song_player, base - chart.offset, speed)
 
 
 func stop() -> void:
+	if core:
+		core.stop()
 	if _song_fade:
 		_song_fade.kill()
 		_song_fade = null
@@ -254,6 +294,8 @@ func fade_out(secs := 0.4) -> void:
 
 
 func chart_now() -> float:
+	if _clock_pending and run != null:  # before the first tick the core's start time is all there is
+		return float(run.now_s)
 	return clock.now() + chart.offset
 
 
@@ -327,34 +369,174 @@ func _branch_at(t: float) -> String:
 	return ""
 
 
-func _process(delta: float) -> void:
+## One physics tick (250 a second): the song clock's audio time in, the core's
+## tick, then every event and the view the drawing reads (ENGINE-5).
+func _physics_process(_delta: float) -> void:
+	if run == null or results != null:
+		return
 	var t0 := Time.get_ticks_usec()
 	_sec.clear()
 	_mark_at = t0
+	if not _clock_pending:  # the first tick has no clock yet: the core's start tick ignores it
+		core.time(clock.now())
+	core.tick()
+	_mark("tick")
+	_read_events(core.events())
+	_mark("events")
+	view = core.state()
+	_read_view(view)
+	_read_notes()
+	_mark("view")
+	if _clock_pending:
+		clock.start(song_player, float(view.get("start_audio_s", 0.0)), float(view.get("speed", 1.0)))
+		_clock_pending = false
+	if not _prepared and int(view.get("phase", 0)) == 1:
+		Hud.prepare(self)
+		_prepared = true
+	_proc_us = Time.get_ticks_usec() - t0
+	if int(view.get("has_result", 0)) == 1:
+		_finish(int(view.get("forfeit", 0)) == 1)
+
+
+func _process(delta: float) -> void:
 	clock.update(delta)
-	_mark("clock")
-	if run and not results:
-		var now := chart_now()
-		if autoplay:
-			for b in run.rolls:  # mash don on balloons, about 14 hits a second
-				if b.kind == "balloon" and b.t <= now and now <= b.end and Time.get_ticks_msec() - b.get("auto_at", 0) > 70:
-					b.auto_at = Time.get_ticks_msec()
-					_hit("d", "R", now)
-			while run.cursor < run.hits.size() and run.hits[run.cursor].t <= now:
-				var n: Dictionary = run.hits[run.cursor]
-				_hit(n.kind.to_lower(), n.hand, n.t)
-		while run.pending.size() and now >= run.pending[0].decideT + WIN.bad:
-			_decide(run.pending.pop_front())
-		while run.cursor < run.hits.size() and (now - run.hits[run.cursor].t) / run.speed > WIN.bad:
-			_judge(run.hits[run.cursor], "bad", "")
-			_advance()
-		if now > run.end_t + 0.5:
-			_finish()
-	_mark("judge")
 	if Settings.render_due:
 		queue_redraw()
 	_animate(delta)
-	_proc_us = Time.get_ticks_usec() - t0
+
+
+## Every event of the tick: sounds and the flashes the drawing pops from
+## (ENGINE-5: read them after every tick).
+func _read_events(events: Array) -> void:
+	for e in events:
+		var at := Time.get_ticks_msec()
+		match int(e.type):
+			0:  # JUDGE
+				var grade: String = GRADE_NAMES[int(e.grade)]
+				var kind: String = KIND_NAMES[int(e.kind)]
+				var big: bool = kind == "D" or kind == "K"
+				run.judge = {"grade": grade, "slip": int(e.slip) == 1, "at": at, "big": big, "kind": kind}
+				_combo_at = at
+				_flash_at = at
+				_flash_col = JUDGE_COL[grade]
+				if grade == "bad":
+					if int(e.combo_lost) >= 20:
+						skin.play("combobreak")
+				else:
+					skin.combo(int(e.combo))
+					if int(e.pressed) == 1 and big:
+						if not skin.play("bigd" if kind == "D" else "bigk"):
+							skin.play("finish")
+				if int(e.pressed) == 1:
+					run.ticks.append([at, float(e.dt_s), grade])
+					if run.ticks.size() > 40:
+						run.ticks.pop_front()
+					if grade != "bad":
+						run.flying.append({"kind": kind.to_lower(), "big": big, "at": at, "grade": grade})
+			1:  # DRUM: a roll or balloon hit
+				var nid := int(e.note)
+				var fx: Dictionary = _note_fx.get_or_add(nid, {})
+				fx.hit_at = at
+				var kname: String = KIND_NAMES[int(e.kind)]
+				if int(e.popped) == 1:
+					fx.popped_at = at
+					if not skin.play("bigd"):
+						skin.play("finish")
+				elif kname == "balloon":
+					drum_players["d"].play()
+				else:
+					run.flying.append({"kind": "roll", "big": false, "at": at, "grade": ""})
+			2:  # BRANCH: the chosen branch, for the flash
+				run.branch_flash = {"b": BRANCH_NAMES[int(e.branch)], "at": at}
+
+
+## The view's scalars into what the drawing and the HUD read.
+func _read_view(st: Dictionary) -> void:
+	run.phase = int(st.get("phase", 0))
+	run.from = int(st.get("from", run.from))
+	run.to = int(st.get("to", run.to))
+	run.speed = float(st.get("speed", run.speed))
+	run.now_s = float(st.get("now_s", 0.0))
+	run.points = int(st.get("points", 0))
+	run.gauge = float(st.get("gauge", 0.0))
+	run.gauge_shown = float(st.get("gauge_shown", 0.0))
+	run.total = maxi(1, int(st.get("total", 1)))
+	run.clear = float(st.get("clear_pct", run.clear))
+	run.branch = BRANCH_NAMES[int(st.get("branch_now", 0))]
+	run.gogo = int(st.get("gogo", 0))
+	run.span = [float(st.get("span0_s", 0.0)), float(st.get("span1_s", 1.0))]
+	run.density = st.get("density", PackedFloat64Array())
+	var s: Dictionary = run.stats
+	s.good = int(st.get("good", 0))
+	s.ok = int(st.get("ok", 0))
+	s.bad = int(st.get("bad", 0))
+	s.combo = int(st.get("combo", 0))
+	s.max_combo = int(st.get("max_combo", 0))
+	s.slips = int(st.get("slips", 0))
+	s.checked = int(st.get("checked", 0))
+	s.drum = int(st.get("drum", 0))
+	s.gauge = run.gauge
+	run.bars = _bars_from(core.bars())
+	var md: Dictionary = core.marks(run.marks.size())
+	var mts: PackedFloat64Array = md.get("t_s", PackedFloat64Array())
+	var mslip: PackedInt32Array = md.get("slip", PackedInt32Array())
+	for i in mts.size():
+		run.marks.append([mts[i], mslip[i]])
+
+
+## bars() -> the drawing's barlines, with the measure number for the HUD label.
+func _bars_from(b: Dictionary) -> Array:
+	var out: Array = []
+	var ts: PackedFloat64Array = b.get("t_s", PackedFloat64Array())
+	var bpms: PackedFloat64Array = b.get("bpm", PackedFloat64Array())
+	var scrolls: PackedFloat64Array = b.get("scroll", PackedFloat64Array())
+	for i in int(b.get("bars_count", ts.size())):
+		var t: float = ts[i]
+		out.append({"t": t, "bpm": bpms[i], "scroll": scrolls[i],
+			"m": int(_measure_m.get(snappedf(t, 0.0001), 0))})
+	return out
+
+
+## notes() -> the run's notes, in the shape the drawing and the skins read.
+func _read_notes() -> void:
+	var nd: Dictionary = core.notes()
+	var n := int(nd.get("notes_count", 0))
+	var ts: PackedFloat64Array = nd.t_s
+	var ends: PackedFloat64Array = nd.end_s
+	var bpms: PackedFloat64Array = nd.bpm
+	var scrolls: PackedFloat64Array = nd.scroll
+	var ids: PackedInt32Array = nd.id
+	var rhits: PackedInt32Array = nd.roll_hits
+	var counts: PackedInt32Array = nd.count
+	var kinds: PackedInt32Array = nd.kind
+	var has_end: PackedInt32Array = nd.has_end
+	var grades: PackedInt32Array = nd.grade
+	var hands: PackedInt32Array = nd.hand
+	var frees: PackedInt32Array = nd.free
+	if _note_fx.size() > 8192:
+		_note_fx.clear()
+	var notes: Array = []
+	var rolls: Array = []
+	var now_ms := Time.get_ticks_msec()
+	for i in n:
+		var nid := ids[i]
+		var kind: String = KIND_NAMES[kinds[i]]
+		var fx: Dictionary = _note_fx.get_or_add(nid, {})
+		if kind == "balloon" and counts[i] > 0 and rhits[i] >= counts[i] and not fx.has("popped_at"):
+			fx.popped_at = now_ms
+		var d := {
+			"t": ts[i], "end": ends[i] if has_end[i] == 1 else null,
+			"bpm": bpms[i], "scroll": scrolls[i], "id": nid, "kind": kind,
+			"hits": rhits[i], "count": counts[i], "judged": GRADE_NAMES[grades[i]],
+			"hand": HAND_NAMES[hands[i]], "free": frees[i],
+		}
+		for k in fx:
+			d[k] = fx[k]
+		notes.append(d)
+		if d.end != null:
+			rolls.append(d)
+	run.notes = notes
+	run.rolls = rolls
 
 
 ## The numbers tick over instead of jumping: the score counts up, the gauge fills, and the
@@ -397,7 +579,7 @@ func _input(event: InputEvent) -> void:
 	elif code == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		if run and not results:
-			_finish(true)
+			stop()  # CMD_STOP: the core ends the run (forfeit) on the next tick
 		else:
 			stop()
 			run = null
@@ -417,44 +599,17 @@ static func _is_restart_key(event: InputEventKey) -> bool:
 	return event.physical_keycode in [KEY_QUOTELEFT, KEY_SECTION] or event.keycode in [KEY_QUOTELEFT, KEY_ASCIITILDE]
 
 
+## A drum key (or a replay's hit) into the core: the colour and hand as the
+## core's enums, and the audio time it wants. `t` is a chart time with the
+## player's calibration taken out (what the old judge compared), so undo
+## that: the core applies chart.offset_s and run.offset_s itself.
 func _hit(color: String, hand: String, t: float, pad := "") -> void:
+	if run == null or results != null:
+		return
 	var r = run
 	r.pads[pad if pad != "" else hand + color] = Time.get_ticks_msec()  # a key lights its own part, whatever colour it plays
-	for n in r.rolls:
-		if n.t <= t and t <= n.end:
-			if n.kind == "balloon":  # don hits only; it pops at its count (see _draw_balloons)
-				if color == "d" and n.hits < n.count:
-					n.hits += 1
-					r.stats.drum += 1
-					n.hit_at = Time.get_ticks_msec()
-					if n.hits >= n.count:
-						n.popped_at = n.hit_at
-						if not skin.play("bigd"):
-							skin.play("finish")
-			else:
-				n.hits += 1
-				r.stats.drum += 1
-				r.flying.append({"kind": "roll", "big": false, "at": Time.get_ticks_msec(), "grade": ""})
-			return
-	if r.cursor >= r.hits.size():
-		return
-	var n: Dictionary = r.hits[r.cursor]
-	var dt: float = (t - n.t) / r.speed
-	if dt < -WIN.bad:  # far too early: ignored, but the diagnose page counts it
-		n.ghost = n.get("ghost", 0) + 1
-		return
-	var grade := "bad" if n.kind.to_lower() != color else "good" if absf(dt) <= WIN.good else "ok" if absf(dt) <= WIN.ok else "bad"
-	n.dt = dt
-	n.key = color + hand
-	r.ticks.append([Time.get_ticks_msec(), dt, grade])
-	if r.ticks.size() > 40:
-		r.ticks.pop_front()
-	if grade != "bad":
-		r.errs.append(dt)
-	if report:
-		report.event(Time.get_ticks_usec(), t, "KEY", "%s%s  %-4s %+.1f ms" % [color, hand, grade.to_upper(), dt * 1000.0])
-	_judge(n, grade, hand)
-	_advance()
+	var audio_s: float = (t + float(Settings.get_v("offset_ms")) / 1000.0 * float(r.speed)) - chart.offset
+	core.hit(1 if color.begins_with("d") else 2, {"L": 1, "R": 2}.get(hand, 0), audio_s)
 
 
 ## A slip = the same hand as on the previous note (alternation broken). Not checked on a free
@@ -504,46 +659,52 @@ func _judge(n: Dictionary, grade: String, hand: String) -> void:
 
 
 func summary() -> Dictionary:
-	var s = run.stats
 	return {
-		"score": roundi((2.0 * s.good + s.ok) / (2.0 * run.total) * 1e6) + s.drum * 100,
-		"gauge": snappedf(s.gauge, 0.1),
+		"score": int(run.get("points", 0)),
+		"gauge": snappedf(float(run.get("gauge_shown", 0.0)), 0.1),
 	}
 
 
+## The run is over: the record main.gd saves comes from result() (B8).
 func _finish(forfeit := false) -> void:
+	if results != null:
+		return
+	var r = run
 	if forfeit:  # left early: the music stops. A run that played to its end lets the song play on under
 		stop()  # the run page, to its own end (then silence), and fades out when you leave the page
-	var r = run
-	var s = r.stats
-	var sum := summary()
-	var cleared: bool = not forfeit and sum.gauge >= r.clear
+	var res: Dictionary = core.result()
 	var name: String = "Ura" if course.name == "Edit" else course.name
-	# hit timing: mean (+ = late) and spread of GOOD/OK hits
-	var mean := 0.0
-	var sd := 0.0
-	if r.errs.size():
-		for e in r.errs:
-			mean += e
-		mean /= r.errs.size()
-		for e in r.errs:
-			sd += (e - mean) ** 2
-		sd = sqrt(sd / r.errs.size())
+	var m_total := int(res.get("m_total", 0))
+	var mg: PackedInt32Array = res.get("m_good", PackedInt32Array())
+	var mo: PackedInt32Array = res.get("m_ok", PackedInt32Array())
+	var mb: PackedInt32Array = res.get("m_bad", PackedInt32Array())
+	var msl: PackedInt32Array = res.get("m_slip", PackedInt32Array())
 	var bm := {}  # measure -> [good, ok, bad, slips]: where in the song the run went wrong
-	for m in r.by_measure:
-		var b: Dictionary = r.by_measure[m]
-		bm[str(m)] = [b.good, b.ok, b.bad, b.slip]
+	for m in range(1, m_total + 1):
+		if m < mg.size():
+			bm[str(m)] = [mg[m], mo[m], mb[m], msl[m]]
+	var names := PackedStringArray()
+	var route: PackedInt32Array = res.get("route", PackedInt32Array())
+	for b in route:
+		names.append(BRANCH_NAMES[b] if b < BRANCH_NAMES.size() else "N")
 	var rec := {
 		"t": snappedf(Time.get_unix_time_from_system(), 0.001), "dir": song.get("dir", ""),
 		"title": song.get("title", chart.get("title", "?")), "course": name, "level": str(course.level),
-		"speed": r.speed, "from": r.from, "to": r.to, "partial": r.from > 1 or r.to > 0 or r.speed != 1.0,
-		"forfeit": forfeit, "cleared": cleared,
-		"good": s.good, "ok": s.ok, "bad": s.bad, "total": r.total, "score": sum.score, "gauge": sum.gauge,
-		"max_combo": s.max_combo, "drum": s.drum, "slips": s.slips, "checked": s.checked,
-		"hits": r.errs.size(), "mean_ms": snappedf(mean * 1000.0, 0.1), "sd_ms": snappedf(sd * 1000.0, 0.1),
+		"speed": r.speed, "from": r.from, "to": r.to, "partial": int(res.get("partial", 0)) == 1,
+		"forfeit": int(res.get("forfeit", 0)) == 1, "cleared": int(res.get("cleared", 0)) == 1,
+		"good": int(res.get("good", 0)), "ok": int(res.get("ok", 0)), "bad": int(res.get("bad", 0)),
+		"total": int(res.get("total", 1)), "score": int(res.get("points", 0)),
+		"gauge": float(res.get("gauge_shown", 0.0)),
+		"max_combo": int(res.get("max_combo", 0)), "drum": int(res.get("drum", 0)),
+		"slips": int(res.get("slips", 0)), "checked": int(res.get("checked", 0)),
+		"hits": int(res.get("hits", 0)),
+		"mean_ms": snappedf(float(res.get("mean_s", 0.0)) * 1000.0, 0.1),
+		"sd_ms": snappedf(float(res.get("sd_s", 0.0)) * 1000.0, 0.1),
 		"offset_ms": int(Settings.get_v("offset_ms")), "layout": r.layout,
-		"m_total": int(course.measures[-1].m) if course.measures.size() else 0, "bm": bm,
-		"hist": History.timing_hist(r.errs), "route": " ".join(r.route) if course.branches.size() else "", "clear": r.clear,
+		"m_total": m_total, "bm": bm,
+		"hist": Array(res.get("hist", PackedInt32Array())),
+		"route": " ".join(names),
+		"clear": float(res.get("clear_pct", r.clear)),
 	}
 	var info := {"saved": false, "report": "", "autoplay": autoplay, "entry": song, "row": History.log_row(rec)}
 	print(info.row)
@@ -552,13 +713,37 @@ func _finish(forfeit := false) -> void:
 	else:
 		info.saved = History.record(rec)
 		if info.saved:
-			NoteLog.save({"t": rec.t, "dir": rec.dir, "title": rec.title, "course": name, "level": rec.level, "speed": r.speed, "from": r.from, "to": r.to, "forfeit": forfeit, "layout": r.layout}, NoteLog.rows_from(r.hits))
+			NoteLog.save({"t": rec.t, "dir": rec.dir, "title": rec.title, "course": name, "level": rec.level, "speed": r.speed, "from": r.from, "to": r.to, "forfeit": forfeit, "layout": r.layout}, _note_rows(res))
 	results = info  # the run is over; the run page takes it from here
 	if report:
 		info.report = report.finish("%s%s" % [info.row, " (left early)" if forfeit else ""])
 		report = null
 		print("debug report: ", info.report)
 	finished.emit(rec, info)
+
+
+## result().rows -> the note log's rows: [ms, kind, measure, free, key, grade, dt ms|null, ghost, bpm]
+func _note_rows(res: Dictionary) -> Array:
+	var rd: Dictionary = res.get("rows", {})
+	var n := int(rd.get("row_count", res.get("row_count", 0)))
+	var ts: PackedFloat64Array = rd.get("t_s", PackedFloat64Array())
+	var dts: PackedFloat64Array = rd.get("dt_s", PackedFloat64Array())
+	var bpms: PackedFloat64Array = rd.get("bpm", PackedFloat64Array())
+	var ms: PackedInt32Array = rd.get("measure", PackedInt32Array())
+	var ghosts: PackedInt32Array = rd.get("ghost", PackedInt32Array())
+	var kinds: PackedInt32Array = rd.get("kind", PackedInt32Array())
+	var frees: PackedInt32Array = rd.get("free", PackedInt32Array())
+	var pressed: PackedInt32Array = rd.get("pressed", PackedInt32Array())
+	var colors: PackedInt32Array = rd.get("color", PackedInt32Array())
+	var hands: PackedInt32Array = rd.get("hand", PackedInt32Array())
+	var grades: PackedInt32Array = rd.get("grade", PackedInt32Array())
+	var out: Array = []
+	for i in n:
+		var key: String = "" if pressed[i] == 0 else COLOR_NAMES[colors[i]] + HAND_NAMES[hands[i]]
+		out.append([roundi(ts[i] * 1000.0), KIND_NAMES[kinds[i]], ms[i], frees[i], key,
+			GRADE_NAMES[grades[i]].left(1), snappedf(dts[i] * 1000.0, 0.1) if key != "" else null,
+			ghosts[i], snappedf(bpms[i], 0.01)])
+	return out
 
 
 func _num(x: float) -> String:
@@ -614,10 +799,10 @@ func _draw_all() -> void:
 	_draw_chart = now
 	var cur = null
 	if run:
-		for m in course.measures:
-			if m.t <= now:
-				cur = m
-	var gogo: bool = cur != null and cur.gogo
+		for b in run.bars:  # bars() near now; the last one started is the current measure
+			if b.t <= now:
+				cur = b
+	var gogo: bool = run != null and int(run.gogo) == 1
 	var top := LANE_Y - LANE_H / 2.0
 
 	var beat := int(floor((now - cur.t) * cur.bpm / 60.0)) if cur else 0  # skin overlay frame
@@ -625,7 +810,7 @@ func _draw_all() -> void:
 		Look.lane(self, W, LANE_Y, gogo)
 	if run and Settings.get_v("fx_rings"):
 		_hit_glow(top)
-	var br := _branch_at(now) if run else ""
+	var br: String = str(run.branch) if run else ""
 	if br == "E" or br == "M":
 		draw_rect(Rect2(0, top, W, LANE_H), Color(0.78, 0.31, 1, 0.18) if br == "M" else Color(0.24, 0.59, 1, 0.18))
 	if not skin.target(self, JUDGE_X, LANE_Y, gogo):
@@ -635,8 +820,8 @@ func _draw_all() -> void:
 	if run:
 		if run.judge and Settings.get_v("fx_explosion"):
 			skin.explosion(self, JUDGE_X, LANE_Y, run.judge, Time.get_ticks_msec())  # under the notes
-		for m in course.measures:
-			var x := _x_at(m.t, m, now)
+		for b in run.bars:
+			var x := _x_at(b.t, b, now)
 			if x > JUDGE_X - 40 and x < W and not skin.barline(self, x, top, LANE_H):
 				Look.barline(self, x, LANE_Y)
 		var hands: bool = Settings.get_v("hands") and run.alt
@@ -656,7 +841,7 @@ func _draw_all() -> void:
 				if n.free and n.judged == "":  # either hand starts this stretch
 					_text("R/L", Vector2(x, LANE_Y + LANE_H / 2.0 + 30), 17, Color(C_MIST, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
 				else:
-					var h := _hand_of(n)
+					var h: String = str(n.hand)  # the label the core says to show
 					_text(h, Vector2(x, LANE_Y + LANE_H / 2.0 + 30), 20, Color("#a8d8ff") if h == "L" else Color("#ffd0a8"), HORIZONTAL_ALIGNMENT_CENTER)
 
 	_mark("draw notes")

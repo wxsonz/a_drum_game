@@ -17,28 +17,16 @@ const BAD_COL := Color("#5a7cff")  ## as the judgement colours in player.gd
 const SLIP_COL := Color("#ff8a5a")
 
 
-## Once per run, after its notes are laid: the density of the part being played, and your best.
+## Once per run, after the core's first tick: the density and span of the part
+## being played come from the view (B4), and your best on this chart from History.
 static func prepare(p: Player) -> void:
 	var r = p.run
-	var t0 := 0.0
-	for m in p.course.measures:
-		if m.m >= r.from:
-			t0 = m.t
-			break
-	var t1: float = maxf(r.end_t, t0 + 1.0)
-	r.span = [t0, t1]
-	var counts := PackedFloat32Array()
-	counts.resize(BINS)
-	for n in r.hits:
-		var b := int((n.t - t0) / (t1 - t0) * BINS)
-		if b >= 0 and b < BINS:
-			counts[b] += 1.0
-	var binlen := (t1 - t0) / BINS
-	var out: Array = []
-	for i in BINS:  # notes a second, lightly smoothed
-		var a := counts[maxi(0, i - 1)] + counts[i] * 2.0 + counts[mini(BINS - 1, i + 1)]
-		out.append(a / 4.0 / binlen)
-	r.density = out
+	var st: Dictionary = p.view
+	r.span = [float(st.get("span0_s", 0.0)), float(st.get("span1_s", 1.0))]
+	var dens := PackedFloat64Array(st.get("density", PackedFloat64Array()))
+	if dens.size() < BINS:
+		dens.resize(BINS)
+	r.density = dens
 	var name: String = "Ura" if p.course.name == "Edit" else p.course.name
 	p.best_score = int(History.chart_stats(p.run.layout).get("%s|%s" % [p.song.get("dir", ""), name], {}).get("best", 0))
 
@@ -241,7 +229,7 @@ static func _ribbon(p: Player, W: float, H: float) -> void:
 	var el := prog * span_s
 	UI.text(p, "%d:%02d / %d:%02d" % [int(el) / 60, int(el) % 60, int(span_s) / 60, int(span_s) % 60], Vector2(x0 + w, by - 8.0), 10, Palette.mist, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	p.draw_rect(Rect2(x0, by, w, bh), Color(0, 0, 0, 0.45))
-	var dens: Array = r.density
+	var dens: PackedFloat64Array = r.density
 	var cells := int(w / 3.0)
 	var cw := w / cells
 	for b in cells:

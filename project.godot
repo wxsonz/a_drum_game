@@ -29,6 +29,10 @@ window/stretch/aspect="expand"
 window/vsync/vsync_mode=0
 display_server/driver.linuxbsd="wayland"
 
+[physics]
+
+common/physics_ticks_per_second=250
+
 
 [rendering]
 
