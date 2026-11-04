@@ -7,7 +7,8 @@
 |---|---|---|---|---|---|
 | lib-01 | core/lib/ | qa, then worker | - | done | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
-| check-01 | tools/check/ | worker | qa-2 | QA (round 3 of 3) | B1-B12 |
+| check-01 | tools/check/ | worker | - | done | B1-B12 |
+| check-02 | tools/check/ | worker | worker-3 | working | contract_doc skips ignored folders |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | qa-1 | QA (fix 2) | must pass pin_chart_* |
@@ -17,7 +18,7 @@
 | route-01 | core/route/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | judge-01 | core/judge/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| branch-01 | core/branch/ | qa, then worker | - | QA (queued, fix 1: a short re-check) | stacked on chart + data |
+| branch-01 | core/branch/ | qa, then worker | qa-2 | QA (fix 1) | stacked on chart + data |
 | score-01 | core/score/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
 | view-01 | core/view/ | qa, then worker | - | QA PASS, merges after chart | then every pin_run_* passes |
 | bridge-01 | engine/godot/ | worker, then qa | worker-1 | fix 1 (3 defects) | godot-cpp fetch OKed by the human |
