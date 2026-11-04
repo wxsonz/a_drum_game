@@ -26,11 +26,13 @@ the task scope (CHECK-10). All run by `make check`.
   --dump-at 0` names (CHECK-2). A row is a field when its type isn't a
   pointer and no other row names a member of it (`chart.notes[i].t_s` is a
   field; `chart.notes` and `input.cmds[INPUT_CMD_CAP]` are containers and
-  are skipped). `[i]` and `[N]` in a row match any index.
+  are skipped), and rows of type `t_arena` (memory, not game state) are
+  skipped too. `[i]` and `[N]` in a row match any index.
 - **B8** `replay_same`: every `tests/game/*/replay.txt` run twice gives the
   same dump (CHECK-3).
 - **B9** `contract_doc`: a folder in `core/` (but `state/`), `tools/` or
-  `engine/godot/` without a `CONTRACT.md` (LAYOUT-11).
+  `engine/godot/` without a `CONTRACT.md` (LAYOUT-11). `tools/vkey/` is
+  skipped: an old tool kept as it is (G-002).
 - **B10** `game_tests`: each `tests/game/<name>/`: `tools/run --data data
   --replay replay.txt --ticks <last replay tick + 1> --dump-at <same>
   --dump-fields $(cat fields.txt)`, compared with `expected.dump` by
