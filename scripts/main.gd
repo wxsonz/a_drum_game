@@ -439,6 +439,7 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 			res = _load_song(entry, stream)
 		if res.chart.courses.is_empty() or res.audio == null:
 			push_error("could not load %s" % entry.dir)
+			browser.hold_preview = false
 			return
 	if settings_open:
 		_toggle_settings()
@@ -454,10 +455,10 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 		player.visible = true
 		var o := opts.duplicate()
 		if from:  # the run starts under the swipe, so it gets that long extra to count in
-			o.lead = Player.LEAD + Transition.LEAD
+			o.lead = Player.LEAD + transition.length()
 		player.start(o)
 	if from:
-		transition.swipe(begin, cover[2] if cover else Palette.accent)
+		transition.swipe(begin, _swipe_colors(cover))
 	else:
 		begin.call()
 
@@ -478,7 +479,7 @@ func _on_finished(rec: Dictionary, info: Dictionary) -> void:
 	transition.swipe(func():
 		player.visible = false
 		browser.visible = false
-		progress_page.open_result(rec, info), cover[2] if cover else Palette.accent)
+		progress_page.open_result(rec, info), _swipe_colors(cover))
 
 
 ## Esc on the run page: swipe to the song list
@@ -489,7 +490,14 @@ func _leave_run_page() -> void:
 	transition.swipe(func():
 		if not e.is_empty():
 			browser.select_if_shown(e.dir)
-		_show_browser(), cover[2] if cover else Palette.accent)
+		_show_browser(), _swipe_colors(cover))
+
+
+## the colours the swipe's dots are made of: a cover's palette, or the theme's accent
+func _swipe_colors(cover) -> Array:
+	if cover and cover.size() > 3:
+		return cover[3]
+	return [[cover[2] if cover else Palette.accent, 1.0]]
 
 
 func _entry_by_dir(dir: String) -> Dictionary:

@@ -3,22 +3,26 @@ extends CanvasLayer
 ## A striped swipe from one page to the next, A to B and nothing in between. swipe() takes a picture of
 ## the screen, makes the switch (the callable hides A and shows B, which carries on live underneath), and
 ## the picture is wiped away by diagonal stripes sweeping right to left, each band leaving a coloured
-## edge. It eases out (quick at first, then slowing) and takes DURATION, 0.3 s at most. Keys and the
+## edge of printed halftone dots (solid at the front, dots shrinking behind it). It eases out (quick at first, then slowing) and takes DURATION, 0.3 s at most. Keys and the
 ## mouse go straight through to the new page; a run started under it gets LEAD extra lead-in.
 
-const DURATION := 0.3  ## s, start to finish, the last stripe included
-const LEAD := DURATION  ## s a run started under a swipe gets added to its lead-in
+const DURATION := 0.3  ## s, start to finish, the last stripe included (the default of the "Page swipe" setting)
 const SLANT := 0.42  ## how far the stripes lean: px across per px down
-const EDGE := 54.0  ## px, the coloured edge each stripe leaves
+const EDGE := 380.0  ## px, the edge each stripe leaves: a black band, a white band, then comic-panel dots
+const BLACK := 46.0  ## px, the black band at the front
+const WHITE := 30.0  ## px, the white band behind it
+const CORE := BLACK + WHITE
+const DOT := 30.0  ## px between dots; they shrink away from the bands, like a printed comic screen
 ## the stripes, top to bottom: [share of the height, how late it sets off (share of DURATION), which colour]
-const STRIPES := [[3.0, 0.00, 0], [0.7, 0.10, 2], [1.6, 0.05, 1], [0.5, 0.20, 3], [3.4, 0.08, 0], [0.7, 0.00, 2], [1.8, 0.16, 1], [0.5, 0.06, 3], [2.8, 0.13, 0]]
-const MAX_LATE := 0.2
+const STRIPES := [[1.0, 0.0, 3]]  ## one big stripe, the whole height: [share of the height, how late it sets off, colour index]
+const MAX_LATE := 0.0
 
 var view := Control.new()
 var _shot: ImageTexture
 var _t := 1.0  ## 0..1
 var _len := DURATION
-var _tint := Color.WHITE
+var _dot_tex: ImageTexture  ## a white disc, drawn tinted: cheaper than tessellating a circle per dot
+var _palette: Array = [[Color.WHITE, 1.0]]  ## [[colour, share]]: the dots' colours, each as common as its share
 
 
 func _ready() -> void:
@@ -28,21 +32,38 @@ func _ready() -> void:
 	view.visible = false
 	add_child(view)
 	set_process(false)
-	_len = float(Settings.args.get("transition-time", DURATION))  # --transition-time S: tests slow it down to look at it
+	var im := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for yy in 32:
+		for xx in 32:
+			var d := Vector2(xx + 0.5 - 16.0, yy + 0.5 - 16.0).length()
+			im.set_pixel(xx, yy, Color(1, 1, 1, clampf(16.0 - d, 0.0, 1.0)))
+	_dot_tex = ImageTexture.create_from_image(im)
+
+
+## s the swipe takes (the setting; --transition-time S overrides it, for looking at it slowly)
+func length() -> float:
+	return float(Settings.args.get("transition-time", float(Settings.get_v("swipe_ms")) / 1000.0))
 
 
 func running() -> bool:
 	return view.visible
 
 
-## `swap` switches the pages; tint is the colour of the stripe edge's accent (a cover's colour)
-func swipe(swap: Callable, tint := Color.WHITE) -> void:
+## `swap` switches the pages; colors is what the dots are made of, [[colour, share], ...] (a cover's palette)
+func swipe(swap: Callable, colors: Array = []) -> void:
+	if view.visible:  # a swipe is still running (a song cut short while the last one plays): just switch
+		swap.call()  # the pages under it; the swipe on screen carries on and uncovers the new one. A fresh
+		return  # picture now would hold that swipe's own stripe, or come out black.
+	if length() <= 0.0 or Settings.args.has("no-swipe"):
+		swap.call()
+		return
 	var img := get_viewport().get_texture().get_image()
 	swap.call()
-	if img == null or img.is_empty() or Settings.args.has("no-swipe"):
+	if img == null or img.is_empty():
 		return
+	_len = length()
 	_shot = ImageTexture.create_from_image(img)
-	_tint = tint if tint != Color.WHITE else Palette.accent
+	_palette = colors if not colors.is_empty() else [[Palette.accent, 1.0]]
 	_t = 0.0
 	view.size = view.get_viewport_rect().size
 	view.visible = true
@@ -50,12 +71,16 @@ func swipe(swap: Callable, tint := Color.WHITE) -> void:
 	set_process(true)
 
 
+func _finish() -> void:
+	set_process(false)
+	view.visible = false
+	_shot = null
+
+
 func _process(delta: float) -> void:
 	_t += minf(delta, 1.0 / 30.0) / _len
 	if _t >= 1.0:
-		set_process(false)
-		view.visible = false
-		_shot = null
+		_finish()
 		return
 	view.queue_redraw()
 
@@ -63,7 +88,6 @@ func _process(delta: float) -> void:
 func _paint() -> void:
 	var W := view.size.x
 	var H := view.size.y
-	var cols := [Palette.bg.darkened(0.45), Palette.plate_on, Palette.accent, _tint]
 	var total := 0.0
 	for s in STRIPES:
 		total += s[0]
@@ -85,13 +109,43 @@ func _paint() -> void:
 				uv.append(Vector2(q.x / W, q.y / H))
 			view.draw_polygon(a, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), uv, _shot)
 		# the coloured edge, over the new page
-		var l0: float = clampf(top, 0.0, W)
-		var l1: float = clampf(bot, 0.0, W)
-		var r0: float = clampf(top + EDGE, 0.0, W)
-		var r1: float = clampf(bot + EDGE, 0.0, W)
-		var b := PackedVector2Array([Vector2(l0, y), Vector2(r0, y), Vector2(r1, y1), Vector2(l1, y1)])
-		if UI.area(b) > 1.0 and p < 1.0:
-			view.draw_colored_polygon(b, cols[s[2]])
-			if top >= 0.0 and top <= W:
-				view.draw_line(Vector2(top, y), Vector2(bot, y1), Color(Palette.paper, 0.8), 2.0, true)
+		if p < 1.0:
+			_dots(top, y, y1, W)
 		y = y1
+
+
+## the halftone edge of one stripe: a solid core at its leading side, then rows of dots (every other row
+## shifted half a step, as in a printed screen) that shrink to nothing across the rest of EDGE
+func _dots(top: float, y: float, y1: float, W: float) -> void:
+	var bot: float = top - (y1 - y) * SLANT
+	for band in [[0.0, BLACK, Color(0.02, 0.02, 0.03)], [BLACK, CORE, Color.WHITE]]:
+		var q := PackedVector2Array([Vector2(clampf(top + band[0], 0.0, W), y), Vector2(clampf(top + band[1], 0.0, W), y),
+			Vector2(clampf(bot + band[1], 0.0, W), y1), Vector2(clampf(bot + band[0], 0.0, W), y1)])
+		if UI.area(q) > 1.0:
+			view.draw_colored_polygon(q, band[2])
+	var row := 0
+	var yy := y - DOT  # start and end past the screen, so the dots run right to the top and bottom edges
+	while yy < y1 + DOT:
+		var xl: float = top - (yy - y) * SLANT + CORE
+		var shift := DOT * 0.5 if row % 2 == 1 else 0.0
+		var k := 0.0
+		while k * DOT + shift < EDGE - CORE:
+			var u: float = (k * DOT + shift) / (EDGE - CORE)
+			var r := DOT * 0.68 * pow(1.0 - u, 0.8)
+			var x := xl + k * DOT + shift
+			if r > 1.2 and x + r > 0.0 and x - r < W:
+				view.draw_texture_rect(_dot_tex, Rect2(x - r, yy - r, r * 2.0, r * 2.0), false, _pick(row, int(k)))
+			k += 1.0
+		yy += DOT * 0.5
+		row += 1
+
+
+## a dot's colour: fixed for that dot (it rides along with the stripe), and each colour of the palette
+## turns up as often as it does in the cover
+func _pick(row: int, k: int) -> Color:
+	var f := float(((row + 1000) * 73856093 ^ (k + 1) * 19349663) & 0xFFFF) / 65536.0
+	for c in _palette:
+		f -= c[1]
+		if f < 0.0:
+			return c[0]
+	return _palette[_palette.size() - 1][0]

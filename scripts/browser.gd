@@ -67,6 +67,7 @@ var font: Font
 var search: LineEdit
 var preview := AudioStreamPlayer.new()
 var preview_id := -1
+var hold_preview := false  ## a song is loading to play: the preview must not come back meanwhile
 var preview_start := 0.0
 var speed := 1.0  ## practice speed (Ctrl+wheel / Ctrl+up/down); the preview plays at this too
 var speed_at := -10.0  ## s, when speed last changed (the badge flashes)
@@ -82,9 +83,14 @@ var _cover_tex := {}  ## song dir -> [texture, tiny copy drawn large as a soft b
 var _ctasks := {}  ## song dir -> worker task loading its cover
 var _cover_bad := {}  ## song dir -> modified time of a cover that wouldn't load
 var _cover_mtime := {}  ## song dir -> modified time of the loaded cover
+var _cover_used := {}  ## song dir -> when its cover was last asked for (ms), to drop the oldest
 var pending_focus := ""  ## song to show when the browser comes back (clicked notice mid-song)
 const COVER := 184.0
 const COVER_MAX := 640  ## px, longest side kept in memory
+## covers kept loaded at once. Scrolling the whole library used to keep every cover (~1-2 MB
+## each): memory climbed by hundreds of MB. Past this, the least recently drawn are dropped and
+## load again (on a worker) if they come back on screen.
+const COVER_KEEP := 96
 var thumps := {}
 var _bv: Control  ## the backdrop's layer, behind everything
 var _wv: Control  ## the song list's layer: clipped at the filters, so rows slide under a clean edge
@@ -128,6 +134,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(func(): size = get_viewport_rect().size)
 	preview.bus = "Song"
 	add_child(preview)
+	visibility_changed.connect(_on_visibility)
 	rescan_covers()
 	for color in ["d", "k"]:
 		var p := AudioStreamPlayer.new()
@@ -199,9 +206,11 @@ func apply_cover_scan(scan: Dictionary) -> void:
 	for d in found:
 		if covers.get(d) != found[d] or (_cover_tex.has(d) and _cover_mtime.get(d) != scan.mtimes[d]):
 			_cover_tex.erase(d)
+			_cover_used.erase(d)
 	for d in covers:
 		if not found.has(d):
 			_cover_tex.erase(d)
+			_cover_used.erase(d)
 	covers = found
 
 
@@ -649,6 +658,7 @@ func _play() -> void:
 	thumps.d.play()
 	Settings.set_v("course", _course_of(s).name)
 	Settings.set_v("last_song", int(s.id))
+	hold_preview = true
 	_stop_preview()
 	play.emit(s, _course_of(s).name, cache.get(int(s.id)))
 
@@ -676,7 +686,7 @@ func _process(delta: float) -> void:
 		_xf[id].t = minf(1.0, _xf[id].t + delta / 0.38)
 	_refresh_hist()
 	var now := Time.get_ticks_msec() / 1000.0
-	if s and now - changed_at > PREVIEW_DELAY and preview_id != int(s.id):
+	if s and not hold_preview and now - changed_at > PREVIEW_DELAY and preview_id != int(s.id):
 		_start_preview(s)
 	if preview.playing and not _looping and preview.get_playback_position() > preview_start + PREVIEW_LEN:
 		# once: restarting this fade every frame kept it from ever finishing, so the preview
@@ -712,6 +722,9 @@ func _start_preview(s: Dictionary) -> void:
 		_fade_to(0.0, 0.25)
 		return
 	if loading.has(id):
+		return
+	if str(s.get("audio", "")) in ["", "<null>"]:
+		_fade_to(-40.0, 0.3, func(): preview.stop())  # a song without an audio file: no preview
 		return
 	loading[id] = true
 	var path := Settings.library.path_join(s.audio)
@@ -762,6 +775,19 @@ func _exit_tree() -> void:
 	_tasks.clear()
 	_gtasks.clear()
 	_ctasks.clear()
+
+
+## hidden (a run starts, another page opens): the preview stops at once, not after a fade
+func _on_visibility() -> void:
+	if visible:
+		hold_preview = false
+		return
+	if _tween:
+		_tween.kill()
+	_looping = false
+	preview_id = -1
+	preview.stop()
+	preview.volume_db = 0.0
 
 
 func _stop_preview() -> void:
@@ -1934,6 +1960,7 @@ func _cover(dir: String) -> Variant:
 	if not covers.has(dir):
 		return null
 	if _cover_tex.has(dir):
+		_cover_used[dir] = Time.get_ticks_msec()
 		return _cover_tex[dir]
 	var path: String = covers[dir]
 	var mtime := FileAccess.get_modified_time(path)
@@ -1961,8 +1988,60 @@ func _cover_loaded(dir: String, path: String, mtime: int, img: Image) -> void:
 	tiny.resize(8, 8, Image.INTERPOLATE_BILINEAR)
 	var tint := _tint_of(tiny)
 	tiny.resize(48, 48, Image.INTERPOLATE_CUBIC)  # drawn huge with linear filtering = a smooth blur
-	_cover_tex[dir] = [ImageTexture.create_from_image(img), ImageTexture.create_from_image(tiny), tint]
+	_cover_tex[dir] = [ImageTexture.create_from_image(img), ImageTexture.create_from_image(tiny), tint, _palette_of(img, tint)]
 	_cover_mtime[dir] = mtime
+	_cover_used[dir] = Time.get_ticks_msec()
+	_trim_covers()
+
+
+## Drop the least recently drawn covers past COVER_KEEP. A dropped cover still on screen
+## (one drawn this second) is never dropped: the cap only bounds what scrolled away.
+func _trim_covers() -> void:
+	if _cover_tex.size() <= COVER_KEEP:
+		return
+	var dirs := _cover_tex.keys()
+	dirs.sort_custom(func(a, b): return _cover_used.get(a, 0) < _cover_used.get(b, 0))
+	var now := Time.get_ticks_msec()
+	for d in dirs.slice(0, dirs.size() - COVER_KEEP):
+		if now - int(_cover_used.get(d, 0)) < 1000:
+			break  # sorted oldest first: everything after this is on screen too
+		_cover_tex.erase(d)
+		_cover_mtime.erase(d)
+		_cover_used.erase(d)
+
+
+## The colours a cover is made of, for the page swipe's dots: [[colour, share], ...], biggest share first,
+## up to 6 hues, each made bright and saturated enough to glow. Greys count for nothing, so a colourless
+## cover gives just its tint.
+static func _palette_of(img: Image, tint: Color) -> Array:
+	var small := img.duplicate()
+	small.resize(24, 24, Image.INTERPOLATE_BILINEAR)
+	var w := PackedFloat32Array()
+	var hue := PackedFloat32Array()
+	w.resize(12)
+	hue.resize(12)
+	for y in 24:
+		for x in 24:
+			var px: Color = small.get_pixel(x, y)
+			if px.s < 0.3 or px.v < 0.3:
+				continue
+			var k := mini(int(px.h * 12.0), 11)
+			var wgt: float = px.s * px.v
+			w[k] += wgt
+			hue[k] += px.h * wgt
+	var total := 0.0
+	for k in 12:
+		total += w[k]
+	var out: Array = []
+	if total > 0.0:
+		for k in 12:
+			if w[k] >= total * 0.04:
+				out.append([Color.from_hsv(hue[k] / w[k], 0.62, 0.95), w[k] / total])
+		out.sort_custom(func(a, c): return a[1] > c[1])
+		out = out.slice(0, 6)
+	if out.is_empty():
+		out.append([tint, 1.0])
+	return out
 
 
 ## The colour of a cover (given as an 8x8 copy): its vivid parts count most, then it is made bright

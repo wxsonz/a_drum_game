@@ -206,6 +206,8 @@ func _build() -> void:
 			"rows": [
 				_choice("Render rate", "How often a frame is drawn", func(): return fps_items, func(): return int(Settings.get_v("fps_cap")), func(v): Settings.set_v("fps_cap", v)),
 				_choice("Loop rate", "How often keys are read", func(): return loop_items, func(): return int(Settings.get_v("loop_hz")), func(v): Settings.set_v("loop_hz", v)),
+				_slider("Page swipe", "How long the striped swipe between pages takes (0 = cut straight over)", 0, 1500, 25,
+					func(): return float(Settings.get_v("swipe_ms")), func(v): Settings.set_v("swipe_ms", int(v)), func(v): return "off" if v == 0 else "%d ms" % v),
 				_toggle("Performance overlay", "Frame rate, 1% low and a frame graph (F3)", "stats", func(on): stats_changed.emit(on)),
 				_toggle("Fullscreen", "Smoother: other windows can't delay frames (F11)", "fullscreen", func(_on): fullscreen_changed.emit()),
 			]},
