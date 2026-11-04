@@ -57,10 +57,10 @@ static bool	args_add_prefix(t_args *args, const char *prefix,
 			t_tool_error *err);
 static bool	replay_read(t_replay *rep, const char *path, t_tool_error *err);
 static bool	replay_bad(t_tool_error *err, const char *path,
-			const char *line);
+			uint32_t line_no, const char *reason);
 
 static bool	replay_add(t_replay *rep, uint64_t tick, const char *text,
-			t_tool_error *err);
+			uint32_t line_no, t_tool_error *err);
 static void	replay_sort(t_replay *rep);
 static char	*replay_chart_path(const char *replay, const char *chart);
 static bool	dump_wanted(const t_args *args, uint64_t tick);
@@ -289,14 +289,17 @@ static bool	replay_read(t_replay *rep, const char *path, t_tool_error *err)
 	char		*p;
 	char		*word;
 	uint64_t	tick;
+	uint32_t	line_no;
 
 	if (!tool_read_file(path, &bytes, &len, err))
 		return (false);
 	(void)len;
 	rep->path = path;
 	at = bytes;
+	line_no = 0;
 	while (*at != '\0')
 	{
+		line_no++;
 		line = at;
 		end = strchr(at, '\n');
 		if (end == NULL)
@@ -315,13 +318,24 @@ static bool	replay_read(t_replay *rep, const char *path, t_tool_error *err)
 			continue;
 		if (strcmp(word, "seed") == 0)
 		{
-			if (!tool_parse_u64(skip_space(p), &rep->seed))
-				return (replay_bad(err, path, line));
+			if (*skip_space(p) == '\0'
+				|| !tool_parse_u64(skip_space(p), &rep->seed))
+			{
+				replay_bad(err, path, line_no, "bad seed");
+				free(bytes);
+				return (false);
+			}
 			rep->has_seed = true;
 			continue;
 		}
 		if (strcmp(word, "chart") == 0)
 		{
+			if (*skip_space(p) == '\0')
+			{
+				replay_bad(err, path, line_no, "chart needs a path");
+				free(bytes);
+				return (false);
+			}
 			free(rep->chart);
 			rep->chart = tool_text_copy(skip_space(p));
 			if (rep->chart == NULL)
@@ -333,8 +347,12 @@ static bool	replay_read(t_replay *rep, const char *path, t_tool_error *err)
 			continue;
 		}
 		if (!tool_parse_u64(word, &tick))
-			return (replay_bad(err, path, line));
-		if (!replay_add(rep, tick, skip_space(p), err))
+		{
+			replay_bad(err, path, line_no, "bad tick");
+			free(bytes);
+			return (false);
+		}
+		if (!replay_add(rep, tick, skip_space(p), line_no, err))
 		{
 			free(bytes);
 			return (false);
@@ -345,14 +363,16 @@ static bool	replay_read(t_replay *rep, const char *path, t_tool_error *err)
 	return (true);
 }
 
-static bool	replay_bad(t_tool_error *err, const char *path, const char *line)
+static bool	replay_bad(t_tool_error *err, const char *path,
+			uint32_t line_no, const char *reason)
 {
-	tool_error_join(err, path, line);
+	snprintf(err->text, sizeof(err->text), "%.128s:%u: %.96s", path,
+		line_no, reason);
 	return (false);
 }
 
 static bool	replay_add(t_replay *rep, uint64_t tick, const char *text,
-			t_tool_error *err)
+			uint32_t line_no, t_tool_error *err)
 {
 	t_replay_cmd	*cmds;
 	t_tool_error	why;
@@ -371,10 +391,7 @@ static bool	replay_add(t_replay *rep, uint64_t tick, const char *text,
 		rep->cap = cap;
 	}
 	if (!tool_cmd_parse(text, &rep->cmds[rep->count].cmd, &why))
-	{
-		tool_error_join(err, rep->path, why.text);
-		return (false);
-	}
+		return (replay_bad(err, rep->path, line_no, why.text));
 	rep->cmds[rep->count].tick = tick;
 	rep->count++;
 	return (true);

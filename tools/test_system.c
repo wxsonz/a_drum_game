@@ -61,7 +61,7 @@ static bool	test_file(const char *path);
 static bool	test_line(t_test_file *test, char *line, uint32_t number);
 static bool	test_run(t_state *state, char *name, uint32_t times,
 			t_tool_error *err);
-static bool	chart_line(const char *bytes, char **chart, t_tool_error *err);
+static bool	chart_line(const char *path, const char *bytes, char **chart);
 static void	report_line(const char *path, uint32_t number,
 			const char *what);
 static char	*line_next(char **at);
@@ -109,9 +109,8 @@ static bool	test_file(const char *path)
 		return (false);
 	}
 	(void)len;
-	if (!chart_line(bytes, &chart, &err))
+	if (!chart_line(path, bytes, &chart))
 	{
-		fprintf(stderr, "error: %s\n", err.text);
 		free(bytes);
 		return (false);
 	}
@@ -163,7 +162,15 @@ static bool	test_line(t_test_file *test, char *line, uint32_t number)
 		return (true);
 	word = take_word(&p);
 	if (strcmp(word, "chart") == 0)
+	{
+		if (*skip_space(p) == '\0')
+		{
+			report_line(test->path, number, "chart needs a path");
+			test->failures++;
+			return (false);
+		}
 		return (true);
+	}
 	if (strcmp(word, "cmd") == 0)
 	{
 		if (!tool_cmd_parse(skip_space(p), &cmd, &err))
@@ -195,6 +202,12 @@ static bool	test_line(t_test_file *test, char *line, uint32_t number)
 		if (name[0] == '\0')
 		{
 			report_line(test->path, number, "expect needs a field");
+			test->failures++;
+			return (false);
+		}
+		if (value[0] == '\0')
+		{
+			report_line(test->path, number, "expect needs a value");
 			test->failures++;
 			return (false);
 		}
@@ -267,24 +280,27 @@ static bool	test_run(t_state *state, char *name, uint32_t times,
 }
 
 /* the chart line, else tests/charts/basic.tja (B5) */
-static bool	chart_line(const char *bytes, char **chart, t_tool_error *err)
+static bool	chart_line(const char *path, const char *bytes, char **chart)
 {
 	char		*copy;
 	char		*at;
 	char		*line;
 	char		*p;
 	char		*word;
-	const char	*path;
+	const char	*chart_path;
+	uint32_t	number;
 
 	copy = tool_text_copy(bytes);
 	if (copy == NULL)
 	{
-		snprintf(err->text, sizeof(err->text), "out of memory");
+		fprintf(stderr, "error: out of memory\n");
 		return (false);
 	}
 	at = copy;
+	number = 0;
 	while ((line = line_next(&at)) != NULL)
 	{
+		number++;
 		trim_right(line);
 		p = line;
 		if (*skip_space(p) == '\0' || *skip_space(p) == '#')
@@ -292,15 +308,18 @@ static bool	chart_line(const char *bytes, char **chart, t_tool_error *err)
 		word = take_word(&p);
 		if (strcmp(word, "chart") != 0)
 			continue;
-		path = skip_space(p);
-		if (*path == '\0')
-			break;
-		*chart = tool_text_copy(path);
+		chart_path = skip_space(p);
+		if (*chart_path == '\0')
+		{
+			report_line(path, number, "chart needs a path");
+			free(copy);
+			return (false);
+		}
+		*chart = tool_text_copy(chart_path);
 		free(copy);
 		if (*chart == NULL)
 		{
-			snprintf(err->text, sizeof(err->text),
-				"out of memory");
+			fprintf(stderr, "error: out of memory\n");
 			return (false);
 		}
 		return (true);
@@ -309,7 +328,7 @@ static bool	chart_line(const char *bytes, char **chart, t_tool_error *err)
 	*chart = tool_text_copy(TEST_CHART_DEFAULT);
 	if (*chart == NULL)
 	{
-		snprintf(err->text, sizeof(err->text), "out of memory");
+		fprintf(stderr, "error: out of memory\n");
 		return (false);
 	}
 	return (true);

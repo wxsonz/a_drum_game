@@ -313,7 +313,7 @@ const t_field	field_table[] =
 	F_ONE(run.clear_pct, FIELD_DOUBLE),
 
 	/* route (writer: route) */
-	F_ARR(route.order, FIELD_U32, FIELD_COUNT_COURSE_NOTES, NOTE_CAP),
+	F_ARR(route.order, FIELD_U32, FIELD_COUNT_ROUTE_COUNT, NOTE_CAP),
 	F_ONE(route.count, FIELD_U32),
 	F_ONE(route.hit_count, FIELD_U32),
 	F_ARR(route.path, FIELD_U8, FIELD_COUNT_COURSE_GROUPS, GROUP_CAP),
@@ -697,6 +697,8 @@ static uint32_t	field_items(const t_state *state, const t_field *field)
 		return (state->view.marks_count);
 	case FIELD_COUNT_VIEW_ROWS:
 		return (state->view.result.row_count);
+	case FIELD_COUNT_ROUTE_COUNT:
+		return (state->route.count);
 	case FIELD_COUNT_COURSE_NOTES:
 	{
 		const t_chart_course	*course;
@@ -1027,10 +1029,17 @@ bool	field_expect(const t_state *state, const char *name, const char *text,
 		base = items;
 	}
 	if (base == NULL)
+	{
+		snprintf(check->err.text, sizeof(check->err.text),
+			"cannot read %s", name);
 		return (false);
+	}
 	at_value = base + (size_t)at.index * at.field->stride
 		+ at.field->inner;
 	field_text(at_value, at.field, check->got, sizeof(check->got));
-	check->ok = tool_value_equal(check->got, text);
+	if (at.field->type == FIELD_DOUBLE)
+		check->ok = tool_value_equal(check->got, text);
+	else
+		check->ok = (strcmp(check->got, text) == 0);
 	return (true);
 }
