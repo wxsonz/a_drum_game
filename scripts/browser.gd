@@ -4,8 +4,9 @@ extends Control
 ## selection; the stage on the right shows the song and course, its note density over time
 ## and its numbers; resting on a song plays its preview. All keyboard:
 ##   D/K or ↑↓ move (hold to scroll), PgUp/PgDn jump, F/J or Enter play, ←→ course,
-##   / search, 1-9 0 toggle star filters, C category, P in practice only, Tab sort,
-##   Backspace clear filters, H progress, G diagnose, F1 all keys, F2 calibrate, F4 settings.
+##   / search, M pause / resume the preview, 1-9 0 toggle star filters, C category,
+##   P in practice only, Tab sort, Backspace clear filters, H progress, G diagnose,
+##   F1 all keys, F2 calibrate, F4 settings.
 ## Everything also has a button: the filters are menus, the icons top right are the other screens, a
 ## hover shows what a button does and its key. The density bar seeks the preview.
 ## Covers: covers/<song folder>/cover.jpg|.png (see covers/README.md); songs without one get a
@@ -69,6 +70,9 @@ var preview := AudioStreamPlayer.new()
 var preview_id := -1
 var hold_preview := false  ## a song is loading to play: the preview must not come back meanwhile
 var preview_start := 0.0
+var paused := false  ## the preview is paused (M or its button): a state of the browser, not of a song
+var _paused_id := -1  ## the song whose preview was paused (-1: nothing was playing)
+var _paused_pos := -1.0  ## s into that song where it held, for the resume
 var speed := 1.0  ## practice speed (Ctrl+wheel / Ctrl+up/down); the preview plays at this too
 var speed_at := -10.0  ## s, when speed last changed (the badge flashes)
 var cache := {}  ## song id -> AudioStream
@@ -448,6 +452,9 @@ func _input(event: InputEvent) -> void:
 		KEY_P:
 			practice_only = not practice_only
 			_refilter()
+		KEY_M:
+			if not event.echo:
+				_toggle_pause()
 		KEY_BACKSPACE:
 			_clear_filters()
 		KEY_F2: calibrate.emit()
@@ -586,6 +593,8 @@ func _gui_input(event: InputEvent) -> void:
 							_refilter(keep)
 					"play":
 						_play()
+					"pause":
+						_toggle_pause()
 					"group":
 						sel = h[2]
 						thumps.k.play()
@@ -690,7 +699,7 @@ func _process(delta: float) -> void:
 		_xf[id].t = minf(1.0, _xf[id].t + delta / 0.38)
 	_refresh_hist()
 	var now := Time.get_ticks_msec() / 1000.0
-	if s and not hold_preview and now - changed_at > PREVIEW_DELAY and preview_id != int(s.id):
+	if s and not paused and not hold_preview and now - changed_at > PREVIEW_DELAY and preview_id != int(s.id):
 		_start_preview(s)
 	if preview.playing and not _looping and preview.get_playback_position() > preview_start + PREVIEW_LEN:
 		# once: restarting this fade every frame kept it from ever finishing, so the preview
@@ -716,12 +725,16 @@ static func _preview_pos(s: Dictionary, stream: AudioStream) -> float:
 	return clampf(float(s.get("pv", 0.0)), 0.0, top)
 
 
-func _start_preview(s: Dictionary) -> void:
+## at: -1 starts at the song's own preview point; a position continues from there (resuming a
+## paused preview whose stream is still in the cache).
+func _start_preview(s: Dictionary, at := -1.0) -> void:
 	var id := int(s.id)
 	preview_id = id
 	if cache.has(id):
-		preview.stream = cache[id]
-		preview_start = _preview_pos(s, cache[id])
+		var stream: AudioStream = cache[id]
+		preview.stream = stream
+		preview.stream_paused = false
+		preview_start = _preview_pos(s, stream) if at < 0.0 else clampf(at, 0.0, maxf(0.0, stream.get_length() - 2.0))
 		preview.volume_db = -40.0
 		preview.play(preview_start)
 		_fade_to(0.0, 0.25)
@@ -753,7 +766,7 @@ func _loaded(id: int, stream: AudioStream) -> void:
 	while cache_order.size() > CACHE:
 		cache.erase(cache_order.pop_front())
 	var s = _selected()
-	if s and int(s.id) == id and preview_id == id and not preview.playing:
+	if s and int(s.id) == id and preview_id == id and not preview.playing and not paused:
 		preview_id = -1  # start it now
 		_start_preview(s)
 
@@ -791,6 +804,7 @@ func _on_visibility() -> void:
 		_tween.kill()
 	_looping = false
 	preview_id = -1
+	preview.stream_paused = false
 	preview.stop()
 	preview.volume_db = 0.0
 
@@ -799,6 +813,47 @@ func _stop_preview() -> void:
 	preview_id = -1
 	if preview.playing:
 		_fade_to(-40.0, 0.08, func(): preview.stop())
+
+
+## M, or the button by the song bar: pause the preview where it is, or carry on.
+func _toggle_pause() -> void:
+	if paused:
+		_resume_preview()
+	else:
+		_pause_preview()
+	thumps.k.play()
+
+
+## Pause: fade out quickly, then hold the stream at the position it reached (stream_paused, not
+## stop), so the same song can carry on from exactly there.
+func _pause_preview() -> void:
+	paused = true
+	if not preview.playing or preview.stream_paused:
+		_paused_id = -1  # nothing was playing: resuming starts the selected song from its point
+		_paused_pos = -1.0
+		return
+	_paused_id = preview_id
+	_paused_pos = preview.get_playback_position()
+	_fade_to(-40.0, 0.15, func(): preview.stream_paused = true; _paused_pos = preview.get_playback_position())
+
+
+## Carry on: the song that was paused from where it held, another song from its preview point.
+## While paused, a song change starts nothing; this is what starts the selected song again.
+func _resume_preview() -> void:
+	paused = false
+	var s = _selected()
+	if s == null:
+		return
+	var id := int(s.id)
+	var held: bool = id == _paused_id and _paused_pos >= 0.0
+	var at: float = _paused_pos if held else -1.0
+	_paused_id = -1
+	_paused_pos = -1.0
+	if held and preview_id == id and preview.stream != null:  # still held on its stream: let it run
+		preview.stream_paused = false
+		_fade_to(0.0, 0.2)
+		return
+	_start_preview(s, at)
 
 
 ## ogg / mp3 from disk (also used by main to play)
@@ -901,7 +956,7 @@ func _marquee(text: String, pos: Vector2, size: int, col: Color, width: float, f
 func _beat() -> float:
 	## 0..1 pulse on the preview's beat (1 right on the beat), 0 when silent
 	var s = _selected()
-	if not preview.playing or s == null or preview_id != int(s.id):
+	if paused or not preview.playing or s == null or preview_id != int(s.id):
 		return 0.0
 	var g := _grid(s)
 	if g.starts.is_empty():
@@ -1229,6 +1284,7 @@ const TIPS := {
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
 	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Back to normal speed", ""], "play:0": ["Play this song", "F  J"],
 	"bar:0": ["Drag to run through the list", "PgUp PgDn"], "search:0": ["Search", "/"], "history:0": ["Your progress on this chart", "H"],
+	"pause:0": ["Pause or resume the preview", "M"],
 }
 
 
@@ -1281,7 +1337,7 @@ func _draw_tooltip(W: float, H: float) -> void:
 		UI.keycap(self, tip[1], "", pos.x + 18.0 + tw, pos.y + 20.0, C_PAPER, Color(0, 0, 0, 0))
 
 
-const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["← →", "Difficulty"], ["Ctrl + wheel", "Practice speed"]]],
+const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["M", "pause / play the preview"], ["← →", "Difficulty"], ["Ctrl + wheel", "Practice speed"]]],
 	["Finding songs", [["/", "Search"], ["1–9, 0", "Star filters"], ["C", "Next category"], ["P", "Songs in practice"], ["Tab", "Next sort"], ["Backspace", "Clear filters"]]],
 	["Other screens", [["H", "Progress"], ["G", "Diagnose"], ["S", "Skins"], ["F2", "Calibrate"], ["F4", "Settings"], ["F3", "Performance overlay"], ["F11", "Fullscreen"]]]]
 
@@ -1849,6 +1905,17 @@ func _draw_stage(s: Dictionary, W: float, H: float, beat: float) -> void:
 	var by := 398.0
 	var bh := 30.0
 	UI.text(self, "NOTE DENSITY", Vector2(x0, 384), 10, Color(C_MIST, e), UI.CAPS)
+	# the preview's play / pause: on the song bar's label line, right after "NOTE DENSITY"
+	var pbtn := Rect2(x0 + UI.tw("NOTE DENSITY", 10, UI.CAPS) + 12.0, 373.0, 24.0, 22.0)
+	_hits.append([Rect2(pbtn.position + Vector2(0, STAGE_DY), pbtn.size), "pause", 0])
+	var phot: bool = _hover == "pause:0"
+	UI.plate(self, pbtn, Color(C_GOLD, (0.22 if phot else 0.08) * e), Color(C_GOLD, (0.9 if phot else 0.34) * e), 5.0)
+	var pc := pbtn.get_center()
+	if paused:
+		UI.icon(self, "play", pc, 12.0, Color(C_PAPER, e))
+	else:
+		for i in 2:
+			draw_rect(Rect2(pc + Vector2(-5.0 + i * 6.0, -5.0), Vector2(3.4, 10.0)), Color(C_PAPER, e))
 	var key_w := 64.0
 	var kx := x0 + w - key_w
 	UI.text(self, "NOTES / SECOND", Vector2(kx - 10, 384), 10, Color(C_MIST, 0.8 * e), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
