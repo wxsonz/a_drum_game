@@ -23,7 +23,10 @@ the task scope (CHECK-10). All run by `make check`.
   row in `game/FIELDS.md` (STATE-4).
 - **B7** `dump_complete`: a `game/FIELDS.md` field that no line of
   `tools/run --data data --chart tests/charts/basic.tja --ticks 0
-  --dump-at 0` names (CHECK-2).
+  --dump-at 0` names (CHECK-2). A row is a field when its type isn't a
+  pointer and no other row names a member of it (`chart.notes[i].t_s` is a
+  field; `chart.notes` and `input.cmds[INPUT_CMD_CAP]` are containers and
+  are skipped). `[i]` and `[N]` in a row match any index.
 - **B8** `replay_same`: every `tests/game/*/replay.txt` run twice gives the
   same dump (CHECK-3).
 - **B9** `contract_doc`: a folder in `core/` (but `state/`), `tools/` or
@@ -31,7 +34,8 @@ the task scope (CHECK-10). All run by `make check`.
 - **B10** `game_tests`: each `tests/game/<name>/`: `tools/run --data data
   --replay replay.txt --ticks <last replay tick + 1> --dump-at <same>
   --dump-fields $(cat fields.txt)`, compared with `expected.dump` by
-  `tools/pin_diff`. Prints `ok <name>` or the difference.
+  `tools/pin_diff`. A replay with no commands counts as last tick 0
+  (`--ticks 1 --dump-at 1`). Prints `ok <name>` or the difference.
 - **B11** `scope <folder> <base> [extra...]`: the files changed since
   `<base>` (committed or not) must be in what the folder allows: `core/X/`
   its `*.c` and `X_internal.h`; `tests/X/` anything in it; `tools/`

@@ -5,10 +5,10 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | qa-1 | card | tests/lib/*.c from B1-B9 |
-| tools-01 | tools/ | worker | worker-1 | card | run, test_system, pin_diff (stubs stand in for the core) |
+| lib-01 | core/lib/ | qa, then worker | worker-2 | working | tests/lib/*.c from B1-B9 |
+| tools-01 | tools/ | worker | worker-1 | working | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | todo | B1-B12 |
-| pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | - | todo | old_chart.gd + small charts |
+| pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | working | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | todo | |
 | chart-01 | core/chart/ | qa, then worker | - | todo | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | todo | |
