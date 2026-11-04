@@ -7,13 +7,13 @@
 |---|---|---|---|---|---|
 | lib-01 | core/lib/ | qa, then worker | worker-3 | working (fix 1) | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
-| check-01 | tools/check/ | worker | - | fix (queued) | B1-B12 |
+| check-01 | tools/check/ | worker | worker-1 | working (fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | QA (queued) | on the lib-01 branch |
-| chart-01 | core/chart/ | qa, then worker | worker-1 | working (fix 1: has once) | must pass pin_chart_* |
+| chart-01 | core/chart/ | qa, then worker | - | QA (queued) | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
-| run-01 | core/run/ | qa, then worker | worker-2 | working | |
+| run-01 | core/run/ | qa, then worker | - | tests to fix (QA) | |
 | route-01 | core/route/ | qa, then worker | - | tests done | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
 | judge-01 | core/judge/ | qa, then worker | - | todo | |
@@ -30,22 +30,30 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Paused (2026-11-04 09:22): the claude-b account (qa-1, qa-2) near its limit
-- No new QA cards until the human says claude-b is back.
-- Fix cards ready for the first free worker (team/run/queued/;
-  rewrite if lost): lib-01 (QA FAIL: arena aligns the offset, not
-  the address; lib_slice_is reads past text on a NUL), check-01 (QA FAIL:
-  scope misses renames; no_static false positive; small misses).
-- Then QA: lib-01 (and QA adds a misaligned-base case to tests/lib/B2),
-  check-01, input-01 (verify), bridge-01 (write tests/bridge_test.gd,
-  verify).
-- Over the ~800-line folder size (TEAM-12): core/lib/ 915 (the number
-  reader, lib_num + lib_bn ~760, could be its own folder) and core/chart/
-  ~1420 (the text helpers chart_text.c could join the number reader).
-  Changes to the top: ask the human before splitting.
-- chart-01, data-01, run-01 sit on the lib-01 branch: once lib-01 merges,
-  rebase them onto main. run-01 then needs chart and data merged first.
+## Paused (2026-11-04 09:30): claude-b (QA) and the manager near their limits
+Where everything is (branches = worktrees ../taiko_game@<task>):
+- Merged in main: tools, pin_chart_*, pin_run_*. Not merged: everything else.
+- lib-01: built; QA FAIL (arena aligns offset not address; slice_is reads
+  past text on a NUL). worker-3 is on the fix. Then QA again, and QA adds a
+  misaligned-base case to tests/lib/B2.
+- check-01: QA FAIL (scope misses renames; no_static false positive; small
+  misses). worker-1 is on the fix. Then QA.
+- data-01, chart-01 (11/11 pins), input-01: built, my checks pass; need QA.
+- bridge-01: built; QA writes tests/bridge_test.gd and verifies.
+- run-01: built (stacked on chart-01 + data-01 in its worktree). 16 run tests
+  expect the wrong run.end_s: they used the old FIELDS row for
+  chart.courses[i].end_s (fixed in 362c551: the time after the last
+  measure). QA card needed: fix those tests' expected end_s (and the B5 end
+  tests that follow from it), then the run code is checked again.
+- route-01: tests committed; worktree stacked on chart-01 + data-01. No
+  worker card sent yet (worker-2 is free for it). One C test of QA's
+  (B3_B4_B5_hand_built) already fails on the stub as expected.
+- Merge order once QA passes: lib, then chart and data (rebase onto main),
+  input, check, then run and route, then bridge.
+- Queued cards: team/run/queued/ (sent-* were sent).
 - Next QA test cards: autoplay, judge, branch, score, view.
+- Over the ~800-line folder size (TEAM-12): core/lib/ 915, core/chart/
+  ~1420. Splitting is a change to the top: ask the human first.
 
 ## Known problems
 - `make check` can't pass until tools/ and tools/check/ exist (START-4);
