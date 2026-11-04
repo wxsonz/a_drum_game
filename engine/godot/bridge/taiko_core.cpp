@@ -126,6 +126,8 @@ void TaikoCore::log_line(const char *format, ...) const
 	va_start(args, format);
 	vfprintf((FILE *)this->log, format, args);
 	va_end(args);
+	/* a crash keeps every line written so far (ENGINE-11) */
+	fflush((FILE *)this->log);
 }
 
 bool TaikoCore::open_log(const String &log_dir, const String &chart_path)
@@ -265,8 +267,9 @@ void TaikoCore::start(const String &course, int64_t from, int64_t to,
 	cmd.autoplay = autoplay ? 1 : 0;
 	if (this->core_state != nullptr)
 		core_cmd(this->core_state, &cmd);
+	/* log the course the core was given, not the caller's longer string */
 	this->log_line("%lld CMD_START %s %u %u %.17g %d %.17g %d %d\n",
-		(long long)this->ticks, course.utf8().get_data(),
+		(long long)this->ticks, cmd.course,
 		(unsigned)cmd.from, (unsigned)cmd.to, cmd.speed,
 		(int)cmd.offset_ms, cmd.extra_lead_s, (int)cmd.alternate,
 		(int)cmd.autoplay);
@@ -485,7 +488,6 @@ Array TaikoCore::events(void) const
 	Array out;
 	const t_view *view;
 	const t_view_event *event;
-	Dictionary one;
 	uint32_t count;
 
 	if (this->core_state == nullptr)
@@ -498,6 +500,8 @@ Array TaikoCore::events(void) const
 	/* every member, so the caller reads it after every tick (B6, ENGINE-5) */
 	for (uint32_t i = 0; i < count; i++)
 	{
+		Dictionary one;	/* one new event: sharing it would repeat the last */
+
 		event = &view->events[i];
 		one["type"] = event->type;
 		one["grade"] = event->grade;
