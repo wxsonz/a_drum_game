@@ -63,7 +63,7 @@ NOT merged: the human reviews the whole set before anything merges
 (agreed). Screenshots: reports/redesign/<page>/ and reports/mockups/.
 - Ready for review (QA passed): skins-e, calibrate-e, diagnose-e,
   settings-e.
-- run-e: QA failed on 5 drawing bugs; worker-1 fixing; then a re-check (qa-1).
+- run-e: QA PASS (re-check 06:17); two tiny text polishes by worker-1. Ready for review.
 - hud-e: QA fixes done (worker-2); needs a short re-check (qa-2).
 - browser-e: in QA (qa-2).
 - worker-2 (fumika)'s Hermes works in the MAIN checkout whatever folder it
