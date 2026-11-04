@@ -8,7 +8,7 @@
 | lib-01 | core/lib/ | qa, then worker | - | done | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | done | B1-B12 |
-| check-02 | tools/check/ | worker | worker-3 | working | contract_doc skips ignored folders |
+| check-02 | tools/check/ | worker | - | QA (queued) | contract_doc skips ignored folders |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | - | done | |
@@ -21,11 +21,11 @@
 | branch-01 | core/branch/ | qa, then worker | - | done | |
 | score-01 | core/score/ | qa, then worker | - | done | |
 | view-01 | core/view/ | qa, then worker | - | done | |
-| bridge-01 | engine/godot/ | worker, then qa | worker-1 | fix 1 (3 defects) | godot-cpp fetch OKed by the human |
+| bridge-01 | engine/godot/ | worker, then qa | qa-1 | QA (fix 1, real core) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
 | run-02 | core/run/ | worker | worker-2 | working | include by path (no_engine) |
 | pin-fix-01 | tests/pin/ | qa | qa-2 | working | harness: field order, exact doubles |
-| check-03 | tools/check/ | worker | - | card queued | dump_complete over whole runs |
+| check-03 | tools/check/ | worker | worker-3 | working | dump_complete over whole runs |
 | library-01 | (by hand) | qa | - | todo | every library chart, both parsers |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
