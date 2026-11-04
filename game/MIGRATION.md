@@ -1,6 +1,6 @@
 # MIGRATION.md: converting this project (rules/15_convert.md)
 
-> Status: **converting**   (becomes `finished` when every row is done or kept)
+> Status: **finished** (2026-11-04: every row is done or kept, CONVERT-10)
 > Kept by the architect, then the manager. Every old part has one row.
 
 ## The project before (CONVERT-2)
@@ -22,21 +22,21 @@ Several need the real library.
 
 | Old part | What it does | Goes to | Pin tests | Status |
 |---|---|---|---|---|
-| `scripts/tja.gd` `parse`, `_build`, `read_file` | reads a TJA chart for a run | `core/chart/` | `tests/game/pin_chart_*` (+ the library check, below) | ported |
-| `scripts/tja.gd` `path`, `assign_hands` | the branch route and the hands | `core/route/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` `setup`, `start`, `chart_now`, end in `_process`, Esc | course, span, song time, end | `core/run/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` `_lay_notes`, `_hand_of`, the flip in `_judge` | the notes in play, hand labels | `core/route/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` `if autoplay:` in `_process` | autoplay | `core/autoplay/` | `tests/game/pin_run_auto_*` | ported |
-| `scripts/player.gd` `_hit`, `_advance`, misses in `_process` | judging | `core/judge/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` `_decide` | branch choice | `core/branch/` | `tests/game/pin_run_branch_*` | ported |
-| `scripts/player.gd` `_judge` stats, `summary`, numbers in `_finish` | combo, gauge, score, slips, timing | `core/score/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` `_branch_at`, what `_draw_all` reads, the record in `_finish` | what the screen and the record get | `core/view/` | `tests/game/pin_run_*` | ported |
-| `scripts/player.gd` drawing, sounds, key reading, debug report | the play screen | engine side, stays; switched to `TaikoCore` | `tests/bridge_test.gd`, `tests/switch_test.gd` | switched |
-| `scripts/hud.gd` `prepare` (density) | the song bar's density | `core/view/` | `tests/game/pin_run_*` | ported |
+| `scripts/tja.gd` `parse`, `_build`, `read_file` | reads a TJA chart for a run | `core/chart/` | `tests/game/pin_chart_*` (+ the library check, below) | done |
+| `scripts/tja.gd` `path`, `assign_hands` | the branch route and the hands | `core/route/` | `tests/game/pin_run_*` | done |
+| `scripts/player.gd` `setup`, `start`, `chart_now`, end in `_process`, Esc | course, span, song time, end | `core/run/` | `tests/game/pin_run_*` | done |
+| `scripts/player.gd` `_lay_notes`, `_hand_of`, the flip in `_judge` | the notes in play, hand labels | `core/route/` | `tests/game/pin_run_*` | done |
+| `scripts/player.gd` `if autoplay:` in `_process` | autoplay | `core/autoplay/` | `tests/game/pin_run_auto_*` | done |
+| `scripts/player.gd` `_hit`, `_advance`, misses in `_process` | judging | `core/judge/` | `tests/game/pin_run_*` | done |
+| `scripts/player.gd` `_decide` | branch choice | `core/branch/` | `tests/game/pin_run_branch_*` | done |
+| `scripts/player.gd` `_judge` stats, `summary`, numbers in `_finish` | combo, gauge, score, slips, timing | `core/score/` | `tests/game/pin_run_*` | done |
+| `scripts/player.gd` `_branch_at`, what `_draw_all` reads, the record in `_finish` | what the screen and the record get | `core/view/` | `tests/game/pin_run_*` | done |
+| `scripts/player.gd` drawing, sounds, key reading, debug report | the play screen | engine side, stays; switched to `TaikoCore` | `tests/bridge_test.gd`, `tests/switch_test.gd` | done |
+| `scripts/hud.gd` `prepare` (density) | the song bar's density | `core/view/` | `tests/game/pin_run_*` | done |
 | `scripts/hud.gd` the rest | drawing around the lane | engine side, stays | - | kept: drawing |
-| `scripts/history.gd` `timing_hist` | the run's histogram | `core/score/` | `tests/game/pin_run_*` | ported |
+| `scripts/history.gd` `timing_hist` | the run's histogram | `core/score/` | `tests/game/pin_run_*` | done |
 | `scripts/history.gd` the rest | saved runs, progress numbers | engine side, stays | `tests/history_test.gd` | kept: G-002 |
-| `scripts/note_log.gd` `rows_from` | per-note rows of a run | `core/view/` (`result.rows`) | `tests/game/pin_run_*` | ported |
+| `scripts/note_log.gd` `rows_from` | per-note rows of a run | `core/view/` (`result.rows`) | `tests/game/pin_run_*` | done |
 | `scripts/note_log.gd` the rest | note log files, report import | engine side, stays | `tests/diagnosis_test.gd` | kept: G-002 |
 | `scripts/song_clock.gd` | the song clock | engine side, stays | - | kept: engine-owned clock, G-001 |
 | `scripts/diagnosis.gd` | what's going wrong | engine side, stays | `tests/diagnosis_test.gd` | kept: G-002 |
@@ -52,7 +52,7 @@ Several need the real library.
 | `scripts/skin.gd`, `skin_page.gd`, `argon.gd`, `look.gd` | skins and the lane's look | engine side, stays | `tests/box_test.gd`, `mix_test.gd` | kept: drawing, sound |
 | `scripts/ui.gd`, `palette.gd`, `fader.gd`, `transition.gd`, `sounds.gd`, `stats.gd`, `debug_report.gd` | drawing kit, colours, swipes, sounds, overlays, reports | engine side, stays | - | kept: engine side |
 | `main.tscn`, `project.godot`, `play.sh` | the project | stays at the root | - | kept: G-003 (physics ticks set to 250 at the switch) |
-| `tests/*.gd`, `tests/*.tscn`, `tests/parse_all.*` | the old tests | stay | `make old-tests` | kept: old tests (CONVERT-1) |
+| `tests/*.gd`, `tests/*.tscn`, `tests/parse_all.*` | the old tests | stay | `make old-tests` | kept: old tests (CONVERT-1); `slip_test.gd` retired at cleanup-01 (it drove the deleted rules; covered by score B3/B4, route B1/B7, `pin_run_slips`) |
 | `tools/rate_all.gd`, `rate_dump.gd`, `rating_calibrate.py` | rating tools | stay | - | kept: G-002 |
 | `tools/covers.py`, `tools/vkey/`, `tools/vtest.sh` | cover finder, virtual keyboard tests | stay | - | kept: tools, not the game (CONVERT-9, G-002) |
 

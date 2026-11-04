@@ -28,7 +28,7 @@
 | check-03 | tools/check/ | worker | - | done | dump_complete over whole runs |
 | library-01 | tests/pin/ | qa | - | done | 2459/2476 identical; 17 differ by 1 ulp in scroll |
 | switch-02 | scripts/player.gd | worker, then qa (test _press) | - | done | QA's 3 engine-side findings |
-| cleanup-01 | scripts/player.gd | worker, then qa | qa-1 | QA | CONVERT-7 step 4 (stubs/ removed by the manager) |
+| cleanup-01 | scripts/player.gd | worker, then qa | - | done | CONVERT-7 step 4 (stubs/ removed by the manager) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
@@ -36,19 +36,18 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Now (2026-11-04 12:44)
-- make check passes on main (2026-11-04 13:10): every rule check, 453
-  system tests, all 23 pins (the old code's numbers exactly), the old
-  tests. The bridge is merged and built; bridge_test 166/166. The library
-  check: 2459 of 2476 charts identical, 17 by 1 ulp in scroll (difference 5).
-- The switch is merged (2026-11-04 14:06): the game plays through
-  TaikoCore. switch_test 28/28; a real library song played headless with
-  autoplay through main.gd. Next: switch-02 (QA's engine-side findings),
-  then cleanup-01 (CONVERT-7 step 4), then MIGRATION.md becomes finished.
-- After the port: split core/lib/ and core/chart/ (the human's choice):
-  core/num/, core/text/, core/chart/. Show the plan first.
+## Now (2026-11-04 14:48)
+- The conversion is finished (game/MIGRATION.md: every row done or kept).
+  The game plays through the C core; player.gd keeps only drawing, sound,
+  input and the clock. make check, switch_test 28/28, bridge_test 166/166.
+- Next, with the human's OK on a plan first: split core/lib/ (915 lines)
+  and core/chart/ (~1430) into core/num/, core/text/, core/chart/.
 
 ## Known problems
+- Two old print-only tests were already broken before the conversion and
+  touch no play rule: tests/mix_test.gd (parse error, line 14) and
+  tests/rating_test.gd (needs a FEATURES file). Not in make old-tests.
+- scripts/note_log.gd:33 has a stale comment about r.hits.
 - Godot test runs can run away in memory (switch-01, 13:16: one godot grew
   to 47 GB, OOM-killed; a second run had to be killed by hand). Every card
   that runs Godot says: systemd-run --user --scope -p MemoryMax=3G
