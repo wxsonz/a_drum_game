@@ -14,11 +14,11 @@
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | tests to fix (QA) | |
-| route-01 | core/route/ | qa, then worker | worker-2 | working | stacked on chart + data |
+| route-01 | core/route/ | qa, then worker | - | QA (queued) | stacked on chart + data |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
-| judge-01 | core/judge/ | qa, then worker | qa-2 | working | stacked on chart + data |
+| judge-01 | core/judge/ | qa, then worker | worker-1 | working | stacked on chart + data |
 | branch-01 | core/branch/ | qa, then worker | - | todo | |
-| score-01 | core/score/ | qa, then worker | - | todo | |
+| score-01 | core/score/ | qa, then worker | qa-2 | working | stacked on chart + data | |
 | view-01 | core/view/ | qa, then worker | - | todo | then every pin_run_* passes |
 | bridge-01 | engine/godot/ | worker, then qa | - | QA (queued) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
