@@ -8,7 +8,7 @@
 | lib-01 | core/lib/ | qa, then worker | - | done | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | done | B1-B12 |
-| check-02 | tools/check/ | worker | - | QA (queued) | contract_doc skips ignored folders |
+| check-02 | tools/check/ | worker | qa-2 | QA | contract_doc skips ignored folders |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | - | done | |
@@ -23,8 +23,8 @@
 | view-01 | core/view/ | qa, then worker | - | done | |
 | bridge-01 | engine/godot/ | worker, then qa | qa-1 | QA (fix 1, real core) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
-| run-02 | core/run/ | worker | worker-2 | working | include by path (no_engine) |
-| pin-fix-01 | tests/pin/ | qa | qa-2 | working | harness: field order, exact doubles |
+| run-02 | core/run/ | worker | - | done | include by path (no_engine) |
+| pin-fix-01 | tests/pin/ | qa | - | done | harness: field order, exact doubles |
 | check-03 | tools/check/ | worker | worker-3 | working | dump_complete over whole runs |
 | library-01 | (by hand) | qa | - | todo | every library chart, both parsers |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
@@ -36,10 +36,9 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
 ## Now (2026-11-04 12:44)
-- Every core system is merged in main. All 11 pin_chart_* pass; 11 of 12
-  pin_run_* match the old code exactly (sorted lines), the 12th differs
-  only in how the old harness prints a float32-exact double. pin-fix-01
-  fixes the harness (order, exact doubles); then make game-tests passes.
+- Every core system is merged in main, and make game-tests passes: all
+  23 pins (11 chart, 12 run) give the old code's numbers exactly. Every
+  rule check passes but dump_complete (check-03 redesigns it).
 - Then: bridge-01 (fix, QA again with the real core), library-01, then
   switch-01 (CONVERT-7 step 2), cleanup-01. Queued cards: team/run/queued/.
 - After the port: split core/lib/ and core/chart/ (the human's choice):
