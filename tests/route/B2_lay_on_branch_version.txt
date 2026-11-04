@@ -1,0 +1,14 @@
+# B2: phase PLAYING and a new branch.version lays; branch_seen follows
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.started_now 0
+set branch.version 3
+run route_update 1
+expect route.version 1
+expect route.branch_seen 3
+expect route.count 4

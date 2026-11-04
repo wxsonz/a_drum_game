@@ -1,0 +1,10 @@
+// tests/route/rollfree.tja: hit notes at 0 .75 1 1.5 1.75 s; a roll at .25 and a balloon at 1.25 sit between hit notes.
+TITLE:rollfree
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+BALLOON:3
+#START
+1050801010781010,
+#END

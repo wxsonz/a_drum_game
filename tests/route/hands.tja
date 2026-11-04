@@ -1,0 +1,9 @@
+// tests/route/hands.tja: 120 BPM 4/4, a measure is 2 s, a slot of 16 is 0.125 s. Four close hit notes.
+TITLE:hands
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+#START
+1212,
+#END

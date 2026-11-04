@@ -1,0 +1,21 @@
+# B5: a roll, big roll and balloon in the order get no hand and do not disturb the four hit notes before them
+chart tests/route/mixed.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 1
+expect route.hand[0] 2
+expect route.free[0] 1
+expect route.seg[0] 0
+expect route.hand[1] 1
+expect route.free[1] 0
+expect route.seg[1] 0
+expect route.hand[2] 2
+expect route.free[2] 0
+expect route.seg[2] 0
+expect route.hand[3] 1
+expect route.free[3] 0
+expect route.seg[3] 0

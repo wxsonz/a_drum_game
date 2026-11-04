@@ -1,0 +1,19 @@
+# B2 must not: a changed branch.want without a version change leaves the route as laid
+chart tests/route/branches.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 1
+expect route.path[0] 1
+expect route.count 11
+set run.started_now 0
+set branch.want[0] 3
+set branch.want[1] 2
+run route_update 2
+expect route.path[0] 1
+expect route.path[1] 1
+expect route.version 1
+expect route.count 11

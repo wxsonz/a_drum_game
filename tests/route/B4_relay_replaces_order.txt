@@ -1,0 +1,18 @@
+# B4: a relay with a narrower range lays the smaller route (count is not left over)
+chart tests/route/range.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 1
+expect route.count 12
+set run.started_now 0
+set run.from 6
+set branch.version 1
+run route_update 1
+expect route.count 2
+expect route.hit_count 2
+expect route.order[0] 10
+expect route.order[1] 11

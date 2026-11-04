@@ -1,0 +1,27 @@
+# B3: want N; no N: the first written branch (E,M -> E; E -> E; M -> M)
+chart tests/route/branches.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set branch.want[0] 1
+set branch.want[1] 1
+set branch.want[2] 1
+set branch.want[3] 1
+set branch.want[4] 1
+set branch.want[5] 1
+set branch.want[6] 1
+set branch.want[7] 1
+set branch.want[8] 1
+run route_update 1
+expect route.path[0] 1
+expect route.path[1] 1
+expect route.path[2] 2
+expect route.path[3] 1
+expect route.path[4] 1
+expect route.path[5] 2
+expect route.path[6] 3
+expect route.path[7] 1
+expect route.path[8] 1

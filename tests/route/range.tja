@@ -1,0 +1,14 @@
+// tests/route/range.tja: six measures of two hit notes each (measure m has notes 2m-2 and 2m-1).
+TITLE:range
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+#START
+11,
+11,
+11,
+11,
+11,
+11,
+#END

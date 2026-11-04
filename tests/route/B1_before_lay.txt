@@ -1,0 +1,19 @@
+# B1: flip is set from the seg and hand of the last lay, before this tick lays again (a start tick)
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set route.hand[3] 2
+set route.seg[3] 2
+set judge.judged[0].note 3
+set judge.judged[0].hand 1
+set judge.judged_count 1
+run route_update 1
+# flip went to the old seg 2, not to the new seg of note 3 (seg 0)
+expect route.flip[2] 1
+expect route.flip[0] 0
+expect route.seg[3] 0
+expect route.version 1

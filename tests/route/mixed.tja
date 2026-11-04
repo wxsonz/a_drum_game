@@ -1,0 +1,10 @@
+// tests/route/mixed.tja: every note kind in one measure: 4 hit notes, a roll, a big roll, a balloon.
+TITLE:mixed
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+BALLOON:5
+#START
+1234508060807080,
+#END

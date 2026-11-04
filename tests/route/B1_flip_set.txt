@@ -1,0 +1,36 @@
+# B1: a judged hit with the other hand sets flip of that note's seg; the same hand clears it; hand NONE leaves it
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.started_now 0
+set route.hand[0] 2
+set route.seg[0] 0
+set route.hand[1] 1
+set route.seg[1] 1
+set route.hand[2] 2
+set route.seg[2] 2
+set route.flip[2] 1
+set route.hand[3] 1
+set route.seg[3] 3
+set route.flip[3] 1
+set judge.judged[0].note 0
+set judge.judged[0].hand 1
+set judge.judged[1].note 1
+set judge.judged[1].hand 2
+set judge.judged[2].note 2
+set judge.judged[2].hand 2
+set judge.judged[3].note 3
+set judge.judged[3].hand 0
+set judge.judged_count 4
+run route_update 1
+# R expected, L played: flip
+expect route.flip[0] 1
+# L expected, R played: flip
+expect route.flip[1] 1
+# same hand played: a set flip is cleared
+expect route.flip[2] 0
+# hand NONE: ignored, flip stays as it was
+expect route.flip[3] 1

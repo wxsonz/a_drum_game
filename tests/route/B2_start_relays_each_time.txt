@@ -1,0 +1,10 @@
+# B2: every start tick lays again (new run, the same version of the branch)
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 2
+expect route.version 2

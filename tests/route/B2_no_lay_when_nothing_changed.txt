@@ -1,0 +1,21 @@
+# B2 must not: PLAYING, no started_now, branch.version == branch_seen lays nothing
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.started_now 0
+set branch.version 2
+set route.branch_seen 2
+run route_update 3
+expect route.version 0
+expect route.count 0
+expect route.hit_count 0
+# a start tick lays
+set run.started_now 1
+run route_update 1
+expect route.version 1
+expect route.branch_seen 2
+expect route.count 4

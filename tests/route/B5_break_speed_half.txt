@@ -1,0 +1,30 @@
+# B5: at speed 0.5 a gap of 0.75 s (1.5 s of real time, exactly break_reset_s) is free; 0.625 s is not
+chart tests/route/gaps.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 0.5
+run route_update 1
+expect route.hand[0] 2
+expect route.free[0] 1
+expect route.seg[0] 0
+expect route.hand[1] 2
+expect route.free[1] 1
+expect route.seg[1] 1
+expect route.hand[2] 1
+expect route.free[2] 0
+expect route.seg[2] 1
+expect route.hand[3] 2
+expect route.free[3] 1
+expect route.seg[3] 2
+expect route.hand[4] 2
+expect route.free[4] 1
+expect route.seg[4] 3
+expect route.hand[5] 2
+expect route.free[5] 1
+expect route.seg[5] 4
+expect route.hand[6] 2
+expect route.free[6] 1
+expect route.seg[6] 5

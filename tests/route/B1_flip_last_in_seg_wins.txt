@@ -1,0 +1,29 @@
+# B1: items are taken in queue order, so the last judged note of a seg decides its flip
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.started_now 0
+set route.hand[0] 2
+set route.seg[0] 0
+set route.hand[1] 1
+set route.seg[1] 0
+set route.hand[2] 2
+set route.seg[2] 0
+set route.hand[3] 1
+set route.seg[3] 5
+# seg 0: wrong hand, then right hand: 0.  seg 5: right hand, then wrong: 1
+set judge.judged[0].note 0
+set judge.judged[0].hand 1
+set judge.judged[1].note 1
+set judge.judged[1].hand 1
+set judge.judged[2].note 3
+set judge.judged[2].hand 1
+set judge.judged[3].note 3
+set judge.judged[3].hand 2
+set judge.judged_count 4
+run route_update 1
+expect route.flip[0] 0
+expect route.flip[5] 1

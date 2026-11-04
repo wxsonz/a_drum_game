@@ -1,0 +1,30 @@
+# B4: with want E
+chart tests/route/branches.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set branch.want[0] 2
+set branch.want[1] 2
+set branch.want[2] 2
+set branch.want[3] 2
+set branch.want[4] 2
+set branch.want[5] 2
+set branch.want[6] 2
+set branch.want[7] 2
+set branch.want[8] 2
+run route_update 1
+expect route.count 11
+expect route.order[0] 0
+expect route.order[1] 2
+expect route.order[2] 5
+expect route.order[3] 6
+expect route.order[4] 8
+expect route.order[5] 10
+expect route.order[6] 11
+expect route.order[7] 12
+expect route.order[8] 14
+expect route.order[9] 16
+expect route.order[10] 18

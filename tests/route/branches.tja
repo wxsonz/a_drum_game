@@ -1,0 +1,62 @@
+// tests/route/branches.tja: nine branch groups of one measure each, written N/E/M in different combinations; one plain measure before and after.
+TITLE:branches
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+#START
+1,
+#BRANCHSTART p,70,90
+#N
+1,
+#E
+1,
+#M
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#N
+1,
+#E
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#E
+1,
+#M
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#N
+1,
+#M
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#N
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#E
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#M
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#M
+1,
+#E
+1,
+#N
+1,
+#BRANCHEND
+#BRANCHSTART p,70,90
+#E
+1,
+#N
+1,
+#BRANCHEND
+1,
+#END

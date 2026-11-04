@@ -1,0 +1,20 @@
+# B4: to 0 is the end of the course
+chart tests/route/range.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.from 3
+set run.to 0
+run route_update 1
+expect route.count 8
+expect route.order[0] 4
+expect route.order[1] 5
+expect route.order[2] 6
+expect route.order[3] 7
+expect route.order[4] 8
+expect route.order[5] 9
+expect route.order[6] 10
+expect route.order[7] 11

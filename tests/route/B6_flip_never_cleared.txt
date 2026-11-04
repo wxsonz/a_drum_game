@@ -1,0 +1,22 @@
+# B6: flip is never cleared by a lay, in used or unused segs
+chart tests/route/range.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set route.flip[0] 1
+set route.flip[3] 1
+set route.flip[11] 1
+run route_update 1
+expect route.flip[0] 1
+expect route.flip[3] 1
+expect route.flip[11] 1
+expect route.flip[1] 0
+expect route.version 1
+set run.started_now 0
+set branch.version 1
+run route_update 1
+expect route.flip[0] 1
+expect route.flip[11] 1

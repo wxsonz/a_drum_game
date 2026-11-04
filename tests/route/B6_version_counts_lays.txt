@@ -1,0 +1,16 @@
+# B6: version + 1 at each lay, from whatever it was
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set route.version 7
+run route_update 1
+expect route.version 8
+set run.started_now 0
+set branch.version 2
+run route_update 1
+expect route.version 9
+expect route.branch_seen 2

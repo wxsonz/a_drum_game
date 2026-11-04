@@ -1,0 +1,16 @@
+# B4: the range and the path both cut: group notes of the other branches stay out
+chart tests/route/branches.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.from 3
+set run.to 6
+run route_update 1
+expect route.count 4
+expect route.order[0] 4
+expect route.order[1] 6
+expect route.order[2] 8
+expect route.order[3] 10

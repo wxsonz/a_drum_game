@@ -1,0 +1,25 @@
+# B1/B6: flip survives a relay, with or without judged items
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 1
+expect route.version 1
+expect route.hand[0] 2
+set run.started_now 0
+set judge.judged[0].note 0
+set judge.judged[0].hand 1
+set judge.judged_count 1
+run route_update 1
+expect route.flip[0] 1
+expect route.version 1
+# the queue is empty now; a version change relays and the flip stays
+set judge.judged_count 0
+set branch.version 1
+run route_update 1
+expect route.version 2
+expect route.flip[0] 1
+expect route.hand[0] 2

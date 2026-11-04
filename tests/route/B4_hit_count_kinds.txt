@@ -1,0 +1,18 @@
+# B4: count takes every note, hit_count only DON, KA, DON_BIG, KA_BIG (not roll, big roll, balloon)
+chart tests/route/mixed.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 1
+expect route.count 7
+expect route.hit_count 4
+expect route.order[0] 0
+expect route.order[1] 1
+expect route.order[2] 2
+expect route.order[3] 3
+expect route.order[4] 4
+expect route.order[5] 5
+expect route.order[6] 6

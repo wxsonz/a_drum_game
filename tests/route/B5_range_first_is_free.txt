@@ -1,0 +1,19 @@
+# B5: the first hit note of the order is free whatever its measure (from 3)
+chart tests/route/range.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.from 3
+run route_update 1
+expect route.hand[4] 2
+expect route.free[4] 1
+expect route.seg[4] 0
+expect route.hand[5] 1
+expect route.free[5] 0
+expect route.seg[5] 0
+expect route.hand[6] 2
+expect route.free[6] 0
+expect route.seg[6] 0

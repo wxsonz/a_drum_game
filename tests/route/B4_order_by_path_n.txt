@@ -1,0 +1,22 @@
+# B4: with every group on N (or its fallback) the order has one note per group, by time
+chart tests/route/branches.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+run route_update 1
+expect route.count 11
+expect route.hit_count 11
+expect route.order[0] 0
+expect route.order[1] 1
+expect route.order[2] 4
+expect route.order[3] 6
+expect route.order[4] 8
+expect route.order[5] 10
+expect route.order[6] 11
+expect route.order[7] 12
+expect route.order[8] 15
+expect route.order[9] 17
+expect route.order[10] 18

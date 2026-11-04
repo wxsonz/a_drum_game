@@ -1,0 +1,18 @@
+# B4 must not: a to (not 0) below from keeps nothing
+chart tests/route/range.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.from 5
+set run.to 3
+run route_update 1
+expect route.count 0
+expect route.hit_count 0
+# with to 0 the same from keeps measures 5 and 6
+set run.to 0
+run route_update 1
+expect route.count 4
+expect route.order[0] 8

@@ -1,0 +1,19 @@
+# B1: only the first judged_count items are read; a stale item beyond is ignored
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.started_now 0
+set route.hand[0] 2
+set route.seg[0] 0
+set judge.judged[0].note 0
+set judge.judged[0].hand 1
+set judge.judged_count 0
+run route_update 1
+expect route.flip[0] 0
+# and with the count raised, the same item counts
+set judge.judged_count 1
+run route_update 1
+expect route.flip[0] 1

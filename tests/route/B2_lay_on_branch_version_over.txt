@@ -1,0 +1,14 @@
+# B2: phase OVER also lays on a version change (only WAITING does not)
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.started_now 0
+set run.phase 2
+set branch.version 1
+run route_update 1
+expect route.version 1
+expect route.count 4

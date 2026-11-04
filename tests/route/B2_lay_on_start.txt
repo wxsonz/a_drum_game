@@ -1,0 +1,12 @@
+# B2: started_now lays, even while the phase is still WAITING
+chart tests/route/hands.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.phase 0
+run route_update 1
+expect route.version 1
+expect route.count 4
