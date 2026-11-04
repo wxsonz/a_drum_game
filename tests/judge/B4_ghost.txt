@@ -1,0 +1,35 @@
+# B4: a press earlier than -bad is a ghost on the cursor note: nothing else changes, colour does not matter
+chart tests/judge/hits.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s -0.2
+set input.hits[0].color 1
+set input.hits[1].audio_s -0.3
+set input.hits[1].color 2
+set input.hits[2].audio_s -0.5
+set input.hits[2].color 1
+set input.hits[3].audio_s 0.0
+set input.hits[3].color 1
+set input.hits[4].audio_s 0.3
+set input.hits[4].color 1
+set input.hits_count 5
+run judge_update 1
+expect judge.ghost[0] 3
+expect judge.ghost[1] 1
+expect judge.ghost[2] 0
+expect judge.judged_count 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.judged[0].dt_s 0.0
+expect judge.grade[1] 0
+expect judge.cursor 1

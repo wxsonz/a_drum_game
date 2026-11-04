@@ -1,0 +1,25 @@
+# B1: the cursor is a position in route.order, not a note index
+chart tests/judge/hits.tja
+# order 2 0 1 3 4 5: note 2 is judged; position 1 holds note 0
+set run.phase 1
+set run.speed 1
+set route.order[0] 2
+set route.order[2] 1
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 0
+set judge.grade[2] 1
+set input.hits[0].audio_s 0.0
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.route_seen 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.grade[0] 1
+expect judge.cursor 2

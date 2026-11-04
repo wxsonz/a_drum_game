@@ -1,0 +1,8 @@
+// tests/judge/offset.tja: OFFSET -0.5: written for the judge tests.
+BPM:120
+OFFSET:-0.5
+COURSE:Oni
+LEVEL:5
+#START
+1020,
+#END

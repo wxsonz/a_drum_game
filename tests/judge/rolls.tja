@@ -1,0 +1,13 @@
+// tests/judge/rolls.tja: a roll, a balloon, a big roll: written for the judge tests.
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+BALLOON:3
+#START
+1000,
+5008,
+7008,
+1000,
+6008,
+#END

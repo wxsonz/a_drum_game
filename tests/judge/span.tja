@@ -1,0 +1,9 @@
+// tests/judge/span.tja: a don inside a roll: written for the judge tests.
+BPM:120
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+#START
+5108,
+1000,
+#END

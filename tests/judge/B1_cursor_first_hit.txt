@@ -1,0 +1,18 @@
+# B1: the cursor is the first hit note with grade NONE
+chart tests/judge/hits.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 0
+set judge.grade[0] 1
+set judge.grade[1] 2
+run judge_update 1
+expect judge.cursor 2
+expect judge.route_seen 1
+expect judge.judged_count 0

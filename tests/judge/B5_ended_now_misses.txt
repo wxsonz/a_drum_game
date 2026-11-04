@@ -1,0 +1,23 @@
+# B5: ended_now without forfeit: the notes left are missed
+chart tests/judge/hits.tja
+set run.phase 2
+set run.speed 1
+set run.now_s 100
+set run.ended_now 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 1
+run judge_update 1
+expect judge.judged_count 6
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 0
+expect judge.judged[5].note 5
+expect judge.judged[5].grade 3
+expect judge.judged[5].pressed 0
+expect judge.cursor 6

@@ -1,0 +1,29 @@
+# B2: autoplay t_s has no offset and no speed in it
+chart tests/judge/offset.tja
+set run.phase 1
+set run.speed 1.5
+set run.offset_s 0.1
+set route.order[1] 1
+set route.count 2
+set route.version 1
+set judge.route_seen 1
+set autoplay.hits[0].t_s 0.0
+set autoplay.hits[0].color 1
+set autoplay.hits[0].hand 2
+set autoplay.hits[1].t_s 1.0
+set autoplay.hits[1].color 2
+set autoplay.hits[1].hand 1
+set autoplay.hits_count 2
+run judge_update 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.judged[0].hand 2
+expect judge.judged[0].dt_s 0.0
+expect judge.judged[1].note 1
+expect judge.judged[1].grade 1
+expect judge.judged[1].pressed 1
+expect judge.judged[1].color 2
+expect judge.judged[1].hand 1
+expect judge.judged[1].dt_s 0.0

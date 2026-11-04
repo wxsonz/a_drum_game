@@ -1,0 +1,26 @@
+# B4: a press 0.5 late, before any miss was judged: BAD, pressed, dt kept
+chart tests/judge/hits.tja
+set run.phase 1
+set run.speed 1
+set run.now_s 0.05
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 0.5
+set input.hits[0].color 1
+set input.hits[0].hand 2
+set input.hits_count 1
+run judge_update 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.judged[0].hand 2
+expect judge.judged[0].dt_s 0.5
+expect judge.dt_s[0] 0.5
+expect judge.cursor 1

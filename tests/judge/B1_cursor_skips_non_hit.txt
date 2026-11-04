@@ -1,0 +1,19 @@
+# B1: rolls and balloons are not hit notes: the cursor passes them
+chart tests/judge/rolls.tja
+# notes: 0 don, 1 roll, 2 balloon, 3 don, 4 big roll
+expect chart.notes[1].kind 4
+expect chart.notes[2].kind 6
+expect chart.notes[4].kind 5
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 0
+set judge.grade[0] 1
+run judge_update 1
+expect judge.cursor 3
+expect judge.route_seen 1

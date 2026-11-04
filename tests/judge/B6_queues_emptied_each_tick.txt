@@ -1,0 +1,26 @@
+# B6: judged and drums are emptied at the start of every tick; roll_hits stays
+chart tests/judge/rolls.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 0.0
+set input.hits[0].color 1
+set input.hits[1].audio_s 2.5
+set input.hits[1].color 1
+set input.hits_count 2
+run judge_update 1
+expect judge.judged_count 1
+expect judge.drums_count 1
+set input.hits_count 0
+run judge_update 1
+expect judge.judged_count 0
+expect judge.drums_count 0
+expect judge.grade[0] 1
+expect judge.roll_hits[1] 1
+expect judge.cursor 3

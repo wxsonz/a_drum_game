@@ -1,0 +1,19 @@
+# B3: only notes in route.order take hits: a roll left out of the route takes none
+chart tests/judge/rolls.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 3
+set route.count 2
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 2.5
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.roll_hits[1] 0
+expect judge.drums_count 0
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.judged[0].dt_s 2.5

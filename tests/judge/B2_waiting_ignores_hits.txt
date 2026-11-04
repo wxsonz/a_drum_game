@@ -1,0 +1,31 @@
+# B2: phase WAITING: a hit is not handled
+chart tests/judge/hits.tja
+set run.phase 0
+set run.speed 1
+set run.ended_now 0
+set run.forfeit 0
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 0.0
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.judged_count 0
+expect judge.grade[0] 0
+expect judge.cursor 0
+expect judge.ghost[0] 0
+# control: the same hit, once the run is PLAYING
+set run.phase 1
+set run.ended_now 0
+run judge_update 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.cursor 1

@@ -1,0 +1,26 @@
+# B3: the span is tested on t (chart time): speed 0.5 and run.offset_s 0.1 shift t by -0.05
+chart tests/judge/rolls.tja
+set run.phase 1
+set run.speed 0.5
+set run.offset_s 0.1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set judge.cursor 3
+set input.hits[0].audio_s 3.54
+set input.hits[0].color 1
+set input.hits[1].audio_s 2.06
+set input.hits[1].color 1
+set input.hits[2].audio_s 3.56
+set input.hits[2].color 1
+set input.hits[3].audio_s 2.04
+set input.hits[3].color 1
+set input.hits_count 4
+run judge_update 1
+expect judge.roll_hits[1] 2
+expect judge.ghost[3] 2
+expect judge.drums_count 2

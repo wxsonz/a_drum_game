@@ -1,0 +1,37 @@
+# B3: a hit note written inside a roll's span: the roll takes the hit; the note stays unjudged and is missed later
+chart tests/judge/span.tja
+expect chart.notes[0].has_end 1
+expect chart.notes[0].end_s 1.5
+expect chart.notes[1].kind 0
+expect chart.notes[1].t_s 0.5
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.count 3
+set route.version 1
+set judge.route_seen 1
+set judge.cursor 1
+set input.hits[0].audio_s 0.5
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.roll_hits[0] 1
+expect judge.drums[0].note 0
+expect judge.drums[0].hits 1
+expect judge.drums[0].popped 0
+expect judge.drums_count 1
+expect judge.judged_count 0
+expect judge.grade[1] 0
+expect judge.cursor 1
+# tick 2: the note at 0.5 is late now
+set input.hits_count 0
+set run.now_s 1.6
+run judge_update 1
+expect judge.judged_count 1
+expect judge.judged[0].note 1
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 0
+expect judge.grade[1] 3
+expect judge.cursor 2
+expect judge.drums_count 0

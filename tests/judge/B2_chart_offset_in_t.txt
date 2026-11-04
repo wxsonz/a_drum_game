@@ -1,0 +1,27 @@
+# B2: t = audio_s + chart.offset_s (OFFSET -0.5)
+chart tests/judge/offset.tja
+expect chart.offset_s -0.5
+expect chart.notes[1].kind 1
+expect chart.notes[1].t_s 1
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.count 2
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 0.5
+set input.hits[0].color 1
+set input.hits[1].audio_s 1.52
+set input.hits[1].color 2
+set input.hits_count 2
+run judge_update 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.judged[0].dt_s 0.0
+expect judge.judged[1].note 1
+expect judge.judged[1].grade 1
+expect judge.judged[1].pressed 1
+expect judge.judged[1].color 2
+expect judge.judged[1].dt_s 0.020000000000000018

@@ -1,0 +1,24 @@
+# B5: only hit notes are missed: a roll, a balloon and a big roll never are
+chart tests/judge/rolls.tja
+set run.phase 1
+set run.speed 1
+set run.now_s 100
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+run judge_update 1
+expect judge.judged_count 2
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 0
+expect judge.judged[1].note 3
+expect judge.judged[1].grade 3
+expect judge.judged[1].pressed 0
+expect judge.grade[1] 0
+expect judge.grade[2] 0
+expect judge.grade[4] 0
+expect judge.cursor 5

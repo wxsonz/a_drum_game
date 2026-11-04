@@ -1,0 +1,16 @@
+# B1: every hit note judged: the cursor is route.count
+chart tests/judge/hits.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.count 3
+set route.version 1
+set judge.route_seen 0
+set judge.grade[0] 1
+set judge.grade[1] 1
+set judge.grade[2] 1
+set judge.cursor 1
+run judge_update 1
+expect judge.cursor 3
+expect judge.route_seen 1

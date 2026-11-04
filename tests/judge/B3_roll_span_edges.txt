@@ -1,0 +1,31 @@
+# B3: the span is t_s <= t <= end_s, ends included; a hit just outside goes on to the cursor note
+chart tests/judge/rolls.tja
+expect chart.notes[1].has_end 1
+expect chart.notes[1].end_s 3.5
+expect chart.notes[2].count 3
+expect chart.notes[2].end_s 5.5
+expect chart.notes[4].end_s 9.5
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set judge.cursor 3
+set input.hits[0].audio_s 2.0
+set input.hits[0].color 1
+set input.hits[1].audio_s 3.5
+set input.hits[1].color 2
+set input.hits[2].audio_s 1.9999999999999998
+set input.hits[2].color 1
+set input.hits[3].audio_s 3.5000000000000004
+set input.hits[3].color 2
+set input.hits_count 4
+run judge_update 1
+expect judge.roll_hits[1] 2
+expect judge.drums_count 2
+expect judge.ghost[3] 2
+expect judge.judged_count 0

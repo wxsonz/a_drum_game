@@ -1,0 +1,18 @@
+# B2: chart OFFSET -0.5, run.offset_s 0.1, speed 1.5 together
+chart tests/judge/offset.tja
+set run.phase 1
+set run.speed 1.5
+set run.offset_s 0.1
+set route.order[1] 1
+set route.count 2
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 0.67
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.judged[0].dt_s 0.013333333333333345

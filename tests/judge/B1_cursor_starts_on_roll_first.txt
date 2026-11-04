@@ -1,0 +1,13 @@
+# B1: a route that starts with a roll: the cursor is the first hit note
+chart tests/judge/rolls.tja
+set run.phase 1
+set run.speed 1
+set route.order[0] 1
+set route.order[1] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 0
+run judge_update 1
+expect judge.cursor 2

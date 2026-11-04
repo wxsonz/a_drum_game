@@ -1,0 +1,29 @@
+# B5: a note is missed when (now_s - t_s) / speed > bad: not at 0.108, yes one step past
+chart tests/judge/hits.tja
+set run.phase 1
+set run.speed 1
+set run.now_s 0.108
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.order[5] 5
+set route.count 6
+set route.version 1
+set judge.route_seen 1
+run judge_update 1
+expect judge.judged_count 0
+expect judge.cursor 0
+expect judge.grade[0] 0
+set run.now_s 0.10800000000000001
+run judge_update 1
+expect judge.judged_count 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 0
+expect judge.judged[0].color 0
+expect judge.judged[0].hand 0
+expect judge.grade[0] 3
+expect judge.key_color[0] 0
+expect judge.key_hand[0] 0
+expect judge.cursor 1

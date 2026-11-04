@@ -1,0 +1,27 @@
+# B4: no note at the cursor (cursor = route.count): the hit is ignored
+chart tests/judge/hits.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.count 2
+set route.version 1
+set judge.route_seen 1
+set judge.cursor 2
+set input.hits[0].audio_s 0.0
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.judged_count 0
+expect judge.ghost[0] 0
+expect judge.grade[0] 0
+expect judge.ghost[1] 0
+expect judge.cursor 2
+expect judge.drums_count 0
+# control: with a note at the cursor the same hit is handled
+set judge.cursor 0
+run judge_update 1
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 1
+expect judge.judged[0].pressed 1
+expect judge.judged[0].color 1
+expect judge.cursor 1

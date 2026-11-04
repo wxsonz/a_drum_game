@@ -1,0 +1,38 @@
+# B3: roll_hits is kept between ticks; a popped balloon takes hits and counts none; the queue is emptied
+chart tests/judge/rolls.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set judge.cursor 3
+set judge.roll_hits[2] 2
+set input.hits[0].audio_s 4.1
+set input.hits[0].color 1
+set input.hits_count 1
+run judge_update 1
+expect judge.drums_count 1
+expect judge.drums[0].note 2
+expect judge.drums[0].hits 3
+expect judge.drums[0].popped 1
+expect judge.roll_hits[2] 3
+# tick 2: nothing pressed
+set input.hits_count 0
+run judge_update 1
+expect judge.drums_count 0
+expect judge.roll_hits[2] 3
+# tick 3: more DON on the popped balloon
+set input.hits[0].audio_s 4.2
+set input.hits[0].color 1
+set input.hits[1].audio_s 4.3
+set input.hits[1].color 1
+set input.hits_count 2
+run judge_update 1
+expect judge.drums_count 0
+expect judge.roll_hits[2] 3
+expect judge.ghost[3] 0
+expect judge.judged_count 0
