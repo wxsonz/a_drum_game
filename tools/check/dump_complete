@@ -1,48 +1,51 @@
 #!/bin/sh
-# B7 dump_complete: a game/FIELDS.md field that no line of
-# tools/run --data data --chart tests/charts/basic.tja --ticks 0 --dump-at 0
-# names (CHECK-2). Containers (pointers, and rows with member rows) are
-# skipped, and so are rows of type t_arena (memory, not game state); [i]
-# and [N] match any index.
+# B7 dump_complete: a game/FIELDS.md field that no dump line names, over the
+# union of: basic.tja tick-0 dump and every tick (--dump-every 1) of every
+# replay.txt (CHECK-2). Containers (pointers, and rows with member rows) are
+# skipped, and so are rows of type t_arena and input.cmds[i].*; [i] and [N]
+# match any index.
 set -u
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd) || exit 1
 cd "$root" || exit 1
 
-tmp=$(mktemp) || exit 1
-trap 'rm -f "$tmp"' EXIT
+err_tmp=$(mktemp) || exit 1
+fail_tmp=$(mktemp) || exit 1
+rm -f "$fail_tmp"
+trap 'rm -f "$err_tmp" "$fail_tmp"' EXIT
 
-if ! tools/run --data data --chart tests/charts/basic.tja --ticks 0 \
-	--dump-at 0 > "$tmp" 2>&1; then
-	sed 's/^/dump_complete: tools\/run:1: /' "$tmp"
-	exit 1
-fi
+run_dumps() {
+	if ! tools/run --data data --chart tests/charts/basic.tja --ticks 0 \
+		--dump-at 0 2>"$err_tmp"; then
+		printf 'dump_complete: tests/charts/basic.tja:1: tools/run failed\n' >&2
+		cat "$err_tmp" >&2
+		touch "$fail_tmp"
+		printf '__DUMP_RUN_FAILED__\n'
+		return 1
+	fi
+	for d in tests/game/*/; do
+		[ -d "$d" ] || continue
+		replay="$d/replay.txt"
+		[ -f "$replay" ] || continue
+		last=$(awk '$1 ~ /^[0-9]+$/ {
+			if ($1 + 0 > m) m = $1 + 0
+		}
+		END { print m + 0 }' "$replay")
+		ticks=$((last + 1))
+		if ! tools/run --data data --replay "$replay" --ticks "$ticks" \
+			--dump-every 1 2>"$err_tmp"; then
+			printf 'dump_complete: %s:1: tools/run failed\n' "$replay" >&2
+			cat "$err_tmp" >&2
+			touch "$fail_tmp"
+			printf '__DUMP_RUN_FAILED__\n'
+			return 1
+		fi
+	done
+}
 
-awk '
+run_dumps | awk '
 function bad(msg) {
 	printf "dump_complete: game/FIELDS.md:%d: %s\n", rowline[i], msg
 	failed = 1
-}
-# escape a field name into a regex; [i] and [N] match any index
-function pattern(n,   out, i, c, j) {
-	out = ""
-	i = 1
-	while (i <= length(n)) {
-		c = substr(n, i, 1)
-		if (c == "[") {
-			j = index(substr(n, i), "]")
-			out = out "\\[[0-9]+\\]"
-			i = i + j
-			continue
-		}
-		if (c == "." || c == "+" || c == "*" || c == "?" \
-		    || c == "(" || c == ")" || c == "^" || c == "$" \
-		    || c == "|" || c == "\\" || c == "{" || c == "}")
-			out = out "\\" c
-		else
-			out = out c
-		i++
-	}
-	return out
 }
 # another row names a member of row i: view.result -> view.result.good,
 # input.cmds[INPUT_CMD_CAP] -> input.cmds[i].type
@@ -78,8 +81,8 @@ FILENAME == "game/FIELDS.md" {
 	gsub(/`/, "", f)
 	ty = c[3]
 	gsub(/`/, "", ty)
-	gsub(/^[ 	]+/, "", ty)
-	gsub(/[ 	]+$/, "", ty)
+	gsub(/^[ \t]+/, "", ty)
+	gsub(/[ \t]+$/, "", ty)
 	if (f == "" || f ~ /^-+$/) next
 	rows[++nrow] = f
 	types[nrow] = ty
@@ -87,21 +90,32 @@ FILENAME == "game/FIELDS.md" {
 	next
 }
 {
-	name = $1
-	if (name != "") dumps[name] = 1
+	if ($1 == "__DUMP_RUN_FAILED__") {
+		failed = 1
+		exit 1
+	}
+	if ($1 in raw) next
+	raw[$1] = 1
+	n = $1
+	gsub(/\[[0-9]+\]/, "[i]", n)
+	dumps[n] = 1
 }
 END {
+	if (failed) exit 1
 	for (i = 1; i <= nrow; i++) {
 		if (types[i] == "t_arena") continue	# memory, not game state
+		if (rows[i] ~ /^input\.cmds\[i\]\./) continue	# inbox: emptied every tick
 		container = (types[i] ~ /\*/)
 		if (!container) container = names_member(i)
 		if (container) continue
-		pat = "^" pattern(rows[i]) "$"
-		found = 0
-		for (d in dumps)
-			if (d ~ pat) { found = 1; break }
-		if (!found) bad(rows[i] " is not in the dump")
+		target = rows[i]
+		gsub(/\[[^]]+\]/, "[i]", target)
+		if (!(target in dumps) && !((target "[i]") in dumps))
+			bad(rows[i] " is not in the dump")
 	}
 	exit failed ? 1 : 0
 }
-' game/FIELDS.md "$tmp"
+' game/FIELDS.md - || exit 1
+
+[ -f "$fail_tmp" ] && exit 1
+exit 0
