@@ -64,16 +64,12 @@ review: reports/redesign/<page>/ and reports/mockups/.
 - skins-e: QA passed + fixes done. Ready for review.
 - calibrate-e: QA fixes done by worker-3 (02:54). Ready for review.
 - diagnose-e: R1-R5 + the repeated number fixed by worker-1 (02:51). Ready for review.
-- run-e: built (fills any window); QA by qa-1 paused on the claude-b limit,
-  resumes by itself at 04:40.
-- browser-e: built; QA by qa-2 paused on the limit, resumes at 04:40
-  (check the dock title "Cur  e" gap, mem_soak flat, stale layers).
-- settings-e: built by worker-1 (03:48); needs QA after the reset. Check:
-  the preview lane says "notes cross the lane in 0.9 s" (old 1.8 s): it
-  must state the real play lane's time, not the preview's width; the
-  stack's left edges look stair-stepped.
-- hud-e (worker-2, hud.gd only) building, started 03:12. Transitions keep
-  their multi-colour dots (the human likes them there).
+- QA order (04:40): qa-1 settings-e then run-e; qa-2 hud-e then
+  browser-e (their first run-e/browser-e QA was lost: the postman started
+  the next card on a limited agent; fixed).
+- hud-e: built by worker-2 (it wrote into the main checkout by mistake;
+  moved into its worktree, main restored). Suspect: song bar still uses the
+  rainbow density while the browser uses the course colour.
 - AFTER the redesign (the human, 2026-11-05): build the chart maker as the
   human proposed (BPM + offset first; canvas rows of 8 bars; snap lines
   1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16; pattern brush whose spacing is the
