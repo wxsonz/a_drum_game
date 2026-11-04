@@ -55,8 +55,8 @@ view.result.hist[38] 0
 view.result.hist[39] 0
 view.result.cleared 0
 view.result.forfeit 0
-view.result.partial 1
 view.result.clear_pct 80.0
+view.result.partial 1
 view.result.m_total 5
 view.result.m_good[1] 0
 view.result.m_good[2] 1
@@ -91,7 +91,7 @@ view.result.rows[0].dt_s 0.0
 view.result.rows[1].dt_s -0.03000000000000025
 view.result.rows[2].dt_s 0.04999999999999982
 view.result.rows[3].dt_s 0.0
-view.result.rows[4].dt_s -4.440892e-16
+view.result.rows[4].dt_s -0.00000000000000044408920985006262
 view.result.rows[5].dt_s 0.0
 view.result.rows[6].dt_s 0.0
 view.result.rows[7].dt_s 0.020000000000000462

@@ -167,6 +167,11 @@ func _read_replay(path: String) -> Dictionary:
 func _d(x: float) -> String:
 	if is_inf(x):
 		return "inf" if x > 0.0 else "-inf"
+	# var_to_str is the shortest text that reads back the same double, except for a double that
+	# is exactly a float32: that it writes in float32's short form (-2^-51 -> -4.440892e-16, a
+	# different double). Those print as their exact decimal expansion instead.
+	if x != 0.0 and x == PackedFloat32Array([x])[0]:
+		return String.num(x, 40)
 	return var_to_str(x)
 
 
@@ -205,8 +210,8 @@ func _result(p, out: PackedStringArray) -> void:
 		out.append("view.result.hist[%d] %d" % [i, hist[i]])
 	out.append("view.result.cleared %d" % (1 if rec.cleared else 0))
 	out.append("view.result.forfeit %d" % (1 if rec.forfeit else 0))
-	out.append("view.result.partial %d" % (1 if rec.partial else 0))
 	out.append("view.result.clear_pct %s" % _d(float(rec.clear)))
+	out.append("view.result.partial %d" % (1 if rec.partial else 0))
 	var m_total: int = rec.m_total
 	out.append("view.result.m_total %d" % m_total)
 	var bm: Dictionary = rec.bm  # measure -> [good, ok, bad, slips]

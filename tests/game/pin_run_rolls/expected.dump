@@ -55,8 +55,8 @@ view.result.hist[38] 0
 view.result.hist[39] 0
 view.result.cleared 0
 view.result.forfeit 0
-view.result.partial 0
 view.result.clear_pct 80.0
+view.result.partial 0
 view.result.m_total 6
 view.result.m_good[1] 0
 view.result.m_good[2] 0

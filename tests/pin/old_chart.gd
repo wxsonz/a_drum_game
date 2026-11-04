@@ -10,7 +10,7 @@ extends SceneTree
 ##    ... then chart.notes[0].end_s ...); false prints item by item.
 ##  - an array member such as groups[i].has prints as chart.groups[i].has[k], k = 0..2.
 ##  - indexes are chart-wide (all courses in one array), the way the core stores them.
-##  - doubles: var_to_str (shortest text that reads back the same), inf as "inf" / "-inf".
+##  - doubles: var_to_str, but a float32-exact double prints exactly (String.num), inf as "inf" / "-inf".
 
 const ROW_MAJOR := true
 
@@ -41,6 +41,11 @@ func _init() -> void:
 func _d(x: float) -> String:
 	if is_inf(x):
 		return "inf" if x > 0.0 else "-inf"
+	# var_to_str is the shortest text that reads back the same double, except for a double that
+	# is exactly a float32: that it writes in float32's short form (-2^-51 -> -4.440892e-16, a
+	# different double). Those print as their exact decimal expansion instead.
+	if x != 0.0 and x == PackedFloat32Array([x])[0]:
+		return String.num(x, 40)
 	return var_to_str(x)
 
 
