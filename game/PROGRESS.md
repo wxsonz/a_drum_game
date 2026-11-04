@@ -68,7 +68,8 @@ review: reports/redesign/<page>/ and reports/mockups/.
   resumes by itself at 04:40.
 - browser-e: built; QA by qa-2 paused on the limit, resumes at 04:40
   (check the dock title "Cur  e" gap, mem_soak flat, stale layers).
-- Then wave 2: settings (index cards), the play HUD last. Transitions keep
+- settings-e (worker-1, index cards) and hud-e (worker-2, hud.gd only)
+  started 03:12 while claude-b is limited. Transitions keep
   their multi-colour dots (the human likes them there).
 - AFTER the redesign (the human, 2026-11-05): build the chart maker as the
   human proposed (BPM + offset first; canvas rows of 8 bars; snap lines
