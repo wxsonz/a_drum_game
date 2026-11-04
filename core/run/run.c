@@ -1,6 +1,6 @@
 /* core/run/run.c: starts the run, keeps its song time, and ends it.
    See core/run/CONTRACT.md */
-#include "run_internal.h"
+#include "run/run_internal.h"
 #include "chart/chart_read.h"
 #include "data/data_read.h"
 #include <assert.h>
