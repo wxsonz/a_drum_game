@@ -172,7 +172,7 @@ func _check_pin_run(name: String) -> void:
 						continue  # a second start is ignored (run B6)
 					Settings.args["layout"] = "kddk" if int(a[6]) != 0 else "kkdd"
 					Settings.set_v("offset_ms", int(a[4]))
-					player.setup({}, chart, a[0], null)
+					player.setup({"tja": ProjectSettings.globalize_path(dir.path_join(replay.chart))}, chart, a[0], null)
 					player.autoplay = int(a[7]) != 0
 					blocked = _would_hang(player)
 					if blocked != "":
@@ -250,7 +250,7 @@ func _check_autoplay(name: String) -> void:
 	var player := _new_player(clock)
 	Settings.args["layout"] = "kddk"
 	Settings.set_v("offset_ms", 0)
-	player.setup({}, chart, a[0], null)
+	player.setup({"tja": ProjectSettings.globalize_path(dir.path_join(replay.chart))}, chart, a[0], null)
 	player.autoplay = true
 	var hang := _would_hang(player)
 	if hang != "":
