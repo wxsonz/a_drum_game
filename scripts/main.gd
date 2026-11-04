@@ -1,0 +1,526 @@
+extends Node
+## Screens: song browser -> player / calibration, with a settings panel (F4) over the browser.
+##
+## Command line (after --): --song ID [--course Oni] [--from M --to M --speed X]  play directly
+##   --calibrate  open calibration   --progress  open the progress screen   --skin VALUE   --fps N   and test options (settings.gd)
+
+var catalog: Array = []
+var player: Player
+var calib: Calibrate
+var browser: Browser
+var skin_page: SkinPage
+var progress_page: RunPage
+var transition: Transition
+var _loading := false  ## a song is loading on a worker
+var diagnose_page: DiagnosePage
+var _diagnose_from := ""  ## the screen to go back to
+var skin_value := "builtin"  ## the base skin in use
+var skin_dialog: FileDialog
+# hot reload: the library is watched while the game runs (see _watch)
+const KNOWN_FILE := "user://known_songs.json"
+var known := {}  ## song folders already announced (or there at the first launch)
+var unknown_dirs := {}  ## folders that turned out not to be songs: not parsed again
+var fresh: Array = []  ## new songs not yet acknowledged, newest last
+var _scan_task := -1
+var _list_task := -1  ## the folder and cover listing (see _watch)
+var _list_result := {}
+var _last_dirs := PackedStringArray()
+var _scan_result: Array = []
+var _scan_mutex := Mutex.new()
+var notice: Button
+var stats: Stats
+
+
+func _ready() -> void:
+	Input.use_accumulated_input = false  # every key event on its own, as it arrives
+	# Input is read once per loop, so the loop runs fast with vsync off. On native Wayland
+	# (the project's display driver) the compositor still shows only whole frames, the newest
+	# at each refresh, so this doesn't tear; through X11/XWayland it can judder.
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	# the loop rate (default 1000 Hz) is set in Settings.apply_pacing
+	_apply_fullscreen()
+	get_window().title = "Taiko Practice"
+	catalog = JSON.parse_string(FileAccess.get_file_as_string(Settings.catalog_path))
+
+	player = Player.new()
+	player.visible = false
+	player.exited.connect(_show_browser)
+	player.finished.connect(_on_finished)
+	add_child(player)
+	calib = Calibrate.new()
+	calib.visible = false
+	calib.done.connect(_show_browser)
+	add_child(calib)
+	browser = Browser.new()
+	browser.play.connect(func(s, c, stream): _play(s, c, _practice_opts(), stream, browser))
+	browser.calibrate.connect(_calibrate)
+	browser.settings.connect(_toggle_settings)
+	browser.skins.connect(_open_skin_page)
+	browser.progress.connect(_open_progress)
+	browser.diagnose.connect(func(song, c): _open_diagnose(song, c, -1.0, "browser"))
+	add_child(browser)
+	skin_page = SkinPage.new()
+	skin_page.visible = false
+	skin_page.done.connect(_show_browser)
+	skin_page.base_picked.connect(func(v): _use_skin(v))
+	skin_page.part_picked.connect(_on_part_picked)
+	skin_page.load_requested.connect(func(dir): _on_skin_picked_dialog(dir))
+	add_child(skin_page)
+	progress_page = RunPage.new()
+	progress_page.browser = browser
+	progress_page.visible = false
+	progress_page.done.connect(_leave_run_page)
+	progress_page.play.connect(func(d, c, o): _on_page_play(d, c, o, progress_page))
+	progress_page.diagnose.connect(func(song, c, t, l): _open_diagnose(song, c, t, "run", l))
+	diagnose_page = DiagnosePage.new()
+	diagnose_page.browser = browser
+	diagnose_page.visible = false
+	diagnose_page.done.connect(func():
+		if _diagnose_from == "run":
+			progress_page.visible = true
+		else:
+			_show_browser())
+	diagnose_page.play.connect(func(d, c, o): _on_page_play(d, c, o, diagnose_page))
+	add_child(progress_page)
+	add_child(diagnose_page)
+	transition = Transition.new()
+	add_child(transition)
+	browser.setup(catalog.duplicate())  # its own list: add_songs/remove_songs keep it in step
+	_load_known()
+	_build_notice()
+	var timer := Timer.new()
+	timer.wait_time = 3.0
+	timer.timeout.connect(_watch)
+	add_child(timer)
+	timer.start()
+	_watch()  # songs added since the catalog was built
+	_build_settings()
+	stats = Stats.new()
+	stats.extra = player.stats_lines
+	add_child(stats)
+	stats.show_stats(Settings.get_v("stats"))
+	_use_skin(str(Settings.args.get("skin", Settings.get_v("skin"))), not Settings.args.has("skin"))  # --skin: this run only
+
+	var a := Settings.args
+	if a.has("diagnose"):  # --diagnose [--song ID --course NAME]: the diagnose page
+		var found_d = catalog.filter(func(s): return str(int(s.id)) == str(a.get("song", "")) or s.dir == str(a.get("song", "")))
+		_open_diagnose(found_d[0] if found_d.size() else {}, str(a.get("course", Settings.get_v("course"))), -1.0, "browser")
+		return
+	if a.has("progress"):  # --progress [--song ID --course NAME]: the progress screen
+		var found = catalog.filter(func(s): return str(int(s.id)) == str(a.get("song", "")) or s.dir == str(a.get("song", "")))
+		_open_progress(found[0] if found.size() else {}, str(a.get("course", Settings.get_v("course"))))
+		return
+	if a.has("song"):
+		var entry = catalog.filter(func(s): return str(int(s.id)) == str(a.song) or s.dir == str(a.song))
+		if entry.size():
+			_play(entry[0], str(a.get("course", Settings.get_v("course"))),
+				{"from": int(a.get("from", 1)), "to": int(a.get("to", 0)), "speed": float(a.get("speed", 1.0))})
+			return
+	if a.has("calibrate"):
+		_calibrate()
+		return
+	_show_browser()
+
+
+# ---------- hot reload ----------
+
+## Every 3 s: new song folders in taiko_library are parsed in the background and added to
+## the browser (with a notice that stays until clicked); removed ones go; covers rescan.
+## Every few seconds: pick up new covers and new or removed song folders. The listing is done
+## on a worker (a library of thousands of folders took ~46 ms here, a visible hitch every 3 s)
+## and only when it differs from the last one is anything worked out on the main thread. Not
+## while a song is playing.
+func _watch() -> void:
+	if player.visible:
+		return
+	if _scan_task != -1:  # entries for new songs, being built
+		if not WorkerThreadPool.is_task_completed(_scan_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_scan_task)  # done; this releases it
+		_scan_task = -1
+		_scan_mutex.lock()
+		var built := _scan_result.duplicate()
+		_scan_result.clear()
+		_scan_mutex.unlock()
+		_take(built)
+	if _list_task != -1:
+		if not WorkerThreadPool.is_task_completed(_list_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_list_task)
+		_list_task = -1
+		_scan_mutex.lock()
+		var listing := _list_result
+		_list_result = {}
+		_scan_mutex.unlock()
+		browser.apply_cover_scan(listing.covers)
+		if listing.dirs != _last_dirs:
+			_last_dirs = listing.dirs
+			_diff_library(listing.dirs)
+	_list_task = WorkerThreadPool.add_task(func():
+		var r := {"dirs": DirAccess.get_directories_at(Settings.library), "covers": Browser.scan_covers()}
+		_scan_mutex.lock()
+		_list_result = r
+		_scan_mutex.unlock())
+
+
+func _diff_library(dirs: PackedStringArray) -> void:
+	var have := {}
+	for s in catalog:
+		have[s.dir] = true
+	var on_disk := {}
+	var todo: Array = []
+	for d in dirs:
+		on_disk[d] = true
+		if not have.has(d) and not unknown_dirs.has(d):
+			todo.append(d)
+	var gone := have.keys().filter(func(d): return not on_disk.has(d))
+	if gone.size():
+		catalog = catalog.filter(func(s): return on_disk.has(s.dir))
+		fresh = fresh.filter(func(s): return on_disk.has(s.dir))
+		browser.remove_songs(gone)
+		_update_notice()
+	if todo.size():
+		_scan_task = WorkerThreadPool.add_task(func():
+			var out := []
+			for d in todo:
+				out.append([d, Library.entry_for(d)])
+			_scan_mutex.lock()
+			_scan_result = out
+			_scan_mutex.unlock())
+
+
+func _take(built: Array) -> void:
+	var added: Array = []
+	for pair in built:
+		if pair[1].is_empty():
+			unknown_dirs[pair[0]] = true  # no playable chart (yet): skip it from now on
+			continue
+		catalog.append(pair[1])
+		added.append(pair[1])
+		if not known.has(pair[0]):
+			fresh.append(pair[1])
+	if added.size():
+		browser.add_songs(added)
+		_update_notice()
+		print("library: added %s" % ", ".join(added.map(func(s): return s.dir)))
+
+
+func _load_known() -> void:
+	if FileAccess.file_exists(KNOWN_FILE):
+		for d in JSON.parse_string(FileAccess.get_file_as_string(KNOWN_FILE)):
+			known[d] = true
+		return
+	for d in DirAccess.get_directories_at(Settings.library):  # first launch: nothing is "new"
+		known[d] = true
+	_save_known()
+
+
+func _save_known() -> void:
+	var f := FileAccess.open(KNOWN_FILE, FileAccess.WRITE)
+	f.store_string(JSON.stringify(known.keys()))
+	f.close()
+
+
+## top-right notice on every screen; stays until clicked
+func _build_notice() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	add_child(layer)
+	notice = Button.new()
+	notice.visible = false
+	notice.focus_mode = Control.FOCUS_NONE
+	notice.add_theme_font_size_override("font_size", 17)
+	notice.pressed.connect(_open_fresh)
+	layer.add_child(notice)
+	Palette.changed.connect(_style_notice)
+	_style_notice()
+
+
+func _style_notice() -> void:
+	for state in ["normal", "hover", "pressed"]:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(Palette.bg.darkened(0.3).lightened(0.08 if state == "hover" else 0.0), 0.96)
+		sb.border_color = Palette.accent
+		sb.set_border_width_all(1)
+		sb.shadow_size = 18
+		sb.shadow_color = Color(0, 0, 0, 0.5)
+		sb.set_content_margin_all(14)
+		notice.add_theme_stylebox_override(state, sb)
+	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
+		notice.add_theme_color_override(c, Palette.paper)
+
+
+func _update_notice() -> void:
+	notice.visible = fresh.size() > 0
+	if not notice.visible:
+		return
+	var last: Dictionary = fresh[-1]
+	notice.text = ("★  New song added: %s" % last.title) if fresh.size() == 1 else ("★  %d new songs added (latest: %s)" % [fresh.size(), last.title])
+	notice.text += "\n     click to show it"
+	notice.reset_size()
+	notice.position = Vector2(get_viewport().get_visible_rect().size.x - notice.size.x - 20, 20)
+
+
+func _open_fresh() -> void:
+	var last: Dictionary = fresh[-1]
+	for s in fresh:
+		known[s.dir] = true
+	_save_known()
+	fresh.clear()
+	_update_notice()
+	if browser.visible:
+		browser.focus_song(last.dir)
+	else:
+		browser.pending_focus = last.dir  # shown when back in the browser
+
+
+func _exit_tree() -> void:
+	for t in [_scan_task, _list_task]:  # quitting mid-scan: let it finish so it can be released
+		if t != -1:
+			WorkerThreadPool.wait_for_task_completion(t)
+
+
+# ---------- settings ----------
+
+var settings_page: SettingsPage
+var settings_open := false
+
+
+## F4 in the song list: the settings screen (scripts/settings_page.gd) over it; F4 or Esc closes it
+func _build_settings() -> void:
+	settings_page = SettingsPage.new()
+	settings_page.browser = browser
+	settings_page.visible = false
+	settings_page.calibrate.connect(_calibrate)
+	settings_page.open_skin_page.connect(_open_skin_page)
+	settings_page.skin_chosen.connect(func(v): _use_skin(v))
+	settings_page.load_skin.connect(func(dir): _on_skin_picked_dialog(dir))
+	settings_page.stats_changed.connect(func(on): stats.show_stats(on))
+	settings_page.fullscreen_changed.connect(_apply_fullscreen)
+	add_child(settings_page)
+	skin_dialog = FileDialog.new()
+	skin_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	skin_dialog.use_native_dialog = true
+	skin_dialog.filters = PackedStringArray(["*.osk, *.zip ; osu! skins"])
+	skin_dialog.file_selected.connect(_add_skin)
+	skin_dialog.dir_selected.connect(_add_skin)
+	add_child(skin_dialog)
+
+
+func _toggle_settings() -> void:
+	settings_open = not settings_open
+	browser.set_process_input(not settings_open)  # the song list's own keys rest; its preview keeps playing
+	if settings_open:
+		browser.search.release_focus()
+		settings_page.open(browser.current_cover())
+	else:
+		settings_page.visible = false
+
+
+## Exclusive fullscreen lets the compositor show the game's frames directly (no compositing
+## with other windows): a window was delayed whenever anything else on screen redrew
+## (debug reports: bursts of 12-25 ms frames on other apps' timers). --windowed overrides.
+func _apply_fullscreen() -> void:
+	var full: bool = Settings.get_v("fullscreen") and not Settings.args.has("windowed")
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+func _input(event: InputEvent) -> void:  # before any focused field can take Esc
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
+		Settings.set_v("fullscreen", not Settings.get_v("fullscreen"))
+		_apply_fullscreen()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F3:
+		Settings.set_v("stats", not stats.visible)
+		stats.show_stats(Settings.get_v("stats"))
+		get_viewport().set_input_as_handled()
+		return
+	if settings_open and event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ESCAPE, KEY_F4]:
+		_toggle_settings()
+		get_viewport().set_input_as_handled()
+
+
+func _practice_opts() -> Dictionary:
+	return {"from": settings_page.practice_from, "to": settings_page.practice_to, "speed": browser.speed}
+
+
+# ---------- skins ----------
+
+func _open_skin_page() -> void:
+	if settings_open:
+		_toggle_settings()
+	browser.visible = false
+	skin_page.base_value = skin_value
+	skin_page.open()
+
+
+func _on_skin_picked_dialog(dir: bool) -> void:
+	skin_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR if dir else FileDialog.FILE_MODE_OPEN_FILE
+	skin_dialog.popup_centered_ratio(0.7)
+
+
+func _on_part_picked(part: String, value: String) -> void:
+	var picks: Dictionary = Settings.get_v("skin_parts").duplicate()
+	if value == "":
+		picks.erase(part)
+	else:
+		picks[part] = value
+	Settings.set_v("skin_parts", picks)
+	_use_skin(skin_value)
+
+
+func _add_skin(path: String) -> void:
+	var paths: Array = Settings.get_v("skin_paths").duplicate()
+	if path not in paths:
+		paths.append(path)
+		Settings.set_v("skin_paths", paths)
+	_use_skin(path)
+
+
+func _use_skin(value: String, keep := true) -> void:
+	var s := TaikoSkin.open_mixed(value, Settings.get_v("skin_parts"))
+	if s.kind == "builtin" and s.parts.is_empty():
+		value = "builtin"
+	skin_value = value
+	skin_page.base_value = value
+	if skin_page.visible:
+		skin_page.refresh()
+	player.set_skin(s)
+	if keep:
+		Settings.set_v("skin", value)
+	settings_page.skin_value = value
+	settings_page.refresh_skins()
+	print("skin: %s (%d images, %d sounds)" % [s.name, s.imgs.size(), s.sounds.size()])
+
+
+# ---------- screens ----------
+
+func _open_diagnose(song: Dictionary, course_name: String, t: float, from: String, key_layout := "") -> void:
+	if settings_open:
+		_toggle_settings()
+	_diagnose_from = from
+	browser.visible = false
+	player.visible = false
+	diagnose_page.open(song, course_name, t, key_layout)
+
+
+func _show_browser() -> void:
+	player.fade_out()  # a song still playing on under the run page
+	skin_page.visible = false
+	progress_page.visible = false
+	player.visible = false
+	calib.visible = false
+	browser.visible = true
+	browser.changed_at = Time.get_ticks_msec() / 1000.0  # restart its preview
+	if browser.pending_focus != "":
+		browser.focus_song(browser.pending_focus)
+		browser.pending_focus = ""
+
+
+## from: the page this came from. The chart and audio load on a worker (the list stays alive meanwhile),
+## then the page swipes to the run. null (--song): straight to the run.
+func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: AudioStream = null, from: CanvasItem = null) -> void:
+	if _loading:
+		return
+	var loaded := _is_loaded(entry.dir, course_name)
+	var res: Dictionary = {}
+	if not loaded:
+		if from:
+			_loading = true
+			var box: Array = []  # a lambda gets copies of variables, but not of what an array holds
+			var task := WorkerThreadPool.add_task(func(): box.append(_load_song(entry, stream)))
+			while not WorkerThreadPool.is_task_completed(task):
+				await get_tree().process_frame
+			WorkerThreadPool.wait_for_task_completion(task)
+			_loading = false
+			res = box[0]
+		else:
+			res = _load_song(entry, stream)
+		if res.chart.courses.is_empty() or res.audio == null:
+			push_error("could not load %s" % entry.dir)
+			return
+	if settings_open:
+		_toggle_settings()
+	var cover = browser.cover_for(entry.dir)
+	var begin := func():
+		if from:
+			from.visible = false
+		browser.visible = false
+		progress_page.visible = false
+		if not res.is_empty():
+			player.setup(entry, res.chart, course_name, res.audio)
+		player.cover = cover
+		player.visible = true
+		var o := opts.duplicate()
+		if from:  # the run starts under the swipe, so it gets that long extra to count in
+			o.lead = Player.LEAD + Transition.LEAD
+		player.start(o)
+	if from:
+		transition.swipe(begin, cover[2] if cover else Palette.accent)
+	else:
+		begin.call()
+
+
+## runs on a worker
+static func _load_song(entry: Dictionary, stream: AudioStream) -> Dictionary:
+	return {"chart": Tja.parse(Tja.read_file(Settings.library.path_join(entry.tja))),
+		"audio": stream if stream else Browser.load_audio(Settings.library.path_join(entry.audio))}
+
+
+func _is_loaded(dir: String, course_name: String) -> bool:
+	return not player.course.is_empty() and player.song.get("dir", "") == dir and ("Ura" if player.course.name == "Edit" else player.course.name) == ("Ura" if course_name == "Edit" else course_name)
+
+
+## a run ended (or was left early): swipe to the run page with that run selected. The song plays on under it.
+func _on_finished(rec: Dictionary, info: Dictionary) -> void:
+	var cover = browser.cover_for(str(rec.dir))
+	transition.swipe(func():
+		player.visible = false
+		browser.visible = false
+		progress_page.open_result(rec, info), cover[2] if cover else Palette.accent)
+
+
+## Esc on the run page: swipe to the song list
+func _leave_run_page() -> void:
+	var r := progress_page._cur()
+	var e := _entry_by_dir(str(r.get("dir", ""))) if not r.is_empty() else {}
+	var cover = browser.cover_for(str(e.get("dir", ""))) if not e.is_empty() else null
+	transition.swipe(func():
+		if not e.is_empty():
+			browser.select_if_shown(e.dir)
+		_show_browser(), cover[2] if cover else Palette.accent)
+
+
+func _entry_by_dir(dir: String) -> Dictionary:
+	for s in catalog:
+		if s.dir == dir:
+			return s
+	return {}
+
+
+## "play again" from the run page, "practise this spot" from the diagnose page
+func _on_page_play(dir: String, course_name: String, opts: Dictionary, from: CanvasItem = null) -> void:
+	var e := _entry_by_dir(dir)
+	if e.is_empty():
+		_show_browser()
+		return
+	_play(e, course_name, opts, null, from)
+
+
+func _open_progress(entry: Dictionary, course_name: String) -> void:
+	if settings_open:
+		_toggle_settings()
+	browser.visible = false
+	player.visible = false
+	player.stop()
+	progress_page.open_progress(entry, course_name)
+
+
+func _calibrate() -> void:
+	if settings_open:
+		_toggle_settings()
+	browser.visible = false
+	player.visible = false
+	calib.visible = true
+	calib.state = "ready"

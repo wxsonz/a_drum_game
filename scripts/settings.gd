@@ -1,0 +1,126 @@
+extends Node
+## Player settings (user://settings.cfg) and the audio buses. Song and Drum each have a
+## volume; both feed Master. Slider % -> gain on a squared curve, as in the web player.
+
+const FILE := "user://settings.cfg"
+const DEFAULTS := {
+	"offset_ms": 0, "scroll": 1.0, "hands": true,
+	"layout": "kddk", "keys": [KEY_D, KEY_F, KEY_J, KEY_K],  # the colour of each drum key, left to right, and the four keys
+	"vol_master": 80, "vol_song": 80, "vol_drum": 80,
+	"course": "Oni", "last_song": -1, "skin": "builtin", "skin_paths": [],
+	"skin_parts": {},  # hybrid skin: part -> skin value taken from a skin other than the base (TaikoSkin.PARTS)
+	"fullscreen": true,
+	"fps_cap": 0, "loop_hz": -1, "stats": false,  # render rate (0 = screen refresh, -1 = unlimited, else Hz); input loop rate (-1 = auto, 0 = unlimited); F3 stats
+	"fx_explosion": true, "fx_judge": true, "fx_rings": false, "fx_fly": true,  # hit effects, for any skin: which are drawn
+	"theme": "Night purple", "theme_bg": "120e26", "theme_accent": "ffcf3d",
+}
+
+var values := {}
+## taiko/ (the folder holding taiko_library, taiko_sim, taiko_coach)
+var root := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
+var library := root.path_join("taiko_library")
+var catalog_path := root.path_join("taiko_sim/catalog.json")
+## Rendering is paced separately from the loop: the loop runs up to 1000 times a second so
+## key presses are timed within ~1 ms, but a frame is drawn and handed to the compositor only
+## once per screen refresh. Drawing every pass (400+ frames/s on a 240 Hz screen) filled the
+## compositor's buffers, and the driver then blocked the game 10-25 ms until one was free:
+## the stutters in the debug reports. Screens skip drawing unless `render_due`.
+var render_due := true
+var render_hz := 240.0
+var unlimited := false  ## draw on every loop (the "max out" mode)
+var _last_render := 0
+## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N
+var args := {}
+
+
+func _ready() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(FILE)
+	for k in DEFAULTS:
+		values[k] = cfg.get_value("player", k, DEFAULTS[k])
+	for bus in ["Song", "Drum"]:
+		if AudioServer.get_bus_index(bus) < 0:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, bus)
+			AudioServer.set_bus_send(i, "Master")
+	var a := OS.get_cmdline_user_args()
+	for i in a.size():
+		if a[i].begins_with("--"):
+			args[a[i].substr(2)] = a[i + 1] if i + 1 < a.size() and not a[i + 1].begins_with("--") else true
+	apply_volume()
+	apply_pacing()
+	process_priority = -1000  # pace before any screen decides whether to redraw
+
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	render_due = unlimited or now - _last_render >= int(1e6 / render_hz) - 300  # a little early: the loop wakes in steps
+	if render_due:
+		_last_render = now
+	RenderingServer.render_loop_enabled = render_due
+
+
+## Render rate and loop rate from the settings (--render-hz and --fps override them). The loop
+## runs fast so keys are read within a millisecond; drawing runs at its own rate.
+func apply_pacing() -> void:
+	var hz := DisplayServer.screen_get_refresh_rate()
+	var refresh := hz if hz > 0.0 else 240.0
+	var cap := int(get_v("fps_cap"))
+	render_hz = float(args.get("render-hz", refresh if cap <= 0 else cap))
+	unlimited = cap < 0 and not args.has("render-hz")
+	var loop := int(get_v("loop_hz"))
+	if loop < 0:
+		# Auto: a whole number of loops per drawn frame. 1000 Hz against a 240 Hz screen draws every
+		# 4th or 5th loop, so frames arrive 4 and 5 ms apart; and a loop rate close to the render rate
+		# (250 vs 240) beats against it, one frame in ~25 landing too close to its neighbour.
+		var per_frame := maxi(2, roundi(1000.0 / render_hz))
+		loop = 1000 if unlimited else roundi(render_hz) * per_frame
+	Engine.max_fps = int(args.get("fps", loop))
+
+
+## what each drum key plays, left to right: "kddk" (--layout NAME: this run only)
+func layout() -> String:
+	var l := str(args.get("layout", get_v("layout")))
+	return l if l in History.LAYOUTS else History.DEFAULT_LAYOUT
+
+
+## physical key -> [colour, hand, slot]. The first two keys are the left hand, the last two the right.
+func keymap() -> Dictionary:
+	var out := {}
+	var l := layout()
+	var keys: Array = get_v("keys")
+	for i in mini(4, keys.size()):
+		out[int(keys[i])] = [l[i], "L" if i < 2 else "R", i]
+	return out
+
+
+## the four keys as text: "D F J K"
+func keys_text() -> String:
+	var parts := PackedStringArray()
+	for k in get_v("keys"):
+		parts.append(OS.get_keycode_string(int(k)))
+	return " ".join(parts)
+
+
+func get_v(k: String):
+	return values.get(k, DEFAULTS.get(k))
+
+
+func set_v(k: String, v) -> void:
+	values[k] = v
+	if k.begins_with("vol_"):
+		apply_volume()
+	elif k == "fps_cap" or k == "loop_hz":
+		apply_pacing()
+	var cfg := ConfigFile.new()
+	for key in values:
+		cfg.set_value("player", key, values[key])
+	cfg.save(FILE)
+
+
+func apply_volume() -> void:
+	for pair in [["Master", "vol_master"], ["Song", "vol_song"], ["Drum", "vol_drum"]]:
+		var g := pow(float(get_v(pair[1])) / 100.0, 2.0)
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(pair[0]), linear_to_db(maxf(g, 0.00001)))
+	AudioServer.set_bus_mute(0, args.has("mute"))  # tests: real audio driver, silent output

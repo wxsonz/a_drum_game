@@ -2,4 +2,6 @@
 # worktree still needs, such as big generated assets. One path per line,
 # relative to the repo. Each is linked from the main checkout into the
 # worktree when a task starts.
-# covers
+covers
+sounds/argon
+data/ratings.json

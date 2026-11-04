@@ -1,0 +1,19 @@
+# Only our code in git (LAYOUT-12, CONVERT-11).
+
+# Generated
+.godot/
+*.import
+__pycache__/
+tools/vkey/vkey
+tools/vkey/*-protocol.c
+tools/vkey/*-client-protocol.h
+reports/
+logs/
+tests/out_gd.txt
+tests/out_js.txt
+data/ratings.json
+
+# Gathered content (songs live in ../taiko_library, outside this repo).
+# Their docs are copied to docs/covers*.md and docs/sounds_credits.md.
+covers/
+sounds/
