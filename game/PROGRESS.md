@@ -7,7 +7,7 @@
 |---|---|---|---|---|---|
 | lib-01 | core/lib/ | qa, then worker | - | done | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
-| check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
+| check-01 | tools/check/ | worker | qa-2 | QA (fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
 | chart-01 | core/chart/ | qa, then worker | worker-2 | fix 2 (QA FAIL: F1-F6) | must pass pin_chart_* |
