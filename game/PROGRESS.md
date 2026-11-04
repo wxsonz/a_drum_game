@@ -11,18 +11,22 @@
 | check-02 | tools/check/ | worker | worker-3 | working | contract_doc skips ignored folders |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | done | |
-| chart-01 | core/chart/ | qa, then worker | qa-1 | QA (fix 2) | must pass pin_chart_* |
+| chart-01 | core/chart/ | qa, then worker | - | done | |
 | input-01 | core/input/ | qa, then worker | - | done | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
-| run-01 | core/run/ | qa, then worker | - | QA PASS, merges after chart | |
-| route-01 | core/route/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| autoplay-01 | core/autoplay/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| judge-01 | core/judge/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| branch-01 | core/branch/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| score-01 | core/score/ | qa, then worker | - | QA PASS, merges after chart | stacked on chart + data |
-| view-01 | core/view/ | qa, then worker | - | QA PASS, merges after chart | then every pin_run_* passes |
+| run-01 | core/run/ | qa, then worker | - | done | |
+| route-01 | core/route/ | qa, then worker | - | done | |
+| autoplay-01 | core/autoplay/ | qa, then worker | - | done | |
+| judge-01 | core/judge/ | qa, then worker | - | done | |
+| branch-01 | core/branch/ | qa, then worker | - | done | |
+| score-01 | core/score/ | qa, then worker | - | done | |
+| view-01 | core/view/ | qa, then worker | - | done | |
 | bridge-01 | engine/godot/ | worker, then qa | worker-1 | fix 1 (3 defects) | godot-cpp fetch OKed by the human |
 | switch-01 | scripts/player.gd | worker, then qa | - | todo | CONVERT-7 step 2 |
+| run-02 | core/run/ | worker | worker-2 | working | include by path (no_engine) |
+| pin-fix-01 | tests/pin/ | qa | qa-2 | working | harness: field order, exact doubles |
+| check-03 | tools/check/ | worker | - | card queued | dump_complete over whole runs |
+| library-01 | (by hand) | qa | - | todo | every library chart, both parsers |
 | cleanup-01 | scripts/player.gd, stubs/ | worker | - | todo | CONVERT-7 step 4 |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
@@ -31,32 +35,15 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Resumed 2026-11-04 11:54 (was paused for account limits)
-Where everything is (branches = worktrees ../taiko_game@<task>):
-- Merged in main: tools, pin_chart_*, pin_run_*. Not merged: everything else.
-- lib-01: built; QA FAIL (arena aligns offset not address; slice_is reads
-  past text on a NUL). Fixed by worker-3 (committed on lib-01). Then QA again; QA adds a
-  misaligned-base case to tests/lib/B2.
-- check-01: QA FAIL (scope misses renames; no_static false positive; small
-  misses). Fixed by worker-1 (committed on check-01). Then QA.
-- data-01, chart-01 (11/11 pins), input-01: built, my checks pass; need QA.
-- bridge-01: built; QA writes tests/bridge_test.gd and verifies.
-- run-01: built (stacked on chart-01 + data-01 in its worktree). 16 run tests
-  expect the wrong run.end_s: they used the old FIELDS row for
-  chart.courses[i].end_s (fixed in 362c551: the time after the last
-  measure). QA card needed: fix those tests' expected end_s (and the B5 end
-  tests that follow from it), then the run code is checked again.
-- route-01: tests committed; worktree stacked on chart-01 + data-01. No
-  worker card sent yet (worker-2 is free for it). One C test of QA's
-  (B3_B4_B5_hand_built) already fails on the stub as expected.
-- Merge order once QA passes: lib, then chart and data (rebase onto main),
-  input, check, then run and route, then bridge.
-- Queued cards: team/run/queued/ (sent-* were sent).
-- Next QA test cards: autoplay, judge, branch, score, view.
-- Over the ~800-line folder size (TEAM-12): core/lib/ 915, core/chart/
-  ~1430. The human chose (2026-11-04): split after the port, in one change
-  of its own: core/num/ (float + int reading), core/text/ (Godot string
-  rules), core/chart/ (parser + reader). Show the plan first.
+## Now (2026-11-04 12:44)
+- Every core system is merged in main. All 11 pin_chart_* pass; 11 of 12
+  pin_run_* match the old code exactly (sorted lines), the 12th differs
+  only in how the old harness prints a float32-exact double. pin-fix-01
+  fixes the harness (order, exact doubles); then make game-tests passes.
+- Then: bridge-01 (fix, QA again with the real core), library-01, then
+  switch-01 (CONVERT-7 step 2), cleanup-01. Queued cards: team/run/queued/.
+- After the port: split core/lib/ and core/chart/ (the human's choice):
+  core/num/, core/text/, core/chart/. Show the plan first.
 
 ## Known problems
 - run.speed 0 or less isn't guarded anywhere (autoplay, judge, route
