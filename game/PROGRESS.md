@@ -5,16 +5,16 @@
 
 | Task | Folder | Role | Who | Status | Note |
 |---|---|---|---|---|---|
-| lib-01 | core/lib/ | qa, then worker | - | QA (queued, fix 1) | tests/lib/*.c from B1-B9 |
+| lib-01 | core/lib/ | qa, then worker | qa-2 | QA (fix 1) | tests/lib/*.c from B1-B9 |
 | tools-01 | tools/ | worker | - | done | run, test_system, pin_diff (stubs stand in for the core) |
 | check-01 | tools/check/ | worker | - | QA (queued, fix 1) | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | QA (queued) | on the lib-01 branch |
-| chart-01 | core/chart/ | qa, then worker | - | QA (queued) | must pass pin_chart_* |
+| chart-01 | core/chart/ | qa, then worker | qa-1 | QA | must pass pin_chart_* |
 | input-01 | core/input/ | qa, then worker | - | QA (queued) | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
 | run-01 | core/run/ | qa, then worker | - | tests to fix (QA) | |
-| route-01 | core/route/ | qa, then worker | - | tests done | |
+| route-01 | core/route/ | qa, then worker | worker-2 | working | stacked on chart + data | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
 | judge-01 | core/judge/ | qa, then worker | - | todo | |
 | branch-01 | core/branch/ | qa, then worker | - | todo | |
@@ -30,7 +30,7 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Paused (2026-11-04 09:30): claude-b (QA) and the manager near their limits
+## Resumed 2026-11-04 11:54 (was paused for account limits)
 Where everything is (branches = worktrees ../taiko_game@<task>):
 - Merged in main: tools, pin_chart_*, pin_run_*. Not merged: everything else.
 - lib-01: built; QA FAIL (arena aligns offset not address; slice_is reads
