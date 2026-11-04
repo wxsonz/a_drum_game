@@ -10,11 +10,11 @@
 | check-01 | tools/check/ | worker | qa-2 | QA | B1-B12 |
 | pin-chart-01 | tests/pin/, tests/game/pin_chart_* | qa | qa-1 | done | old_chart.gd + small charts |
 | data-01 | core/data/ | qa, then worker | - | tests done | worker after lib-01 |
-| chart-01 | core/chart/ | qa, then worker | - | tests done | must pass pin_chart_* |
-| input-01 | core/input/ | qa, then worker | qa-1 | working | |
+| chart-01 | core/chart/ | qa, then worker | worker-1 | working | must pass pin_chart_* |
+| input-01 | core/input/ | qa, then worker | worker-3 | working | |
 | pin-run-01 | tests/pin/, tests/game/pin_run_* | qa | qa-1 | done | old_run.gd + replays |
-| run-01 | core/run/ | qa, then worker | - | todo | |
-| route-01 | core/route/ | qa, then worker | - | todo | |
+| run-01 | core/run/ | qa, then worker | - | tests done | |
+| route-01 | core/route/ | qa, then worker | qa-1 | working | |
 | autoplay-01 | core/autoplay/ | qa, then worker | - | todo | |
 | judge-01 | core/judge/ | qa, then worker | - | todo | |
 | branch-01 | core/branch/ | qa, then worker | - | todo | |
