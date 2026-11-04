@@ -1,0 +1,10 @@
+# B7: clear_pct 100: gauge 100 (shown 100.0) clears.
+chart tests/score/score4.tja
+set score.gauge 100
+set route.hit_count 4
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 100
+run score_update 1
+expect score.gauge_shown 100.0
+expect score.cleared 1

@@ -1,0 +1,41 @@
+# B3: with run.alternate 0 nothing is checked: same hands as the alternate test,
+# no slip, checked 0, m_slip 0, no slip mark.
+chart tests/score/score4.tja
+set run.alternate 0
+set route.hit_count 4
+set judge.judged[0].note 0
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 1
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 1
+set judge.judged[1].grade 1
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 1
+set judge.judged[1].dt_s 0.0
+set judge.judged[2].note 2
+set judge.judged[2].grade 1
+set judge.judged[2].pressed 1
+set judge.judged[2].color 1
+set judge.judged[2].hand 2
+set judge.judged[2].dt_s 0.0
+set judge.judged[3].note 3
+set judge.judged[3].grade 2
+set judge.judged[3].pressed 1
+set judge.judged[3].color 1
+set judge.judged[3].hand 2
+set judge.judged[3].dt_s 0.02
+set judge.judged_count 4
+run score_update 1
+expect score.good 3
+expect score.ok 1
+expect score.checked 0
+expect score.slips 0
+expect score.m_slip[1] 0
+expect score.judged[0].slip 0
+expect score.judged[1].slip 0
+expect score.judged[2].slip 0
+expect score.judged[3].slip 0
+expect score.marks_count 0

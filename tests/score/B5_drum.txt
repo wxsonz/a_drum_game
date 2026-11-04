@@ -1,0 +1,19 @@
+# B5: each judge.drums item adds 1 to drum, whatever its note, hits or popped; no drums,
+# no change; it carries over ticks.
+chart tests/score/score4.tja
+set judge.drums[0].note 4
+set judge.drums[0].hits 1
+set judge.drums[1].note 4
+set judge.drums[1].hits 2
+set judge.drums[2].note 5
+set judge.drums[2].hits 4
+set judge.drums[2].popped 1
+set judge.drums_count 3
+run score_update 1
+expect score.drum 3
+set judge.drums_count 0
+run score_update 1
+expect score.drum 3
+set judge.drums_count 2
+run score_update 1
+expect score.drum 5

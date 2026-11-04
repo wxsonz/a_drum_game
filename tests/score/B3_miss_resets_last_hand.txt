@@ -1,0 +1,70 @@
+# B3: last_hand = hand, and a miss has hand NONE: after a miss the next press has
+# nothing to compare with (no check, no slip). Starts with last_hand R.
+chart tests/score/score4.tja
+set run.alternate 1
+set route.hit_count 8
+set score.last_hand 2
+set judge.judged[0].note 0
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 0
+set judge.judged[0].color 0
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged_count 1
+run score_update 1
+expect score.last_hand 0
+expect score.checked 0
+set judge.judged[0].note 1
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 2
+set judge.judged[0].dt_s 0.0
+set judge.judged_count 1
+run score_update 1
+# last_hand was NONE: R is not compared; now last_hand R
+expect score.checked 0
+expect score.slips 0
+expect score.last_hand 2
+set judge.judged[0].note 2
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 2
+set judge.judged[0].dt_s 0.0
+set judge.judged_count 1
+run score_update 1
+# last_hand carried over the tick: R again is a slip
+expect score.checked 1
+expect score.slips 1
+expect score.judged[0].slip 1
+set judge.judged[0].note 3
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 0
+set judge.judged[0].color 0
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 4
+set judge.judged[1].grade 1
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 2
+set judge.judged[1].dt_s 0.0
+set judge.judged_count 2
+run score_update 1
+# a miss then R in the same tick: no check
+expect score.checked 1
+expect score.slips 1
+expect score.judged[1].slip 0
+expect score.last_hand 2
+set judge.judged[0].note 5
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged_count 1
+run score_update 1
+# a press with hand NONE is not checked either, and clears last_hand
+expect score.checked 1
+expect score.last_hand 0

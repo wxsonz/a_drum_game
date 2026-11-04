@@ -1,0 +1,11 @@
+# B7: shown 79.9 (gauge 79.94 snaps down) with clear_pct 80: not cleared; final still 1.
+chart tests/score/score4.tja
+set score.gauge 79.94
+set route.hit_count 4
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+expect score.gauge_shown 79.9
+expect score.final 1
+expect score.cleared 0

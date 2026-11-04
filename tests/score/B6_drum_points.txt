@@ -1,0 +1,24 @@
+# B6: drum * drum_points (100) is added after the rounding, also with no notes judged
+# (total 1, nothing else counted).
+chart tests/score/score4.tja
+set route.hit_count 10
+set score.good 0
+set score.ok 0
+set score.bad 0
+set score.drum 5
+run score_update 1
+# total 10 good 0 ok 0 bad 0 drum 5
+expect score.points 500
+set route.hit_count 10
+set score.good 10
+set score.ok 0
+set score.bad 0
+set score.drum 12
+run score_update 1
+# total 10 good 10 ok 0 bad 0 drum 12
+expect score.points 1001200
+set route.hit_count 10
+set score.good 10
+set score.drum 0
+run score_update 1
+expect score.points 1000000

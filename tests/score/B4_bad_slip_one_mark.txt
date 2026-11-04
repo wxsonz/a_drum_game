@@ -1,0 +1,21 @@
+# B4: a BAD that is also a slip: one mark {t_s, 0} (the BAD one), but the measure's
+# m_slip + 1 and slips + 1 all the same.
+chart tests/score/score4.tja
+set run.alternate 1
+set route.hit_count 16
+set score.last_hand 1
+set judge.judged[0].note 4
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 1
+set judge.judged[0].dt_s 0.1
+set judge.judged_count 1
+run score_update 1
+expect score.slips 1
+expect score.judged[0].slip 1
+expect score.marks_count 1
+expect score.marks[0].t_s 2.0
+expect score.marks[0].slip 0
+expect score.m_bad[2] 1
+expect score.m_slip[2] 1

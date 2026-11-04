@@ -1,0 +1,12 @@
+# B7: cleared = not forfeit and gauge_shown >= clear_pct: equal is cleared. Gauge 80
+# -> shown 80.0 (check), clear_pct 80.
+chart tests/score/score4.tja
+set score.gauge 80
+set route.hit_count 4
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+expect score.gauge_shown 80.0
+expect score.cleared 1
+expect score.final 1

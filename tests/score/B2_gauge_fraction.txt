@@ -1,0 +1,37 @@
+# B2: the order of operations in doubles: gauge + ((row.gauge * 100.0) / total).
+# total 3: OK adds 0.5*100.0/3, GOOD adds 1.0*100.0/3, from gauge 0.
+chart tests/score/score4.tja
+set route.hit_count 3
+set judge.judged[0].note 0
+set judge.judged[0].grade 2
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged_count 1
+run score_update 1
+expect score.gauge 16.666666666666668
+set judge.judged[0].note 1
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 2
+set judge.judged[1].grade 1
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.0
+set judge.judged_count 2
+run score_update 1
+expect score.gauge 83.33333333333334
+set judge.judged[0].note 3
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.1
+set judge.judged_count 1
+run score_update 1
+expect score.gauge 50.00000000000001

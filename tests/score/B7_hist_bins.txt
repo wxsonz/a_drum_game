@@ -1,0 +1,63 @@
+# B7: hist bin b = (int)((e + R) / (2R) * 40), R = hist_range_s 0.08, counted when
+# 0 <= b < 40. e = -R is bin 0 (kept); e = +R is bin 40 (out); beyond is out. Bins:
+# worked out with a scratch program (same doubles as the C).
+chart tests/score/score4.tja
+set score.errs_s[0] -0.08
+set score.errs_s[1] 0.0799
+set score.errs_s[2] 0.08
+set score.errs_s[3] 0.09
+set score.errs_s[4] -0.09
+set score.errs_s[5] -0.2
+set score.errs_s[6] 0.0
+set score.errs_s[7] 0.0
+set score.errs_s[8] 0.001
+set score.errs_s[9] 0.04
+set score.errs_s[10] -0.04
+set score.errs_s[11] 0.0399
+set score.errs_s[12] 0.5
+set score.errs_count 13
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+# bins for [-0.08, 0.0799, 0.08, 0.09, -0.09, -0.2, 0.0, 0.0, 0.001, 0.04, -0.04, 0.0399, 0.5]: {0: 1, 10: 1, 20: 3, 29: 1, 30: 1, 39: 1}
+expect score.hist[0] 1
+expect score.hist[1] 0
+expect score.hist[2] 0
+expect score.hist[3] 0
+expect score.hist[4] 0
+expect score.hist[5] 0
+expect score.hist[6] 0
+expect score.hist[7] 0
+expect score.hist[8] 0
+expect score.hist[9] 0
+expect score.hist[10] 1
+expect score.hist[11] 0
+expect score.hist[12] 0
+expect score.hist[13] 0
+expect score.hist[14] 0
+expect score.hist[15] 0
+expect score.hist[16] 0
+expect score.hist[17] 0
+expect score.hist[18] 0
+expect score.hist[19] 0
+expect score.hist[20] 3
+expect score.hist[21] 0
+expect score.hist[22] 0
+expect score.hist[23] 0
+expect score.hist[24] 0
+expect score.hist[25] 0
+expect score.hist[26] 0
+expect score.hist[27] 0
+expect score.hist[28] 0
+expect score.hist[29] 1
+expect score.hist[30] 1
+expect score.hist[31] 0
+expect score.hist[32] 0
+expect score.hist[33] 0
+expect score.hist[34] 0
+expect score.hist[35] 0
+expect score.hist[36] 0
+expect score.hist[37] 0
+expect score.hist[38] 0
+expect score.hist[39] 1

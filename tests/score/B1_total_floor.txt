@@ -1,0 +1,15 @@
+# B1: total = max(1, route.hit_count), set every tick (a run with no hit notes
+# still gets total 1, never 0).
+chart tests/score/score4.tja
+set route.hit_count 0
+run score_update 1
+expect score.total 1
+set route.hit_count 1
+run score_update 1
+expect score.total 1
+set route.hit_count 7
+run score_update 1
+expect score.total 7
+set route.hit_count 0
+run score_update 1
+expect score.total 1

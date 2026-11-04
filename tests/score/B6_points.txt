@@ -1,0 +1,69 @@
+# B6: points = round((good.points*good + ok.points*ok + bad.points*bad) /
+# (good.points*total) * score_max) + drum*drum_points, every tick, from the counts.
+# data/judge.csv: points good 2, ok 1, bad 0; play.csv: score_max 1000000, drum_points 100.
+# Counts are set straight in score.*; no judgements. Worked out with a scratch program.
+chart tests/score/score4.tja
+set route.hit_count 4
+set score.good 4
+set score.ok 0
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 4 good 4 ok 0 bad 0 drum 0
+expect score.points 1000000
+set route.hit_count 4
+set score.good 3
+set score.ok 1
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 4 good 3 ok 1 bad 0 drum 0
+expect score.points 875000
+set route.hit_count 3
+set score.good 1
+set score.ok 0
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 3 good 1 ok 0 bad 0 drum 0
+expect score.points 333333
+set route.hit_count 3
+set score.good 0
+set score.ok 1
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 3 good 0 ok 1 bad 0 drum 0
+expect score.points 166667
+set route.hit_count 7
+set score.good 2
+set score.ok 3
+set score.bad 2
+set score.drum 0
+run score_update 1
+# total 7 good 2 ok 3 bad 2 drum 0
+expect score.points 500000
+set route.hit_count 4
+set score.good 0
+set score.ok 0
+set score.bad 4
+set score.drum 0
+run score_update 1
+# total 4 good 0 ok 0 bad 4 drum 0
+expect score.points 0
+set route.hit_count 4
+set score.good 0
+set score.ok 0
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 4 good 0 ok 0 bad 0 drum 0
+expect score.points 0
+set route.hit_count 0
+set score.good 1
+set score.ok 0
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 1 good 1 ok 0 bad 0 drum 0
+expect score.points 1000000

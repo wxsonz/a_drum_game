@@ -1,0 +1,40 @@
+# B4: errs_s gets dt only for a pressed note that is not BAD: GOOD and OK press yes;
+# a pressed BAD no; a miss no (even with a dt_s left in the item).
+chart tests/score/score4.tja
+set route.hit_count 8
+set judge.judged[0].note 0
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s -0.01
+set judge.judged[1].note 1
+set judge.judged[1].grade 3
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.2
+set judge.judged[2].note 2
+set judge.judged[2].grade 2
+set judge.judged[2].pressed 1
+set judge.judged[2].color 1
+set judge.judged[2].hand 0
+set judge.judged[2].dt_s 0.06
+set judge.judged[3].note 3
+set judge.judged[3].grade 3
+set judge.judged[3].pressed 0
+set judge.judged[3].color 0
+set judge.judged[3].hand 0
+set judge.judged[3].dt_s 0.3
+set judge.judged[4].note 4
+set judge.judged[4].grade 1
+set judge.judged[4].pressed 1
+set judge.judged[4].color 1
+set judge.judged[4].hand 0
+set judge.judged[4].dt_s 0.0
+set judge.judged_count 5
+run score_update 1
+expect score.errs_count 3
+expect score.errs_s[0] -0.01
+expect score.errs_s[1] 0.06
+expect score.errs_s[2] 0.0

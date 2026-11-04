@@ -1,0 +1,36 @@
+# B7: the errors judged in the ending tick count too (B7 runs after B1-B6): one
+# is already in errs_s, two come with this tick's judged items (a BAD press is not one).
+chart tests/score/score4.tja
+set score.errs_s[0] 0.02
+set score.errs_count 1
+set route.hit_count 4
+set judge.judged[0].note 0
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s -0.04
+set judge.judged[1].note 1
+set judge.judged[1].grade 3
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.2
+set judge.judged[2].note 2
+set judge.judged[2].grade 2
+set judge.judged[2].pressed 1
+set judge.judged[2].color 1
+set judge.judged[2].hand 0
+set judge.judged[2].dt_s 0.03
+set judge.judged_count 3
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+expect score.errs_count 3
+expect score.final 1
+expect score.mean_s 0.0033333333333333327
+expect score.sd_s 0.030912061651652344
+expect score.hist[10] 1
+expect score.hist[25] 1
+expect score.hist[27] 1

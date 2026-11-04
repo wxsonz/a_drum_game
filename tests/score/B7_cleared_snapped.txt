@@ -1,0 +1,11 @@
+# B7: it is gauge_shown that is compared, not gauge: 79.96 snaps to 80.0 (799.6+.5
+# floors to 800), so clear_pct 80 is cleared with a raw gauge below 80.
+chart tests/score/score4.tja
+set score.gauge 79.96
+set route.hit_count 4
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+expect score.gauge_shown 80.0
+expect score.cleared 1

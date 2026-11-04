@@ -1,0 +1,36 @@
+# B6: round halves away from 0. total 64, one OK: 1/128 * 1000000 = 7812.5 exactly -> 7813
+# (round-half-even would give 7812). Three OKs: 23437.5 -> 23438. Seven OKs: 54687.5 -> 54688.
+chart tests/score/score4.tja
+set route.hit_count 64
+set score.good 0
+set score.ok 1
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 64 good 0 ok 1 bad 0 drum 0
+expect score.points 7813
+set route.hit_count 64
+set score.good 0
+set score.ok 3
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 64 good 0 ok 3 bad 0 drum 0
+expect score.points 23438
+set route.hit_count 64
+set score.good 0
+set score.ok 7
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 64 good 0 ok 7 bad 0 drum 0
+expect score.points 54688
+# a .5 case with drum points added after the rounding: 7813 + 3*100
+set route.hit_count 64
+set score.good 0
+set score.ok 1
+set score.bad 0
+set score.drum 3
+run score_update 1
+# total 64 good 0 ok 1 bad 0 drum 3
+expect score.points 8113

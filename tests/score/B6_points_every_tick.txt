@@ -1,0 +1,18 @@
+# B6: points is recomputed every tick, with no judgements: it follows counts that
+# changed since (set here by hand) and the new total.
+chart tests/score/score4.tja
+set route.hit_count 4
+set score.good 2
+set score.ok 0
+set score.bad 0
+set score.drum 0
+run score_update 1
+# total 4 good 2 ok 0 bad 0 drum 0
+expect score.points 500000
+set score.good 4
+set route.hit_count 4
+run score_update 1
+expect score.points 1000000
+set route.hit_count 8
+run score_update 1
+expect score.points 500000

@@ -1,0 +1,9 @@
+# B7: clear_pct 0 with gauge 0 is cleared (>=); clear_pct 100 needs a full gauge.
+chart tests/score/score4.tja
+set route.hit_count 4
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 0
+run score_update 1
+expect score.final 1
+expect score.cleared 1

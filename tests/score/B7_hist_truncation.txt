@@ -1,0 +1,18 @@
+# B7: the cast is (int), which truncates toward 0: an error just below -R (-0.0801)
+# gives (e+R)/(2R)*40 = -0.025 -> b = 0, so it IS counted in bin 0; -0.0833 gives
+# -0.79 -> 0 too; -0.09 gives -2.5 -> -2, out. (As the contract is written.)
+chart tests/score/score4.tja
+set score.errs_s[0] -0.0801
+set score.errs_s[1] -0.0833
+set score.errs_s[2] -0.09
+set score.errs_s[3] -0.1
+set score.errs_count 4
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+# bins: {0: 2}
+expect score.hist[0] 2
+expect score.hist[1] 0
+expect score.hist[2] 0
+expect score.hist[3] 0

@@ -1,0 +1,15 @@
+# B7: forfeit: never cleared, even with a full gauge; the final figures are still made.
+chart tests/score/score4.tja
+set score.errs_s[0] 0.01
+set score.errs_s[1] 0.03
+set score.errs_count 2
+set score.gauge 100
+set route.hit_count 4
+set run.ended_now 1
+set run.forfeit 1
+set run.clear_pct 80
+run score_update 1
+expect score.final 1
+expect score.cleared 0
+expect score.mean_s 0.02
+expect score.sd_s 0.01

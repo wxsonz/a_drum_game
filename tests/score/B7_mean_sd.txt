@@ -1,0 +1,16 @@
+# B7: on run.ended_now: final 1; mean_s = sum / n; sd_s = sqrt(sum(pow(e - mean, 2.0)) / n),
+# summed in order, over errs_s (population sd, not n-1). Worked out with a scratch program.
+chart tests/score/score4.tja
+set score.errs_s[0] -0.03
+set score.errs_s[1] 0.01
+set score.errs_s[2] 0.05
+set score.errs_s[3] 0.0125
+set score.errs_s[4] -0.0075
+set score.errs_count 5
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+expect score.final 1
+expect score.mean_s 0.007000000000000002
+expect score.sd_s 0.02633438816452738

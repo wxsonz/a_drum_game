@@ -1,0 +1,69 @@
+# B4: marks and per-measure counts. Chart score4.tja: note i is in measure i/4+1, at
+# t_s i/4*2 + (i%4)*0.5. A BAD (pressed or missed) marks {t_s, 0}; a slip that
+# isn't BAD marks {t_s, 1}; a GOOD or OK that isn't a slip has no mark.
+# alternate on. Items: note1 BAD pressed R, note5 GOOD L, note6 OK L (slip),
+# note9 BAD miss, note13 GOOD R after a miss (no check), note14 GOOD R (slip)
+chart tests/score/score4.tja
+set run.alternate 1
+set route.hit_count 16
+set judge.judged[0].note 1
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 2
+set judge.judged[0].dt_s 0.1
+set judge.judged[1].note 5
+set judge.judged[1].grade 1
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 1
+set judge.judged[1].dt_s -0.01
+set judge.judged[2].note 6
+set judge.judged[2].grade 2
+set judge.judged[2].pressed 1
+set judge.judged[2].color 1
+set judge.judged[2].hand 1
+set judge.judged[2].dt_s 0.05
+set judge.judged[3].note 9
+set judge.judged[3].grade 3
+set judge.judged[3].pressed 0
+set judge.judged[3].color 0
+set judge.judged[3].hand 0
+set judge.judged[3].dt_s 0.0
+set judge.judged[4].note 13
+set judge.judged[4].grade 1
+set judge.judged[4].pressed 1
+set judge.judged[4].color 1
+set judge.judged[4].hand 2
+set judge.judged[4].dt_s 0.0
+set judge.judged[5].note 14
+set judge.judged[5].grade 1
+set judge.judged[5].pressed 1
+set judge.judged[5].color 1
+set judge.judged[5].hand 2
+set judge.judged[5].dt_s 0.002
+set judge.judged_count 6
+run score_update 1
+# note1 m1 BAD: no check (last NONE); note5 L vs R: no slip; note6 L vs L: slip; note9 miss;
+# note13: no check; note14: slip
+expect score.marks_count 4
+expect score.marks[0].t_s 0.5
+expect score.marks[0].slip 0
+expect score.marks[1].t_s 3.0
+expect score.marks[1].slip 1
+expect score.marks[2].t_s 4.5
+expect score.marks[2].slip 0
+expect score.marks[3].t_s 7.0
+expect score.marks[3].slip 1
+expect score.m_bad[1] 1
+expect score.m_good[1] 0
+expect score.m_good[2] 1
+expect score.m_ok[2] 1
+expect score.m_slip[2] 1
+expect score.m_bad[3] 1
+expect score.m_slip[3] 0
+expect score.m_good[4] 2
+expect score.m_slip[4] 1
+expect score.m_bad[4] 0
+expect score.slips 2
+expect score.checked 3

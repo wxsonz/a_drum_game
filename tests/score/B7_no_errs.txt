@@ -1,0 +1,15 @@
+# B7: no errors: mean_s 0, sd_s 0 (no division by 0), hist all 0, final 1.
+chart tests/score/score4.tja
+set score.mean_s 0.5
+set score.sd_s 0.5
+# stale mean_s and sd_s are set to 0 (the contract: 0 with none)
+set run.ended_now 1
+set run.forfeit 0
+set run.clear_pct 80
+run score_update 1
+expect score.final 1
+expect score.mean_s 0.0
+expect score.sd_s 0.0
+expect score.hist[0] 0
+expect score.hist[20] 0
+expect score.hist[39] 0

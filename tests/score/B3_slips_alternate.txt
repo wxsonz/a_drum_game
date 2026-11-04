@@ -1,0 +1,69 @@
+# B3: run.alternate: a slip check for a pressed note with a hand, when last_hand is
+# set and the note isn't free: checked + 1; same hand as last_hand: slips + 1, slip = 1.
+# last_hand = hand every item (free or not). Note 3 is free.
+#  i  hand  free  -> checked slips slip last_hand
+#  0  L           -> (last NONE: no check)            L
+#  1  R           -> 1 0 0  R
+#  2  R           -> 2 1 1  R
+#  3  L     free  -> no check (free)                  L
+#  4  L           -> 3 2 1  L   (a free note still sets last_hand)
+#  5  R  OK       -> 4 2 0  R
+#  6  R  GOOD     -> 5 3 1  R
+chart tests/score/score4.tja
+set run.alternate 1
+set route.hit_count 7
+set route.free[3] 1
+set judge.judged[0].note 0
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 1
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 1
+set judge.judged[1].grade 1
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 2
+set judge.judged[1].dt_s 0.0
+set judge.judged[2].note 2
+set judge.judged[2].grade 1
+set judge.judged[2].pressed 1
+set judge.judged[2].color 1
+set judge.judged[2].hand 2
+set judge.judged[2].dt_s 0.0
+set judge.judged[3].note 3
+set judge.judged[3].grade 1
+set judge.judged[3].pressed 1
+set judge.judged[3].color 1
+set judge.judged[3].hand 1
+set judge.judged[3].dt_s 0.0
+set judge.judged[4].note 4
+set judge.judged[4].grade 1
+set judge.judged[4].pressed 1
+set judge.judged[4].color 1
+set judge.judged[4].hand 1
+set judge.judged[4].dt_s 0.0
+set judge.judged[5].note 5
+set judge.judged[5].grade 2
+set judge.judged[5].pressed 1
+set judge.judged[5].color 1
+set judge.judged[5].hand 2
+set judge.judged[5].dt_s 0.02
+set judge.judged[6].note 6
+set judge.judged[6].grade 1
+set judge.judged[6].pressed 1
+set judge.judged[6].color 1
+set judge.judged[6].hand 2
+set judge.judged[6].dt_s 0.0
+set judge.judged_count 7
+run score_update 1
+expect score.judged[0].slip 0
+expect score.judged[1].slip 0
+expect score.judged[2].slip 1
+expect score.judged[3].slip 0
+expect score.judged[4].slip 1
+expect score.judged[5].slip 0
+expect score.judged[6].slip 1
+expect score.checked 5
+expect score.slips 3
+expect score.last_hand 2

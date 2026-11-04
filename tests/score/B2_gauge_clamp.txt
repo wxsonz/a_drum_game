@@ -1,0 +1,73 @@
+# B2: gauge = clamp(gauge + row.gauge * 100.0 / total, 0, 100) after EACH item, so a
+# clamp loses what it cuts. total 4: GOOD +25, OK +12.5, BAD -25 (data/judge.csv).
+# Worked out with a scratch program in the contract's order, IEEE doubles.
+chart tests/score/score4.tja
+set route.hit_count 4
+set score.gauge 90
+set judge.judged[0].note 0
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 1
+set judge.judged[1].grade 3
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.1
+set judge.judged_count 2
+run score_update 1
+# 90 -> GOOD 115 -> clamped 100 -> BAD 75 (without a per-item clamp it would be 90)
+expect score.gauge 75.0
+set score.gauge 10
+set judge.judged[0].note 0
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 0
+set judge.judged[0].color 0
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 1
+set judge.judged[1].grade 1
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.0
+set judge.judged_count 2
+run score_update 1
+# 10 -> BAD -15 -> clamped 0 -> GOOD 25 (not 10)
+expect score.gauge 25.0
+set score.gauge 100
+set judge.judged[0].note 0
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.0
+set judge.judged[1].note 1
+set judge.judged[1].grade 2
+set judge.judged[1].pressed 1
+set judge.judged[1].color 1
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.0
+set judge.judged_count 2
+run score_update 1
+# stays at 100: top clamp every item
+expect score.gauge 100.0
+set score.gauge 0
+set judge.judged[0].note 0
+set judge.judged[0].grade 3
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 0
+set judge.judged[0].dt_s 0.1
+set judge.judged[1].note 1
+set judge.judged[1].grade 3
+set judge.judged[1].pressed 0
+set judge.judged[1].color 0
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.0
+set judge.judged_count 2
+run score_update 1
+expect score.gauge 0.0
+expect score.bad 4

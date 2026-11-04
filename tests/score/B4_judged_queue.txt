@@ -1,0 +1,64 @@
+# B4: score.judged gets one item per judge.judged item, in order, with the judgement's
+# fields copied, plus slip, combo, combo_lost; it is emptied at the start of the next
+# update (judged_count 0 when nothing was judged) while marks and errs_s keep growing.
+chart tests/score/score4.tja
+set run.alternate 1
+set route.hit_count 8
+set score.last_hand 1
+set judge.judged[0].note 3
+set judge.judged[0].grade 1
+set judge.judged[0].pressed 1
+set judge.judged[0].color 2
+set judge.judged[0].hand 1
+set judge.judged[0].dt_s -0.0125
+set judge.judged[1].note 7
+set judge.judged[1].grade 3
+set judge.judged[1].pressed 0
+set judge.judged[1].color 0
+set judge.judged[1].hand 0
+set judge.judged[1].dt_s 0.0
+set judge.judged_count 2
+run score_update 1
+expect score.judged_count 2
+expect score.judged[0].note 3
+expect score.judged[0].grade 1
+expect score.judged[0].pressed 1
+expect score.judged[0].color 2
+expect score.judged[0].hand 1
+expect score.judged[0].dt_s -0.0125
+expect score.judged[0].slip 1
+expect score.judged[0].combo 1
+expect score.judged[0].combo_lost 0
+expect score.judged[1].note 7
+expect score.judged[1].grade 3
+expect score.judged[1].pressed 0
+expect score.judged[1].color 0
+expect score.judged[1].hand 0
+expect score.judged[1].slip 0
+expect score.judged[1].combo 0
+expect score.judged[1].combo_lost 1
+# the slip (note 3) and the BAD (note 7) each have a mark
+expect score.marks_count 2
+expect score.errs_count 1
+set judge.judged_count 0
+run score_update 1
+expect score.judged_count 0
+expect score.marks_count 2
+expect score.errs_count 1
+expect score.good 1
+expect score.bad 1
+set judge.judged[0].note 8
+set judge.judged[0].grade 2
+set judge.judged[0].pressed 1
+set judge.judged[0].color 1
+set judge.judged[0].hand 2
+set judge.judged[0].dt_s 0.03
+set judge.judged_count 1
+run score_update 1
+expect score.judged_count 1
+expect score.judged[0].note 8
+expect score.judged[0].grade 2
+expect score.errs_count 2
+expect score.errs_s[0] -0.0125
+expect score.errs_s[1] 0.03
+expect score.marks_count 2
