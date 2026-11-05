@@ -63,20 +63,23 @@ G-006, core reader + 46 tests, play path, browser listing, runs keyed
 tkc:<id>); the maker: model, canvas (8-bar rows, timing by ear), brush
 (hold-Q radial, zoom of all rows, rows break at sections), converters
 (TJA/.osu/.osz both ways), test play + import/export menu + autosave;
-core reads pattern blocks + quoted names + `end BAR` (chart-blocks, 46 pass).
+core reads pattern blocks + quoted names + `end BAR` (chart-blocks, 46 pass);
+.tkc charts show length/BPM/notes/density/rating in the browser (tkc-stats).
 Running (worktrees ../taiko_game@<task>):
 - maker-blocks (worker-4, claude-b): the maker's model learns blocks,
   quoted names, `end`, blueprint files (.tkb in editor/blueprints/), the
   blueprint edits (from selection, place/move/unlink/remove use, rename,
   change pattern), proof vs tools/run now that chart-blocks is on main.
-- tkc-stats (worker-1): browser shows length/BPM/notes/density/radar for
-  .tkc charts (reads the model read-only).
 - stamp-mock (worker-3): 9 PNG mockups of the source stamp (V1 rubber
   stamp, V2 seal, V3 slanted tag x MADE HERE/TJA/OSU!), own lettering, no
   real logos; show the human to pick.
 Next, in order:
 1. converters learn `end` (TJA import writes it for trailing bars, export
    writes the empty bars) — small card for worker-1 after maker-blocks.
+   Same card or a twin (library.gd/main.gd, from tkc-stats' UNSURE): a .tkc
+   whose body TkcRead refuses must list as not playable with the reason
+   (CHART_FORMAT section 7); main.gd's two main-thread Library.charts_in
+   calls (new song folder, maker chooser) cost 8 ms per .tkc cold.
 2. maker-blueprints (UI): two shelves (song = .tkc patterns, global =
    editor/blueprints/*.tkb), drag both ways with a snapped translucent
    preview, spill past rows/sections with a manga-bubble label, drop =
