@@ -315,25 +315,11 @@ static func _int(s: String) -> Variant:
 	return -v if neg else v
 
 
-## digits, then optionally a . and digits; no sign, no exponent. Null when it is not one.
+## digits, then optionally a . and digits; no sign, no exponent. Null when it is not one. The
+## value is the double the core's exact reader gives (TkcNum), not Godot's to_float, which can
+## sit an ulp away from it.
 static func _decimal(s: String) -> Variant:
-	var dot := s.find(".")
-	var whole := s if dot < 0 else s.substr(0, dot)
-	if whole == "" or _digits_only(whole) == false:
-		return null
-	if dot >= 0:
-		var frac := s.substr(dot + 1)
-		if frac == "" or _digits_only(frac) == false:
-			return null
-	return s.to_float()
-
-
-static func _digits_only(s: String) -> bool:
-	for i in s.length():
-		var c := s.unicode_at(i)
-		if c < 48 or c > 57:
-			return false
-	return true
+	return TkcNum.parse(s)
 
 
 ## A decimal above 0 (a tempo's BPM, a scroll's X), or null with the error recorded.

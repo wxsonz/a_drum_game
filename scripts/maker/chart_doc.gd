@@ -159,43 +159,17 @@ static func word_form(s: String) -> Variant:
 	return "\"" + s + "\""
 
 
-## A decimal as the file spells it: plain digits (no exponent, no sign), the shortest that the
-## reader turns back into exactly x.
+## A decimal as the file spells it: plain digits (no exponent), the shortest that the file's exact
+## reader (TkcNum) turns back into exactly x.
 static func fmt_decimal(x: float) -> String:
-	var s := str(x)
-	if s.contains("e"):
-		s = _no_exponent(s)
-	if s.contains("."):
-		s = s.rstrip("0").rstrip(".")
-	if s.to_float() == x:
-		return s
-	for d in range(1, 26):
-		var t := ("%." + str(d) + "f") % x
-		if t.contains("."):
-			t = t.rstrip("0").rstrip(".")
-		if t.to_float() == x:
-			return t
-		s = t
-	return s
+	return TkcNum.text(x)
 
 
-static func _no_exponent(s: String) -> String:
-	var parts := s.split("e")
-	var mant := parts[0]
-	var exp := int(parts[1])
-	var dot := mant.find(".")
-	var digits := mant.replace(".", "")
-	var point := (dot if dot >= 0 else mant.length()) + exp
-	if point <= 0:
-		return "0." + "0".repeat(-point) + digits
-	if point >= digits.length():
-		return digits + "0".repeat(point - digits.length())
-	return digits.substr(0, point) + "." + digits.substr(point)
-
-
-## x as it will be after a trip through the file.
+## x as it will be after a trip through the file. That is x itself: fmt_decimal writes the
+## shortest spelling that the core's exact reader gives back bit for bit (TkcNum), so no value a
+## double can hold is lost or moved by being written.
 static func norm_decimal(x: float) -> float:
-	return fmt_decimal(x).to_float()
+	return x
 
 
 static func decimal_why(x: float, what: String) -> String:

@@ -159,7 +159,7 @@ static func _events(d: TkcDoc, notes: Array, last: int, warnings: Array) -> Dict
 		var b: int = s.pos.x + 1  ## the bar starts after the span's first line
 		while b <= last and TkcPos.cmp(Vector4i(b, 0, 0, 1), nxt) < 0:
 			late += _event(ev, Vector4i(b, 0, 0, 1),
-				"#SCROLL " + _speed_text(d.scroll_at(Vector4i(b, 0, 0, 1))), last)
+				"#SCROLL " + TkcNum.text(d.scroll_at(Vector4i(b, 0, 0, 1))), last)
 			b += 1
 		for n in notes:
 			var p: Vector4i = n.pos
@@ -170,7 +170,7 @@ static func _events(d: TkcDoc, notes: Array, last: int, warnings: Array) -> Dict
 			var x := d.scroll_at(p)
 			if x == s.x:
 				continue  ## the span's first line already holds this speed
-			late += _event(ev, p, "#SCROLL " + _speed_text(x), last)
+			late += _event(ev, p, "#SCROLL " + TkcNum.text(x), last)
 	for g in d.gogos:
 		late += _event(ev, g.from, "#GOGOSTART", last)
 		late += _event(ev, g.to, "#GOGOEND", last)
@@ -265,19 +265,6 @@ static func _slot(cells: Dictionary, pos: Vector4i) -> Dictionary:
 
 static func _bad(why: String) -> Dictionary:
 	return {"failed": true, "text": "", "why": why}
-
-
-## A speed the core's exact decimal reader takes back bit for bit: the double's decimal
-## expansion to 25 places (at every speed the file allows that is 17 significant digits
-## and more), its trailing zeros gone. The model's own arithmetic decides the bits; the
-## digits only have to carry them exactly.
-static func _speed_text(x: float) -> String:
-	var s := "%.25f" % x
-	if s.contains("."):
-		s = s.rstrip("0")
-		if s.ends_with("."):
-			s += "0"
-	return s
 
 
 static func _lcm(a: int, b: int) -> int:

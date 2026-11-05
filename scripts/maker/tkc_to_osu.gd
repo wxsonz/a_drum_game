@@ -234,7 +234,7 @@ static func _points(d: TkcDoc, warnings: Array) -> Array:
 				continue  ## the line's own point already holds this speed
 			if x < 0.01 or x > 40.0:
 				out_of_range += 1
-			raw.append({"pos": p, "bl": -100.0 / x, "bl_text": _speed_text(-100.0 / x),
+			raw.append({"pos": p, "bl": -100.0 / x, "bl_text": TkcNum.text(-100.0 / x),
 				"meter": 4, "uninh": false})
 	if out_of_range > 0:
 		warnings.append("%d note speeds are outside osu!'s slider velocity range (about "
@@ -321,25 +321,7 @@ static func _hit(d: TkcDoc, n: Dictionary, warnings: Array) -> String:
 		_num(256.0 + len), _num(len)]
 
 
-## A number the .osu reads back: no exponent, the shortest decimal that reads back as `x`.
+## A number the .osu reads back: no exponent, the shortest decimal that reads back as `x`
+## (TkcNum: the same exact spelling the .tkc uses).
 static func _num(x: float) -> String:
-	if x == floorf(x) and absf(x) < 1e15:
-		return str(int(x))
-	var s := str(x)
-	if s.contains("e") or s.contains("E"):
-		s = ("%.12f" % x).rstrip("0").rstrip(".")
-	if s == "-0" or s == "":
-		s = "0"
-	return s
-
-
-## A speed the file's exact decimal readers take back bit for bit: the double's decimal
-## expansion to 25 places (17 significant digits and more at every size a beat length can
-## take here), its trailing zeros gone. The model's own arithmetic decides the bits.
-static func _speed_text(x: float) -> String:
-	var s := "%.25f" % x
-	if s.contains("."):
-		s = s.rstrip("0")
-		if s.ends_with("."):
-			s += "0"
-	return s
+	return TkcNum.text(x)
