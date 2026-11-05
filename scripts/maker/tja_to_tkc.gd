@@ -121,6 +121,15 @@ static func from_text(text: String, opts := {}) -> Dictionary:
 	TkcPos.sort_by(d.tempos, "pos")
 	TkcPos.sort_by(d.scrolls, "pos")
 	TkcPos.sort_by(d.notes, "pos")
+	# 3. the TJA's last bar, when it is past the last note (its outro: CHART_FORMAT 4)
+	var last := b.last_bar()
+	if last >= TkcPos.BAR_CAP:
+		warns.append("the TJA has %d bars; a .tkc has %d" % [last, TkcPos.BAR_CAP - 1])
+	elif last > d.last_bar():
+		d.end_bar = last
+	var open := _open_rolls(d, b.bar, warns)
+	if open != "":
+		return _no(open)
 	var why := _dupes(d.notes)
 	if why != "":
 		return _no(why)
@@ -229,11 +238,14 @@ static func _kind_of(name: String) -> String:
 static func _pick_course(list: Array, opts: Dictionary) -> int:
 	if opts.has("course"):
 		var want = opts["course"]
+		if want is int:
+			return want if want >= 0 and want < list.size() else -1
+		var w := str(want).to_lower()
 		for i in list.size():
-			if want is int and int(want) == i:
+			if w == str(list[i].name).to_lower():
 				return i
-			var w := str(want).to_lower()
-			if w == str(list[i].name).to_lower() or w == str(list[i].kind):
+		for i in list.size():
+			if w == str(list[i].kind):
 				return i
 		return -1
 	if list.size() == 1:
@@ -299,6 +311,28 @@ static func _dupes(notes: Array) -> String:
 	return ""
 
 
+## A roll the reader leaves open: the TJA starts another one before its '8', so the reader
+## gives the first no end, and the core never lets a note without an end be hit. A .tkc
+## always writes a roll's end, so the ones the route keeps end where the next note stands
+## (a note exactly at a roll's or balloon's end is allowed, CHART_FORMAT 6b), or at the
+## chart's end when no note follows. The reader keeps the span open instead, so each one is
+## reported in `warnings`.
+static func _open_rolls(d: TkcDoc, last_bar: int, warns: Array) -> String:
+	var tail := Vector4i(last_bar, 0, 0, 1)
+	for n in d.notes:
+		if n.kind < TkcCheck.KIND_ROLL or n.end != TkcPos.NONE:
+			continue
+		var to := tail
+		for m in d.notes:
+			if TkcPos.cmp(m.pos, n.pos) > 0:
+				to = m.pos
+				break
+		n.end = to
+		warns.append("a roll at %s has no '8'; the reader leaves it open, and the .tkc ends "
+			% TkcPos.text(n.pos) + "it at the next note, %s" % TkcPos.text(n.end))
+	return ""
+
+
 static func _no(why: String) -> Dictionary:
 	return {"ok": false, "doc": null, "why": why, "warnings": [], "branches": {}}
 
@@ -361,6 +395,11 @@ class _B extends RefCounted:
 			if e.from.x >= TkcPos.BAR_CAP:
 				out.append("a gogo after bar %d is not written" % (TkcPos.BAR_CAP - 1))
 		return out
+
+	## The TJA's last bar: the measures it writes, its trailing empty ones too (once the
+	## lines are read, `bar` is the number of the measure after the last one).
+	func last_bar() -> int:
+		return maxi(1, bar - 1)
 
 	func _has_notes() -> bool:
 		for t in tokens:
