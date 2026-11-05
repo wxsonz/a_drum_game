@@ -2252,8 +2252,8 @@ func _draw_poster_face() -> void:
 			UI.text(_pf, "◆ %.1f" % dl.rt, Vector2(cx + 4.0, ty + 54.0), UI.LABEL, Color(ink, 0.6 * av), UI.CAPS)
 	var fx0 := pw - MX - 3.0 * FACT_P + 8.0
 	_pf.draw_line(Vector2(fx0 - 16.0, ty), Vector2(fx0 - 22.0, ty + STATS_H), Color(ink, 0.25), 1.0)
-	# a .tkc chart is read for its header alone: what only its notes could say is drawn as —,
-	# not as a zero (the core reads the notes when it plays it)
+	# a .tkc chart's numbers come from its notes too (Library.chart_stats); only one whose body
+	# cannot be read has none, and then what its notes would say is drawn as —, not as a zero
 	var unknown: bool = int(c.get("n", 1)) < 0
 	var len_s := roundi(_d.len)
 	var bpm_text: String = str(roundi(_d.b0)) if roundi(_d.b0) == roundi(_d.b1) else "%d–%d" % [roundi(_d.b0), roundi(_d.b1)]
@@ -2267,7 +2267,9 @@ func _draw_poster_face() -> void:
 	# 4. the band: ink dots grow into it, then the density and PLAY on the left (the density is live), the radar, your runs
 	var bt := ph - UI.POSTER_RIM - BAND_H
 	UI.ink_band(_pf, Rect2(UI.POSTER_RIM, bt, pw - 2.0 * UI.POSTER_RIM, BAND_H), ink)
-	_radar(_pf, Vector2(436.0, bt + BAND_H / 2.0), 30.0, not c.get("tkc", false))
+	# a .tkc chart's rating comes from its notes now (Library.chart_stats), so its radar is drawn
+	# like a course's; one whose body cannot be read has none, and says so
+	_radar(_pf, Vector2(436.0, bt + BAND_H / 2.0), 30.0, not c.get("tkc", false) or c.has("rt"))
 	_draw_runs(Vector2(548.0, bt + 22.0), 150.0, s)
 	_draw_play(Vector2(MX, bt + BAND_H - 14.0 - 44.0), cc, ok)
 	UI.poster_end(_pf)
@@ -2410,7 +2412,7 @@ func _draw_poster_live() -> void:
 		var px := dr.position.x + dr.size.x * prog
 		_pd.draw_line(Vector2(px, dr.position.y - 4.0), Vector2(px, dr.end.y + 4.0), paper, 2.0)
 	_hits_pd.append([dr.grow_individual(0.0, 8.0, 0.0, 8.0), "seek", 0])
-	if _hover == "seek:0" and int(c.len) > 0:  # where a click would land (a .tkc chart: nowhere yet)
+	if _hover == "seek:0" and int(c.len) > 0:  # where a click would land (nothing to map without a length)
 		var hx: float = clampf((_poster_xf.affine_inverse() * _mouse).x, dr.position.x, dr.end.x)
 		_pd.draw_line(Vector2(hx, dr.position.y - 2.0), Vector2(hx, dr.end.y), Color(paper, 0.6), 1.0)
 		var hs_t := int((hx - dr.position.x) / dr.size.x * float(c.len))
@@ -2448,7 +2450,7 @@ func _seek(x: float) -> void:
 		return
 	var c = _active(s)
 	if c == null or c.len <= 0:
-		return  # a .tkc chart: the engine side does not know where its notes end
+		return  # no length to map a click onto (a chart whose notes cannot be read)
 	var pos := clampf((x - MX) / DENS_W, 0.0, 1.0) * float(c.len)
 	var top: float = maxf(0.0, preview.stream.get_length() - 2.0)
 	preview_start = minf(pos, top)
