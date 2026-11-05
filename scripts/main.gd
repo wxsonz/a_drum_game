@@ -31,6 +31,7 @@ var _list_task := -1  ## the folder and cover listing (see _watch)
 var _tkc_task := -1  ## the library's own charts, read on a worker (see _build_tkc_scan)
 var _tkc_result := {}
 var _tkc_timer: Timer
+var _saved_tasks: Array = []  ## workers reading a saved chart's folder (see _on_maker_saved)
 var _list_result := {}
 var _last_dirs := PackedStringArray()
 var _scan_result: Array = []
@@ -355,14 +356,33 @@ func _on_maker_saved(dir: String) -> void:
 	unknown_dirs.erase(dir)
 	_last_dirs = PackedStringArray()  # the library's folder list is compared again
 	if not _entry_by_dir(dir).is_empty():
-		browser.set_tkc({dir: Library.charts_in(dir)})
+		_read_saved(dir)
 	elif not known.has(dir):
 		known[dir] = true  # a song the maker made: not announced as a new song
 		_save_known()
 	_watch()  # the check now, not at its next tick
 
 
+## The charts of one folder, read on a worker (each cold .tkc costs ~8 ms: its notes are read
+## for the numbers); the list is updated when it is done, a moment after the save.
+func _read_saved(dir: String) -> void:
+	_saved_tasks = _saved_tasks.filter(func(t):
+		if not WorkerThreadPool.is_task_completed(t):
+			return true
+		WorkerThreadPool.wait_for_task_completion(t)  # done; this releases it
+		return false)
+	_saved_tasks.append(WorkerThreadPool.add_task(func():
+		_took_saved.call_deferred(dir, Library.charts_in(dir))))
+
+
+func _took_saved(dir: String, charts: Array) -> void:
+	if not _entry_by_dir(dir).is_empty():  # the song may be gone by now
+		browser.set_tkc({dir: charts})
+
+
 func _exit_tree() -> void:
+	for t in _saved_tasks:
+		WorkerThreadPool.wait_for_task_completion(t)
 	for t in [_scan_task, _list_task, _tkc_task]:  # quitting mid-scan: let it finish so it can be released
 		if t != -1:
 			WorkerThreadPool.wait_for_task_completion(t)
