@@ -71,19 +71,19 @@ the poster's source stamp, V1 rubber stamp (stamp-01); the blueprint UI
 (maker-blueprints: shelves, drag both ways, linked/Alt copy, bands, tapes,
 spill bubbles, right-click edit in place). Waiting: the human tries it.
 A .tkc with a bad body lists as not playable with its reason (tkc-body).
-The core plays speed curves (chart-curves, B12, 57 chart tests).
+The core plays speed curves (chart-curves, B12, 57 chart tests); the
+maker's timing strip + speed curves + middle-drag pan (maker-timing; 400
+random charts' speeds bit-equal to the core). Waiting: the human tries it
+(graph is ~32 px high; 720p shows 3 rows now).
 Running (worktrees ../taiko_game@<task>):
 - conv-end (worker-1): converters learn `end` (TJA import keeps trailing
   bars, exports write them), exports expand blocks; round trips vs core.
   Then maker-preview (queued): live preview of the real game lane in the
   maker (at the cursor / while playing), debounced, one run alive.
-- maker-timing (worker-4): the model learns curves + timing edit commands;
-  the timing strip under each row (go-go band, tempo/meter/barline flags,
-  sections, speed graph with keyframes + Bézier handles, live per-note
-  speeds); middle-mouse drag pans the canvas (the human).
 Next, in order:
-1. converters: eased scroll -> TJA #SCROLL per note / osu! inherited point
-   per note (after maker-timing; worker-1).
+1. conv-curves (after conv-end merges; worker-1 or worker-4): exports use
+   compile()'s per-note speed in eased spans (TJA #SCROLL per note, osu!
+   inherited point per note).
 2. small: maker_chooser.gd:36 calls Library.charts_in on the main thread.
 3. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
