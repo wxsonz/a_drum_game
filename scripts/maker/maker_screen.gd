@@ -16,7 +16,8 @@ extends Control
 ## T tap tempo, Enter applies it at 1:0 · M metronome · Left/Right nudge the offset 1 ms (Shift 10 ms)
 ## Shift+B set bar 1 at the playhead · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save
 ## G the chart's files (the menu: export / import) · P test play in the real player, from the bar
-## under the mouse (Esc there comes back here) · A autoplay, for a test play · Esc leave
+## under the mouse (Esc there comes back here) · V the preview strip: the real lane at the cursor,
+## or the song's time while it plays (no test play needed) · A autoplay, for a test play · Esc leave
 ## Up/Down/PageUp/PageDown/Home/End scroll the rows.
 ## The brush: click places it (Shift: every note big) · hold Q the radial (wheel: rings, P pins, Esc
 ## cancels) · / type a brush · F swaps don and ka · R then drag a roll (Shift: big) · B then drag a
@@ -68,6 +69,7 @@ var chooser: MakerChooser
 var bar: MakerBar
 var canvas: MakerCanvas
 var strip: MakerStrip
+var preview: MakerPreview  ## the real lane in a strip (V): the chart at the cursor, or while playing
 var shelf: MakerShelf  ## SONG and GLOBAL blueprints
 var bp: MakerBp  ## the blueprint commands, for the chart in hand
 var drag_layer: MakerLayer  ## what is carried, near the pointer
@@ -146,6 +148,9 @@ func _ready() -> void:
 	strip = MakerStrip.new()
 	strip.seek.connect(_seek)
 	add_child(strip)
+	preview = MakerPreview.new()
+	preview.mouse_filter = Control.MOUSE_FILTER_STOP  # the rows it covers are not clicked through it
+	add_child(preview)
 	toasts = MakerLayer.new()
 	toasts.painter = _paint_toast
 	add_child(toasts)
@@ -272,6 +277,7 @@ func begin(s: MakerSession) -> void:
 	canvas.setup(grid)
 	strip.hero = hero
 	strip.setup(grid)
+	preview.open(s, grid)
 	tap.clear()
 	_follow_row = -1
 	_shown_t = -1e9
@@ -300,6 +306,7 @@ func _drop_session() -> void:
 	audio.stop()
 	_close_field()
 	_close_radial(false)
+	preview.close()
 	session.discard()
 	session = null
 	grid = null
@@ -325,6 +332,7 @@ func _show_parts() -> void:
 	bar.visible = edit
 	canvas.visible = edit
 	strip.visible = edit
+	preview.visible = edit and preview.shown
 	side.visible = edit
 	shelf.visible = edit
 	toasts.visible = edit
@@ -340,10 +348,16 @@ func _layout() -> void:
 		return
 	var w := size.x
 	var h := size.y
+	var ph := preview.height_at(w) if preview != null and preview.shown else 0.0
 	bar.position = Vector2.ZERO
 	bar.size = Vector2(w, MakerBar.H)
 	strip.position = Vector2(0.0, h - MakerStrip.H)
 	strip.size = Vector2(w, MakerStrip.H)
+	# the preview is a drawer over the bottom of the rows, not a share of the frame: the canvas's own
+	# 3 rows keep their height (squeezing them would make a 15 px paper at 720p), and V gives the
+	# covered rows back.
+	preview.position = Vector2(0.0, h - MakerStrip.H - minf(ph, (h - MakerBar.H - MakerStrip.H - 8.0) * 0.6))
+	preview.size = Vector2(w, minf(ph, (h - MakerBar.H - MakerStrip.H - 8.0) * 0.6))
 	canvas.position = Vector2(SIDE_W, MakerBar.H + 4.0)
 	canvas.size = Vector2(w - SIDE_W - SHELF_W, h - MakerBar.H - MakerStrip.H - 8.0)
 	shelf.position = Vector2(w - SHELF_W + 8.0, MakerBar.H + 8.0)
@@ -405,6 +419,8 @@ func _process(delta: float) -> void:
 			bar.set_clock(_time_text(t), _bar_text(t))
 	if canvas.step(delta):
 		strip.set_view(canvas.scroll, canvas.view_rows)
+	if preview.visible:  # the lane at the cursor, or the song's time while it plays
+		preview.moment(_preview_t(), audio.playing)
 	_tick_timers(delta)
 	_tick_autosave(delta)
 	cost_us += Time.get_ticks_usec() - t0
@@ -606,6 +622,23 @@ func _seek(t: float) -> void:
 	canvas.set_playhead(t)
 	strip.set_playhead(t)
 	bar.set_clock(_time_text(t), _bar_text(t))
+
+
+## The moment the preview strip shows: the snapped place under the cursor in the rows (it follows
+## the mouse, so no click is taken from the brush or the seek), the playhead when the mouse is away
+## from the rows, and the song's own time while it plays.
+func _preview_t() -> float:
+	if not audio.playing and canvas.cur_row >= 0 and canvas.cur_pos != TkcPos.NONE:
+		return session.doc.time_of(canvas.cur_pos)
+	return audio.now()
+
+
+## V: the lane strip on and off; off, the rows take its height back.
+func _toggle_preview() -> void:
+	preview.shown = not preview.shown
+	preview.visible = preview.shown and mode == "edit"
+	_layout()
+	_say("preview on: the real lane at the cursor, or the song's time while it plays (V hides it)" if preview.shown else "preview off")
 
 
 # ---------- the snap ----------
@@ -1890,7 +1923,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if ctrl:
 				_paste()
 			else:
-				used = false
+				_toggle_preview()
 		KEY_MINUS, KEY_KP_SUBTRACT:
 			_set_zoom(canvas.zoom_i - 1)
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
