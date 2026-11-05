@@ -7,6 +7,10 @@ extends RefCounted
 ## Layout: the header (fixed key order, x- lines last), then the timing lines (tempo, meter,
 ## scroll, gogo, barline, each in position order), then the structure (sections; each pattern
 ## with its uses after it), then `notes` and the notes in time order.
+##
+## A pattern is written in the form it has (TkcDoc, `grid`): a short pattern on one line, a
+## block as `pattern NAME`, its note lines (offsets in beats, in order) and `end`. The writer
+## never changes a form: a block that a short line could say stays a block.
 
 const KEY_WIDTH := 14  ## "audio-sha256:" and a space
 const USES_PER_LINE := 8
@@ -45,11 +49,18 @@ static func text(d: TkcDoc) -> String:
 		out.append("gogo %s - %s" % [TkcPos.text(g.from), TkcPos.text(g.to)])
 	for b in d.barlines:
 		out.append("barline %d %s" % [b.pos.x, "on" if b.on else "off"])
+	if d.end_bar != null:
+		out.append("end %d" % d.end_bar)
 	var structure := PackedStringArray()
 	for s in d.sections:
 		structure.append("section %s %d-%d" % [_word(s.label), s.from, s.to])
 	for p in d.patterns:
-		structure.append("pattern %s 1/%d %s" % [_word(p.name), p.grid, _cells(p.cells, p.grid)])
+		if p.grid > 0:
+			structure.append("pattern %s 1/%d %s" % [_word(p.name), p.grid, _cells(p.cells, p.grid)])
+		else:
+			structure.append("pattern " + _word(p.name))
+			structure.append_array(TkcBlock.lines(p.notes))
+			structure.append("end")
 		var i := 0
 		while i < p.uses.size():
 			var line := "use " + _word(p.name)

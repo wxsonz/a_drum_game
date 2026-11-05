@@ -8,6 +8,8 @@ extends RefCounted
 ##   TkcNew   (chart_new.gd)  a new doc for a song (id, audio SHA-256 and rate, TJA title/BPM)
 ##   TkcCheck (tkc_check.gd)  the whole-chart rules, shared by the reader and `validate`
 ##   TkcPos   (tkc_pos.gd)    positions (Vector4i: bar, beat, num, den), exact
+##   TkcBlock (tkc_block.gd)  a pattern's notes: offsets in beats, their file spelling
+##   TkbDoc / TkbFile         a blueprint file (CHART_FORMAT.md 6c): one block on the shelf
 ##
 ## Everything a position says is exact (Vector4i, see TkcPos). Everything here is kept valid
 ## and canonical: lists sorted, fractions reduced, decimals normalised, so reading a file and
@@ -18,9 +20,16 @@ extends RefCounted
 ##           source (a String, "made" / "tja" / "osu" and maybe free text) extras
 ##           (* = null when the file has no such line; extras = [[key, value], ...], x- lines)
 ##   tempos  [{pos, bpm}]   meters [{bar, num, den}]   scrolls [{pos, x}]
-##   gogos   [{from, to}]   barlines [{pos: bar:0, on}]
+##   gogos   [{from, to}]   barlines [{pos: bar:0, on}]   end_bar (int or null: `end BAR`)
 ##   sections [{label, from, to}] (bars)
-##   patterns [{name, grid, cells, uses: [pos...]}]   (in the order they were defined)
+##   patterns [{name, grid, cells, notes, uses: [pos...]}]   (in the order they were defined)
+##           `notes` is the pattern's notes, relative (TkcBlock: [{off, kind, end_off, hits}], in
+##           beats from a use's position). The pattern's FORM is `grid`: above 0 it is the short
+##           form (`pattern NAME 1/grid cells`, `cells` the text, `notes` what it says), 0 it is
+##           the block form (`cells` is "", `notes` is all there is). The form is remembered,
+##           never worked out from the notes: reading and writing a pattern keeps its form, a
+##           block that could be short stays a block, and only an edit that gives a pattern
+##           new notes (TkcEdit.set_pattern_notes) turns a short one into a block.
 ##   notes   [{pos, kind, end, hits}]  the notes written one by one; a pattern's notes are
 ##           not here (see `expanded`)
 ## kind is the core's: 0 d, 1 k, 2 D, 3 K, 4 roll, 5 ROLL, 6 balloon. `end` is NONE for a
@@ -53,6 +62,7 @@ var meters: Array = []
 var scrolls: Array = []
 var gogos: Array = []
 var barlines: Array = []
+var end_bar = null  ## the `end BAR` line: an int, or null (bars run to the last note's bar, or to this)
 var sections: Array = []
 var patterns: Array = []
 var notes: Array = []
@@ -292,9 +302,10 @@ func beats_in(bar: int) -> int:
 	return beats_table()[clampi(bar, 1, TkcPos.BAR_CAP - 1)]
 
 
-## The last bar with a note's start (or a roll's end), or with a pattern note: bar 1 at least.
+## The last bar with a note's start (or a roll's end), or with a pattern note, or the `end`
+## line's: bar 1 at least.
 func last_bar() -> int:
-	var last := 1
+	var last: int = 1 if end_bar == null else end_bar
 	for n in notes:
 		last = maxi(last, n.end.x if n.kind >= 4 else n.pos.x)
 	for n in expanded():
@@ -460,12 +471,12 @@ func _ensure_xp() -> void:
 ## What the core makes of this chart, worked out here: the same fields in the same order of
 ## arithmetic (core/chart/chart_tkc_emit.c). `notes` in time order with t, end (0 without),
 ## has_end, bpm, scroll, measure, gogo, count; `measures` for bars 1 .. the last bar holding a
-## note's start or a roll's end; end_s (the time after the last measure). Times are from bar 1
+## note's start or a roll's end, or the `end` line's bar when that is later; end_s (the time after the last measure). Times are from bar 1
 ## (not the audio offset), as in the core; `offset_s` is the core's chart.offset_s.
 func compile() -> Dictionary:
 	var out := {"notes": [], "measures": [], "end_s": 0.0, "offset_s": 0.0 - float(offset) / float(rate),
 		"bpm": tempos[0].bpm, "name": KIND_NAMES[KINDS.find(kind)], "level": level}
-	var last := 1
+	var last: int = 1 if end_bar == null else end_bar
 	for n in expanded():
 		var has_end: bool = n.kind >= 4
 		out.notes.append({"kind": n.kind, "t": chart_time(n.pos),
@@ -562,6 +573,8 @@ func _items_why() -> String:
 		if m.bar < 1 or m.bar >= TkcPos.BAR_CAP or m.num < 1 or m.den < 1 \
 				or m.num > TkcCheck.METER_MAX or m.den > TkcCheck.METER_MAX:
 			return "meter %d %d/%d is not allowed" % [m.bar, m.num, m.den]
+	if end_bar != null and not (end_bar is int and end_bar >= 1 and end_bar < TkcPos.BAR_CAP):
+		return "end is a bar from 1 to %d" % (TkcPos.BAR_CAP - 1)
 	for b in barlines:
 		if b.pos.x < 1 or b.pos.x >= TkcPos.BAR_CAP or b.pos != Vector4i(b.pos.x, 0, 0, 1):
 			return "a barline is on a bar start from 1 to 1023"
@@ -583,12 +596,13 @@ func _items_why() -> String:
 			return "section %s overlaps another section" % s.label
 	var seen := {}
 	for p in patterns:
-		if word_form(p.name) == null or seen.has(p.name):
+		if p.name == "" or word_form(p.name) == null or seen.has(p.name):
 			return "pattern '%s' has no usable name, or its name is there twice" % p.name
 		seen[p.name] = true
-		if not p.grid in TkcPos.SNAPS or p.cells == "" or not _cells_ok(p.cells):
-			return "pattern %s has a bad grid or cells" % p.name
-		cells += p.cells.length()
+		var why := pattern_why(p)
+		if why != "":
+			return why
+		cells += pattern_lines(p)
 		uses += p.uses.size()
 		for i in p.uses.size():
 			if not TkcPos.writable(p.uses[i]):
@@ -603,6 +617,54 @@ func _items_why() -> String:
 		if why != "":
 			return why
 	return ""
+
+
+## Is the pattern well formed on its own (not whether its uses fit)?
+static func pattern_why(p: Dictionary) -> String:
+	if not p.grid is int or not p.cells is String or not p.notes is Array:
+		return "pattern %s is not {name, grid, cells, notes, uses}" % p.name
+	if p.grid != 0:
+		if not p.grid in TkcPos.SNAPS or p.cells == "" or not _cells_ok(p.cells):
+			return "pattern %s has a bad grid or cells" % p.name
+		if not _same(p.notes, TkcBlock.from_cells(p.grid, p.cells)):
+			return "pattern %s: its notes are not what its cells say" % p.name
+		return ""
+	if p.cells != "":
+		return "pattern %s is a block: it has no cells" % p.name
+	if p.notes.is_empty():
+		return "pattern %s has no notes" % p.name
+	var why := TkcBlock.notes_why(p.notes)
+	return "" if why == "" else "pattern %s: %s" % [p.name, why]
+
+
+## What the pattern counts for in the cap on pattern cells (the core's CELL_CAP): a short form's
+## cells (rests too), a block's note lines.
+static func pattern_lines(p: Dictionary) -> int:
+	return p.cells.length() if p.grid != 0 else p.notes.size()
+
+
+## A pattern as the doc keeps it. `grid` > 0: the short form with `cells`, `notes` worked out;
+## `grid` 0: a block of `notes` (TkcBlock; sorted here).
+static func make_pattern(pname: String, grid: int, cells: String, notes: Array, uses := []) -> Dictionary:
+	if grid > 0:
+		return {"name": pname, "grid": grid, "cells": cells, "notes": TkcBlock.from_cells(grid, cells),
+			"uses": uses}
+	return {"name": pname, "grid": 0, "cells": "", "notes": TkcBlock.sorted(notes), "uses": uses}
+
+
+## The pattern named `pname`, or null.
+func pattern_named(pname: String) -> Variant:
+	var i := _pattern_index(pname)
+	return null if i < 0 else patterns[i]
+
+
+## The pattern note at a position: {src, at} (the pattern and the use's position), or null.
+func use_at_note(p: Vector4i) -> Variant:
+	_ensure_xp()
+	var j := TkcPos.lower_bound(_xp, "pos", p)
+	if j < _xp.size() and TkcPos.cmp(_xp[j].pos, p) == 0:
+		return {"src": _xp[j].src, "at": _xp[j].at}
+	return null
 
 
 func _pattern_index(pname: String) -> int:
@@ -655,6 +717,7 @@ func clone() -> TkcDoc:
 			"name", "kind", "level", "creator", "source"]:
 		d.set(key, get(key))
 	d.extras = extras.duplicate(true)
+	d.end_bar = end_bar
 	for key in ["tempos", "meters", "scrolls", "gogos", "barlines", "sections", "patterns", "notes"]:
 		d.set(key, (get(key) as Array).duplicate(true))
 	return d
@@ -664,7 +727,7 @@ func clone() -> TkcDoc:
 func equals(o: TkcDoc) -> bool:
 	for key in ["id", "title", "artist", "audio", "audio_sha256", "rate", "offset", "preview",
 			"name", "kind", "level", "creator", "source", "extras", "tempos", "meters", "scrolls",
-			"gogos", "barlines", "sections", "patterns", "notes"]:
+			"gogos", "barlines", "end_bar", "sections", "patterns", "notes"]:
 		if not _same(get(key), o.get(key)):
 			return false
 	return true
@@ -674,7 +737,7 @@ func equals(o: TkcDoc) -> bool:
 func diff(o: TkcDoc) -> String:
 	for key in ["id", "title", "artist", "audio", "audio_sha256", "rate", "offset", "preview",
 			"name", "kind", "level", "creator", "source", "extras", "tempos", "meters", "scrolls",
-			"gogos", "barlines", "sections", "patterns", "notes"]:
+			"gogos", "barlines", "end_bar", "sections", "patterns", "notes"]:
 		if not _same(get(key), o.get(key)):
 			return key
 	return ""

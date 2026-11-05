@@ -221,6 +221,15 @@ func remove_barline(bar: int) -> String:
 	return run("remove barline", [{"k": "barline", "bar": bar, "on": null}])
 
 
+## `end BAR`: the chart's bars run to BAR, or to the last note's bar if that is later.
+func set_end(bar: int) -> String:
+	return run("set end", [{"k": "end", "bar": bar}])
+
+
+func remove_end() -> String:
+	return run("remove end", [{"k": "end", "bar": null}])
+
+
 # ---------- structure ----------
 
 ## A section of bars from..to (a section already starting at `from` is replaced).
@@ -263,6 +272,153 @@ func unuse_pattern(pname: String, positions: Array) -> String:
 	for p in positions:
 		ops.append({"k": "use", "name": pname, "pos": p, "on": false})
 	return run("unuse pattern", ops)
+
+
+# ---------- patterns as blocks (the blueprint UI's commands) ----------
+## A pattern is short (`grid`, `cells`) or a block (notes at offsets in beats): see TkcDoc. The
+## commands below make blocks. Every one is a single undo step and says why when it refuses.
+
+## A name no pattern has: "blueprint 1", "blueprint 2" ...
+func fresh_pattern_name(base := "blueprint") -> String:
+	var n := 1
+	while doc._pattern_index("%s %d" % [base, n]) >= 0:
+		n += 1
+	return "%s %d" % [base, n]
+
+
+## Replaces a pattern's notes, offsets in beats (TkcBlock: [{off, kind, end_off, hits}], the
+## shape of copy_notes' clips); every use follows, and the change is refused when one would no
+## longer fit. A short pattern becomes a block.
+func set_pattern_notes(pname: String, notes: Array) -> String:
+	if notes.is_empty():
+		return "a pattern needs at least one note"
+	return run("change pattern", [{"k": "pattern", "name": pname, "v": {"grid": 0, "notes": notes}}])
+
+
+## A pattern made from written notes: `positions` (the selection) leave the chart's notes, the
+## pattern gets them as its notes, and, with `use_it`, one use puts them back where they were.
+## RULE: the offsets are counted from `anchor`, which is the selection's FIRST NOTE unless a
+## position is given (a bar selection passes its first bar's start: the pattern then keeps the
+## room before its first note, and a use at a bar start lines up with the bars). The use goes
+## at the anchor. A name of "" makes one (fresh_pattern_name). The pattern is a block.
+func make_pattern(pname: String, positions: Array, anchor := TkcPos.NONE, use_it := true) -> String:
+	var got: Array = []
+	for p in positions:
+		var n = note_at(p)
+		if n == null:
+			var from = doc.use_at_note(p)
+			if from != null:
+				return "the note at %s comes from pattern %s (used at %s): it is not a written note" % [
+					TkcPos.text(p), from.src, TkcPos.text(from.at)]
+			return "there is no note at %s" % TkcPos.text(p)
+		got.append(n)
+	if got.is_empty():
+		return "select some notes first"
+	TkcPos.sort_by(got, "pos")
+	var uniq: Array = []
+	for n in got:
+		if uniq.is_empty() or TkcPos.cmp(uniq[uniq.size() - 1].pos, n.pos) != 0:
+			uniq.append(n)
+	got = uniq
+	var from_at: Vector4i = got[0].pos if TkcPos.is_none(anchor) else anchor
+	if TkcPos.cmp(from_at, got[0].pos) > 0:
+		return "the pattern would start at %s, after its first note at %s" % [
+			TkcPos.text(from_at), TkcPos.text(got[0].pos)]
+	if pname == "":
+		pname = fresh_pattern_name()
+	var pre := _bar_beats()
+	var base := _beats_at(pre, from_at)
+	var notes: Array = []
+	for n in got:
+		var off := _beats_between(_beats_at(pre, n.pos), base)
+		var end := TkcBlock.ZERO
+		if n.kind >= 4:
+			end = _beats_between(_beats_at(pre, n.end), base)
+		for o in [off, end]:
+			if TkcBlock.off_why(o) != "":
+				return "the note at %s is too far from %s to be an offset the file can write" % [
+					TkcPos.text(n.pos), TkcPos.text(from_at)]
+		notes.append(TkcBlock.note(off, n.kind, end, n.hits))
+	var ops: Array = []
+	for n in got:
+		ops.append({"k": "note", "pos": n.pos, "note": null})
+	ops.append({"k": "pattern", "name": pname, "v": {"grid": 0, "notes": notes}})
+	if use_it:
+		ops.append({"k": "use", "name": pname, "pos": from_at, "on": true})
+	return run("make pattern", ops)
+
+
+## The pattern placed at `pos` (it may run past its row, section or bar: it simply continues).
+func place_use(pname: String, pos: Vector4i) -> String:
+	return run("place pattern", [{"k": "use", "name": pname, "pos": pos, "on": true}])
+
+
+## A use of the pattern moved from one position to another (refused, and nothing moves, if its
+## notes would not fit at the new one; its own notes at the old place do not count).
+func move_use(pname: String, from: Vector4i, to: Vector4i) -> String:
+	if from == to:
+		return "the pattern is at %s already" % TkcPos.text(to)
+	return run("move pattern", [{"k": "use", "name": pname, "pos": from, "on": false},
+		{"k": "use", "name": pname, "pos": to, "on": true}])
+
+
+## One use taken away; its notes go with it.
+func remove_use(pname: String, pos: Vector4i) -> String:
+	return run("remove use", [{"k": "use", "name": pname, "pos": pos, "on": false}])
+
+
+## One use turned into plain notes: the use goes, its notes stay where they are as written
+## notes (the pattern and its other uses are untouched). Refused when a note's position cannot
+## be written (a fraction with a denominator over 192, from stacked grids).
+func unlink_use(pname: String, pos: Vector4i) -> String:
+	var p = doc.pattern_named(pname)
+	if p == null:
+		return "no pattern is named '%s'" % pname
+	if TkcOps._use_index(p.uses, pos) >= p.uses.size() or p.uses[TkcOps._use_index(p.uses, pos)] != pos:
+		return "pattern %s is not used at %s" % [pname, TkcPos.text(pos)]
+	var temp: Array = []
+	var err := TkcCheck.Err.new()
+	err.lines = false
+	TkcCheck.expand_use(p, pos, doc.beats_table(), temp, 0, err)
+	var ops: Array = [{"k": "use", "name": pname, "pos": pos, "on": false}]
+	for n in temp:
+		if not TkcPos.writable(n.pos) or (n.kind >= 4 and not TkcPos.writable(n.end)):
+			return "the note at %s cannot be a written note: its position has a fraction the file cannot write" % TkcPos.text(n.pos)
+		ops.append({"k": "note", "pos": n.pos, "note": TkcDoc.note(n.pos, n.kind, n.end, n.hits)})
+	return run("unlink pattern", ops)
+
+
+## The use that a pattern note at `pos` belongs to, unlinked (see unlink_use).
+func unlink_note(pos: Vector4i) -> String:
+	var from = doc.use_at_note(pos)
+	if from == null:
+		return "there is no pattern note at %s" % TkcPos.text(pos)
+	return unlink_use(from.src, from.at)
+
+
+## A pattern copied in from a blueprint file (TkbDoc): a block, named by the blueprint's
+## `name` (or `as_name`); from then on it is the chart's own.
+func import_blueprint(bp: TkbDoc, as_name := "") -> String:
+	var why := bp.validate()
+	if why != "":
+		return why
+	var pname := as_name if as_name != "" else bp.name
+	if doc._pattern_index(pname) >= 0:
+		return "a pattern is named '%s' already" % pname
+	if bp.notes.is_empty():
+		return "the blueprint has no notes"
+	return run("copy blueprint in", [{"k": "pattern", "name": pname, "v": {"grid": 0, "notes": bp.notes}}])
+
+
+## A pattern copied out as a blueprint file's content (not an edit): {ok, bp, why}. `bp_name`
+## defaults to the pattern's name, the creator is the chart's. The blueprint gets a new id.
+func pattern_to_blueprint(pname: String, bp_name := "") -> Dictionary:
+	var p = doc.pattern_named(pname)
+	if p == null:
+		return {"ok": false, "bp": null, "why": "no pattern is named '%s'" % pname}
+	var bp := TkbDoc.from_pattern(p, bp_name if bp_name != "" else pname, doc.creator)
+	var why := bp.validate()
+	return {"ok": why == "", "bp": bp if why == "" else null, "why": why}
 
 
 # ---------- copy and paste ----------
