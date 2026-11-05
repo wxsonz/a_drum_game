@@ -34,6 +34,7 @@ class Err:
 	var line := 0
 	var text := ""
 	var lines := true
+	var is_cap := false  ## the recorded error is a cap's: it has an order (a line) but none to show
 	var kind_name := "Oni"  ## for a cap's wording
 
 	func _begin(at: int) -> bool:
@@ -41,18 +42,21 @@ class Err:
 			return false
 		failed = true
 		line = at
+		is_cap = false
 		return true
 
 	func fail(at: int, what: String) -> void:
 		if _begin(at):
 			text = ("line %d: %s" % [at, what]) if lines else what
 
-	func fail_pos(at: int, what: String, p: Vector4i) -> void:
-		fail(at, what + " " + TkcPos.text(p))
+	## `detail` is added only to the doc's own messages (no line numbers): who is involved
+	func fail_pos(at: int, what: String, p: Vector4i, detail := "") -> void:
+		fail(at, what + " " + TkcPos.text(p) + (" (" + detail + ")" if detail != "" and not lines else ""))
 
 	## "course 'Oni' has more than 20480 notes": a cap names no line
 	func fail_cap(at: int, what: String, cap: int) -> void:
 		if _begin(at):
+			is_cap = true
 			text = "course '%s' has more than %d %s" % [kind_name, cap, what]
 
 
@@ -91,7 +95,7 @@ static func _sorted_events(list: Array, key: String, what: String, err: Err) -> 
 
 ## The whole check. `c` holds, in the order they were written (each item may carry a `line`):
 ##   meters [{bar, num, den}], tempos [{pos, bpm}], scrolls [{pos, x}], barlines [{pos, on}],
-##   gogos [{from, to}], notes [{pos, kind, end, hits}], patterns [{name, grid, cells}],
+##   gogos [{from, to}], notes [{pos, kind, end, hits}], patterns [{name, notes}],
 ##   uses [{name, pos}], notes_open, last_line.
 ## Sorts tempos, scrolls and barlines in place. Returns {beats, all}: the beats table, and
 ## every note, explicit and expanded, in time order. Each expanded one has `src` (its
@@ -143,25 +147,24 @@ static func cell_kind(cell: String) -> int:
 	return KIND_KA_BIG
 
 
-## The notes of one use of a pattern: cell i is i/GRID of a beat on, over the bars' own
-## beats. Appends to `out`; false when it would leave the last bar or pass the note cap
-## (`cap_line`: the line to blame; an error is raised on `err`).
+## The notes of one use of a pattern (its `notes`, see TkcBlock): each at its offset in beats
+## from `at`, over the bars' own beats; a roll's or balloon's end the same. Appends to `out`;
+## false when it would leave the last bar or pass the note cap (`cap_line`: the line to blame;
+## an error is raised on `err`).
 static func expand_use(p: Dictionary, at: Vector4i, beats: PackedInt32Array, out: Array,
 		cap_line: int, err: Err) -> bool:
-	var cells: String = p.cells
-	var grid: int = p.grid
-	for i in cells.length():
-		var cell := cells[i]
-		if cell == ".":
-			continue
+	for n in p.notes:
 		if out.size() >= NOTE_CAP:
 			err.fail_cap(cap_line, "notes", NOTE_CAP)
 			return false
-		var q := TkcPos.add(at, i, grid, beats)
-		if TkcPos.is_none(q):
+		var q := TkcPos.add(at, n.off.x, n.off.y, beats)
+		var e := TkcPos.NONE
+		if n.kind >= KIND_ROLL and not TkcPos.is_none(q):
+			e = TkcPos.add(at, n.end_off.x, n.end_off.y, beats)
+		if TkcPos.is_none(q) or (n.kind >= KIND_ROLL and TkcPos.is_none(e)):
 			err.fail_cap(cap_line, "measures", TkcPos.BAR_CAP - 1)
 			return false
-		out.append({"pos": q, "kind": cell_kind(cell), "end": TkcPos.NONE, "hits": 0,
+		out.append({"pos": q, "kind": n.kind, "end": e, "hits": n.hits,
 			"line": cap_line, "src": p.name, "at": at})
 	return true
 
@@ -190,9 +193,17 @@ static func _notes_apart(all: Array, err: Err) -> void:
 	for i in all.size():
 		var n: Dictionary = all[i]
 		if i > 0 and TkcPos.cmp(all[i - 1].pos, n.pos) == 0:
-			err.fail_pos(maxi(n.get("line", 0), all[i - 1].get("line", 0)), "two notes at", n.pos)
+			err.fail_pos(maxi(n.get("line", 0), all[i - 1].get("line", 0)), "two notes at", n.pos,
+				"%s and %s" % [_who(all[i - 1]), _who(n)])
 		elif reach != null and TkcPos.cmp(n.pos, reach.end) < 0:
 			err.fail_pos(maxi(n.get("line", 0), reach.get("line", 0)),
-				"a note inside a roll or balloon at", n.pos)
+				"a note inside a roll or balloon at", n.pos, "%s, inside %s" % [_who(n), _who(reach)])
 		if n.kind >= KIND_ROLL and (reach == null or TkcPos.cmp(n.end, reach.end) > 0):
 			reach = n
+
+
+## Which note a message means (the doc's own checks, which have no line numbers).
+static func _who(n: Dictionary) -> String:
+	if n.has("src"):
+		return "pattern %s used at %s" % [n.src, TkcPos.text(n.at)]
+	return "the note written there"

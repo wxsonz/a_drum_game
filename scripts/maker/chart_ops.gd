@@ -11,9 +11,12 @@ extends RefCounted
 ##   tempo    pos, v (BPM, or null: remove)          scroll  pos, v (X, or null)
 ##   gogo     from, to (a position, or null: remove the range starting at from)
 ##   barline  bar, on (bool, or null: remove the line)
+##   end      bar (the `end BAR` line: a bar, or null: remove)
 ##   meter    bar, v (Vector2i(num, den), or null)
 ##   section  from, v ({label, to}, or null)          (from, to: bars)
-##   pattern  name, v ({grid, cells}, or null: remove; refused while it is used), at (index)
+##   pattern  name, v (null: remove; refused while it is used; else the pattern's body: the short
+##            form {grid, cells}, or a block {notes} (TkcBlock's notes; `grid` 0), and the answer's
+##            `v` is always {grid, cells, notes} in full), at (index; a new pattern only)
 ##   rename   old, new                                use  name, pos, on (bool)
 ##   header   key, v (see TkcDoc.header_why; never the id)       extras  v ([[key, value]...])
 ## Lists stay sorted and every position inside the bars' meters; notes stay apart (no two at
@@ -31,6 +34,8 @@ static func apply(d: TkcDoc, op: Dictionary) -> Dictionary:
 			return _gogo(d, op)
 		"barline":
 			return _barline(d, op)
+		"end":
+			return _end(d, op)
 		"meter":
 			return _meter(d, op)
 		"section":
@@ -124,6 +129,9 @@ static func _spot_why(d: TkcDoc, p: Vector4i, i: int) -> String:
 	if j < d._xp.size() and TkcPos.cmp(d._xp[j].pos, p) == 0:
 		return "pattern %s (used at %s) already has a note at %s" % [
 			d._xp[j].src, TkcPos.text(d._xp[j].at), TkcPos.text(p)]
+	if j > 0 and d._xp[j - 1].kind >= 4 and TkcPos.cmp(d._xp[j - 1].end, p) > 0:
+		return "%s is inside the roll or balloon of pattern %s (used at %s) at %s" % [
+			TkcPos.text(p), d._xp[j - 1].src, TkcPos.text(d._xp[j - 1].at), TkcPos.text(d._xp[j - 1].pos)]
 	if i > 0:
 		var prev: Dictionary = d.notes[i - 1]
 		if prev.kind >= 4 and TkcPos.cmp(prev.end, p) > 0:
@@ -226,6 +234,19 @@ static func _barline(d: TkcDoc, op: Dictionary) -> Dictionary:
 	return _ok({"k": "barline", "bar": bar, "on": was})
 
 
+static func _end(d: TkcDoc, op: Dictionary) -> Dictionary:
+	var was = d.end_bar
+	var bar = op.bar
+	if bar == null:
+		if was == null:
+			return _no("the chart has no end line")
+	elif not bar is int or bar < 1 or bar >= TkcPos.BAR_CAP:
+		return _no("the end is a bar from 1 to %d" % (TkcPos.BAR_CAP - 1))
+	d.end_bar = bar
+	d._touch(false)
+	return _ok({"k": "end", "bar": was})
+
+
 # ---------- meters ----------
 
 static func _meter(d: TkcDoc, op: Dictionary) -> Dictionary:
@@ -326,8 +347,34 @@ static func _cells_why(grid: int, cells: String) -> String:
 static func _cell_total(d: TkcDoc) -> int:
 	var n := 0
 	for p in d.patterns:
-		n += p.cells.length()
+		n += TkcDoc.pattern_lines(p)
 	return n
+
+
+## A pattern body as a change gives it, made whole: {grid, cells, notes}, or {why}.
+static func _body(v: Dictionary) -> Dictionary:
+	var grid := int(v.get("grid", 0))
+	if grid != 0:
+		var cells: String = v.get("cells", "")
+		var why := _cells_why(grid, cells)
+		if why != "":
+			return {"why": why}
+		return {"grid": grid, "cells": cells, "notes": TkcBlock.from_cells(grid, cells)}
+	var notes := TkcBlock.sorted(v.get("notes", []))
+	if notes.is_empty():
+		return {"why": "a pattern needs at least one note"}
+	var why2 := TkcBlock.notes_why(notes)
+	if why2 != "":
+		return {"why": why2}
+	return {"grid": 0, "cells": "", "notes": notes}
+
+
+static func _lines_of(body: Dictionary) -> int:
+	return body.cells.length() if body.grid != 0 else body.notes.size()
+
+
+static func _body_of(p: Dictionary) -> Dictionary:
+	return {"grid": p.grid, "cells": p.cells, "notes": p.notes.duplicate(true)}
 
 
 static func _pattern(d: TkcDoc, op: Dictionary) -> Dictionary:
@@ -341,10 +388,9 @@ static func _pattern(d: TkcDoc, op: Dictionary) -> Dictionary:
 			return _no("pattern %s is used %d times: unuse it first" % [pname, p.uses.size()])
 		d.patterns.remove_at(idx)
 		d._touch(false)
-		return _ok({"k": "pattern", "name": pname, "v": {"grid": p.grid, "cells": p.cells}, "at": idx})
-	var grid: int = op.v.grid
-	var cells: String = op.v.cells
-	var why := _cells_why(grid, cells)
+		return _ok({"k": "pattern", "name": pname, "v": _body_of(p), "at": idx})
+	var body := _body(op.v)
+	var why: String = body.get("why", "")
 	if why == "" and TkcDoc.word_form(pname) == null:
 		why = "the pattern's name cannot be written"
 	if why != "":
@@ -352,28 +398,30 @@ static func _pattern(d: TkcDoc, op: Dictionary) -> Dictionary:
 	if idx < 0:
 		if d.patterns.size() >= TkcCheck.PATTERN_CAP:
 			return _no("a chart may have %d patterns" % TkcCheck.PATTERN_CAP)
-		if _cell_total(d) + cells.length() > TkcCheck.CELL_CAP:
-			return _no("the patterns may have %d cells in all" % TkcCheck.CELL_CAP)
+		if _cell_total(d) + _lines_of(body) > TkcCheck.CELL_CAP:
+			return _no("the patterns may have %d cells and note lines in all" % TkcCheck.CELL_CAP)
 		var at := clampi(int(op.get("at", d.patterns.size())), 0, d.patterns.size())
-		d.patterns.insert(at, {"name": pname, "grid": grid, "cells": cells, "uses": []})
+		d.patterns.insert(at, TkcDoc.make_pattern(pname, body.grid, body.cells, body.notes))
 		d._touch(false)
 		return _ok({"k": "pattern", "name": pname, "v": null})
 	var p2: Dictionary = d.patterns[idx]
-	if _cell_total(d) - p2.cells.length() + cells.length() > TkcCheck.CELL_CAP:
-		return _no("the patterns may have %d cells in all" % TkcCheck.CELL_CAP)
-	var old := {"grid": p2.grid, "cells": p2.cells}
-	if p2.grid == grid and p2.cells == cells:
+	if _cell_total(d) - TkcDoc.pattern_lines(p2) + _lines_of(body) > TkcCheck.CELL_CAP:
+		return _no("the patterns may have %d cells and note lines in all" % TkcCheck.CELL_CAP)
+	var old := _body_of(p2)
+	if TkcDoc._same(old, body):
 		return _ok({"k": "pattern", "name": pname, "v": old})
-	p2.grid = grid
-	p2.cells = cells
+	p2.grid = body.grid
+	p2.cells = body.cells
+	p2.notes = body.notes
 	if not p2.uses.is_empty():  # its uses follow: every one of them must still fit
 		d._xp_ok = false
 		why = d.structure_why()
 		if why != "":
 			p2.grid = old.grid
 			p2.cells = old.cells
+			p2.notes = old.notes
 			d._xp_ok = false
-			return _no(why)
+			return _no("pattern %s would not fit where it is used: %s" % [pname, why])
 	d._touch(false)
 	return _ok({"k": "pattern", "name": pname, "v": old})
 
@@ -439,22 +487,65 @@ static func _use(d: TkcDoc, op: Dictionary) -> Dictionary:
 	if total >= TkcCheck.USE_CAP:
 		return _no("a chart may have %d uses" % TkcCheck.USE_CAP)
 	if not TkcCheck.expand_use(p, at, d.beats_table(), temp, 0, err):
-		return _no(err.text)
+		return _no("pattern %s used at %s runs past bar %d" % [op.name, TkcPos.text(at), TkcPos.BAR_CAP - 1]
+			if err.text.contains("measures") else err.text)
 	d._ensure_xp()
 	if d.notes.size() + d._xp.size() + temp.size() > TkcCheck.NOTE_CAP:
 		return _no("the chart has the most notes it may (%d)" % TkcCheck.NOTE_CAP)
-	for n in temp:
-		var i := TkcPos.lower_bound(d.notes, "pos", n.pos)
-		if i < d.notes.size() and TkcPos.cmp(d.notes[i].pos, n.pos) == 0:
-			return _no("the pattern's note at %s lands on a note" % TkcPos.text(n.pos))
-		why = _spot_why(d, n.pos, i)
-		if why != "":
-			return _no(why)
+	why = fit_why(d, temp, "pattern %s used at %s" % [op.name, TkcPos.text(at)])
+	if why != "":
+		return _no(why)
 	p.uses.insert(k, at)
 	for n in temp:
 		d._xp.insert(TkcPos.upper_bound(d._xp, "pos", n.pos), n)
 	d._touch(false)
 	return _ok(inv)
+
+
+## Why the notes `temp` (a use's, each {pos, kind, end, hits}) cannot join the chart's written
+## and pattern notes, or "": two on one spot, one inside a roll or balloon, or a roll or balloon
+## over a note (a note exactly at a roll's end is fine). `who` starts the message.
+static func fit_why(d: TkcDoc, temp: Array, who: String) -> String:
+	d._ensure_xp()
+	var cand := temp.duplicate()
+	TkcPos.sort_by(cand, "pos")
+	for i in cand.size():
+		var n: Dictionary = cand[i]
+		var at := TkcPos.text(n.pos)
+		if i > 0:  # against its own notes first
+			var m: Dictionary = cand[i - 1]
+			if TkcPos.cmp(m.pos, n.pos) == 0:
+				return "%s: two of its notes land on %s" % [who, at]
+			if m.kind >= 4 and TkcPos.cmp(n.pos, m.end) < 0:
+				return "%s: its roll or balloon at %s covers its own note at %s" % [
+					who, TkcPos.text(m.pos), at]
+		var why := _lands_why(d.notes, n, "the note written at", who)
+		if why == "":
+			why = _lands_why(d._xp, n, "a note of a pattern at", who)
+		if why != "":
+			return why
+	return ""
+
+
+## `list` (sorted by pos: the written notes, or the pattern notes) against one note `n`.
+static func _lands_why(list: Array, n: Dictionary, what: String, who: String) -> String:
+	var at := TkcPos.text(n.pos)
+	var i := TkcPos.lower_bound(list, "pos", n.pos)
+	if i < list.size() and TkcPos.cmp(list[i].pos, n.pos) == 0:
+		return "%s: its note at %s would land on %s %s%s" % [who, at, what, at, _src(list[i])]
+	if i > 0 and list[i - 1].kind >= 4 and TkcPos.cmp(list[i - 1].end, n.pos) > 0:
+		return "%s: its note at %s would be inside the roll or balloon at %s%s" % [
+			who, at, TkcPos.text(list[i - 1].pos), _src(list[i - 1])]
+	if n.kind >= 4:
+		var j := TkcPos.upper_bound(list, "pos", n.pos)
+		if j < list.size() and TkcPos.cmp(list[j].pos, n.end) < 0:
+			return "%s: its roll or balloon at %s would cover the note at %s%s" % [
+				who, at, TkcPos.text(list[j].pos), _src(list[j])]
+	return ""
+
+
+static func _src(n: Dictionary) -> String:
+	return " (pattern %s, used at %s)" % [n.src, TkcPos.text(n.at)] if n.has("src") else ""
 
 
 ## Takes a use's notes out of the pattern notes.

@@ -39,6 +39,8 @@ var _cells := 0  ## every pattern cell read, also those of a pattern that failed
 var _uses: Array = []
 var _notes: Array = []
 var _notes_open := false
+var _end_bar = null  ## the `end BAR` line
+var _block = null  ## inside `pattern NAME` .. `end`: {name, line, notes, ok}, else null
 
 var _w := PackedStringArray()  ## the words of the line being read
 var _q: Array = []  ## whether each was written "quoted"
@@ -90,6 +92,8 @@ func _run(bytes: PackedByteArray) -> Dictionary:
 			_command_line(line)
 	if _header_open:
 		_header_close()
+	if _block != null:
+		_err.fail(_block.line, "the pattern %s has no 'end'" % _block.name)
 	# 3. what needs the whole file
 	var c := {"meters": _meters, "tempos": _tempos, "scrolls": _scrolls, "barlines": _barlines,
 		"gogos": _gogos, "notes": _notes, "patterns": _patterns, "uses": _uses,
@@ -101,7 +105,7 @@ func _run(bytes: PackedByteArray) -> Dictionary:
 
 
 func _failed() -> Dictionary:
-	return {"ok": false, "doc": null, "line": _err.line, "why": _err.text}
+	return {"ok": false, "doc": null, "line": 0 if _err.is_cap else _err.line, "why": _err.text}
 
 
 # ---------- bytes and lines ----------
@@ -212,21 +216,28 @@ func _clean(raw: String) -> String:
 
 ## The words of a line: runs of spaces and tabs split, "..." keeps its spaces.
 func _tokenize(line: String) -> void:
-	_w = PackedStringArray()
-	_q = []
+	var t := words(line)
+	_w = t.w
+	_q = t.q
 	_at = 0
+
+
+## {w: the words (PackedStringArray), q: whether each was written "quoted"} of a cleaned line.
+static func words(line: String) -> Dictionary:
+	var w := PackedStringArray()
+	var q: Array = []
 	if not line.contains("\""):
-		for w in line.replace("\t", " ").split(" ", false):
-			_w.append(w)
-			_q.append(false)
-		return
+		for x in line.replace("\t", " ").split(" ", false):
+			w.append(x)
+			q.append(false)
+		return {"w": w, "q": q}
 	var i := 0
 	var n := line.length()
 	while true:
 		while i < n and (line[i] == " " or line[i] == "\t"):
 			i += 1
 		if i >= n:
-			return
+			break
 		var quoted := line[i] == "\""
 		if quoted:
 			i += 1
@@ -237,10 +248,11 @@ func _tokenize(line: String) -> void:
 			if not quoted and (line[i] == " " or line[i] == "\t"):
 				break
 			i += 1
-		_w.append(line.substr(from, i - from))
-		_q.append(quoted)
+		w.append(line.substr(from, i - from))
+		q.append(quoted)
 		if quoted and i < n:
 			i += 1
+	return {"w": w, "q": q}
 
 
 # ---------- errors ----------
@@ -502,6 +514,9 @@ func _command_line(line: String) -> void:
 	_tokenize(line)
 	var first := _w[0] if _w.size() > 0 else ""
 	_at = 1
+	if _block != null:
+		_block_line(first)
+		return
 	if _notes_open:
 		if first.length() > 0 and first.unicode_at(0) >= 48 and first.unicode_at(0) <= 57:
 			_note(first)
@@ -514,6 +529,8 @@ func _command_line(line: String) -> void:
 		_event_line(first)
 	elif first == "meter":
 		_meter()
+	elif first == "end":
+		_end_line()
 	elif first == "gogo":
 		_gogo()
 	elif first == "section":
@@ -596,6 +613,20 @@ func _meter() -> void:
 		_meters.append({"bar": bar, "num": num, "den": den, "line": _line})
 
 
+## `end BAR` (at most one)
+func _end_line() -> void:
+	var w = _need("missing bar")
+	if w == null:
+		return
+	var bar := _bar(w)
+	if bar < 0 or not _last():
+		return
+	if _end_bar != null:
+		_fail("the end line is there twice")
+		return
+	_end_bar = bar
+
+
 ## `gogo POS - POS`
 func _gogo() -> void:
 	if _gogos.size() >= TkcCheck.GOGO_CAP:
@@ -658,8 +689,8 @@ func _section() -> void:
 	_sections.append({"label": label, "from": from, "to": to, "line": _line})
 
 
-## `pattern NAME GRID CELLS...`: GRID is 1/N, the cells are d k D K . and | between them means
-## nothing
+## `pattern NAME GRID CELLS...` (the short form: GRID is 1/N, the cells are d k D K . and | between
+## them means nothing) or `pattern NAME` (the block form: note lines follow, then `end`)
 func _pattern() -> void:
 	if _patterns.size() >= TkcCheck.PATTERN_CAP:
 		_fail_cap("patterns", TkcCheck.PATTERN_CAP)
@@ -667,13 +698,19 @@ func _pattern() -> void:
 	var pname = _need("missing pattern name")
 	if pname == null:
 		return
+	if pname == "":
+		_fail("the pattern's name is empty")
+		_block_if_alone(pname, false)
+		return
 	for p in _patterns:
 		if p.name == pname:
 			_fail("the pattern is defined twice", pname)
+			_block_if_alone(pname, false)
 			return
-	var w = _need("missing grid 1/N")
-	if w == null:
+	if _at >= _w.size():  # the block form
+		_block = {"name": pname, "line": _line, "notes": [], "ok": true}
 		return
+	var w = _need("missing grid 1/N")
 	var n := -1
 	if (w as String).begins_with("1/"):
 		n = _digits(w.substr(2), 2)
@@ -697,7 +734,45 @@ func _pattern() -> void:
 	if cells == "":
 		_fail("the pattern has no cells")
 		return
-	_patterns.append({"name": pname, "grid": n, "cells": cells, "line": _line})
+	_patterns.append({"name": pname, "grid": n, "cells": cells, "notes": TkcBlock.from_cells(n, cells),
+		"line": _line})
+
+
+## A refused `pattern NAME` line that is a block's first still opens the block, so that its
+## lines are read as the block's (the first error is the one that counts).
+func _block_if_alone(pname: String, ok: bool) -> void:
+	if _at >= _w.size():
+		_block = {"name": pname, "line": _line, "notes": [], "ok": ok}
+
+
+## A line inside a block: a note line (`OFF TYPE [ARGS]`) or `end`.
+func _block_line(first: String) -> void:
+	if first == "end":  # closes the block, whatever else the line says
+		var clean := _last()
+		if clean and _block.ok and _block.notes.is_empty():
+			_fail("the pattern has no notes")
+			clean = false
+		if clean and _block.ok:
+			var notes: Array = TkcBlock.sorted(_block.notes)
+			_patterns.append({"name": _block.name, "grid": 0, "cells": "", "notes": notes,
+				"line": _block.line})
+		_block = null
+		return
+	if first.length() == 0 or first.unicode_at(0) < 48 or first.unicode_at(0) > 57:
+		_fail("only note lines and 'end' may follow 'pattern %s'" % _block.name, first)
+		_block.ok = false
+		return
+	var r := TkcBlock.parse_note(_w)
+	if r.has("why"):
+		_fail(r.why)
+		_block.ok = false
+		return
+	if _cells >= TkcCheck.CELL_CAP:
+		_fail_cap("pattern cells", TkcCheck.CELL_CAP)
+		_block.ok = false
+		return
+	_cells += 1
+	_block.notes.append(r.note)
 
 
 ## `use NAME POS [POS...]`
@@ -769,6 +844,7 @@ func _doc() -> TkcDoc:
 	for field in _h:
 		d.set(field, _h[field])
 	d.extras = _extras
+	d.end_bar = _end_bar
 	for t in _tempos:
 		d.tempos.append({"pos": t.pos, "bpm": TkcDoc.norm_decimal(t.bpm)})
 	for s in _scrolls:
@@ -787,7 +863,8 @@ func _doc() -> TkcDoc:
 	var uses := {}
 	for p in _patterns:
 		uses[p.name] = []
-		d.patterns.append({"name": p.name, "grid": p.grid, "cells": p.cells, "uses": uses[p.name]})
+		d.patterns.append({"name": p.name, "grid": p.grid, "cells": p.cells, "notes": p.notes,
+			"uses": uses[p.name]})
 	for u in _uses:
 		uses[u.name].append(u.pos)
 	for p in d.patterns:
