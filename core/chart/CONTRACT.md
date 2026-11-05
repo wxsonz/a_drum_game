@@ -69,11 +69,15 @@ Work on bytes. Godot's text rules, as measured:
   `.tkc` place bar 1 at the same audio time. Notes come out in time order
   with t, end, bpm, scroll, m (bar), gogo, kind, count (balloon HITS);
   g = -1, br = none (no branches in version 1); one measure per bar with
-  its t, bpm, scroll, m, gogo; barline off hides measures from POS on as
-  TJA's `#BARLINEOFF` does.
+  its t, bpm, scroll, m, gogo, for bars 1 .. the last bar holding a note's
+  start or a roll's or balloon's end (bar 1 only with no notes); end_s is
+  the time after the last measure, as for TJA. `barline` lines are checked
+  but change nothing (the TJA reader ignores `#BARLINEOFF` the same way).
 - **B9** Every rule of CHART_FORMAT.md is checked; the first broken one
   refuses init with `chart.tkc: line N: <what>` (e.g. `chart.tkc: line 14:
-  two notes at 9:2`). Header checks the core can't make (the audio file
+  two notes at 9:2`), N as CHART_FORMAT.md 6b says; only N and the
+  `two notes at` words are fixed. Cap refusals have no line:
+  `chart.tkc: course 'Oni' has more than 20480 notes`. Header checks the core can't make (the audio file
   and its SHA-256) are the engine side's. Caps as B4, named the same way
   with `chart.tkc`.
 - **B10** The same chart written as `.tkc` and as `.tja` (the maker's TJA

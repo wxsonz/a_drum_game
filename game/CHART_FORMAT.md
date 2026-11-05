@@ -52,7 +52,7 @@ A position is `BAR:BEAT` or `BAR:BEAT+NUM/DEN`:
 | `meter BAR NUM/DEN` | from bar BAR on, NUM beats of 1/DEN (default `4/4`). Bar starts only. |
 | `scroll POS X` | from POS on, scroll speed X (decimal > 0, default 1) |
 | `gogo POS - POS` | go-go time from the first position up to (not including) the second |
-| `barline POS off` / `barline POS on` | hide / show barlines from POS on (default on) |
+| `barline BAR off` / `barline BAR on` | hide / show barlines from bar BAR on (default on; bar starts only). Version 1 checks and keeps it for the maker and the converters; the core does not act on it (its TJA reader ignores `#BARLINEOFF` too) |
 
 **A beat** is one note of the bar's meter denominator (a 1/DEN note): bar
 `B` has NUM beats. **BPM counts quarter notes**, as in TJA and osu!, so one
@@ -84,6 +84,30 @@ starts, or a note inside a roll or balloon: errors.
   there). Every use is linked: changing the pattern changes them all.
 - The notes a file plays are the `notes` lines plus every use expanded.
   An expanded note that lands on another note, or inside a roll: error.
+
+## 6b. Strictness (decided 2026-11-05; each is an error unless it says OK)
+- A header key written twice; two patterns with one name; two timing lines
+  of the same kind at one position; `gogo` with its end at or before its
+  start, or two `gogo` ranges that overlap; a section with a reversed range
+  or an empty label; HITS above 4294967295; `rate` 0 or below; numbers in
+  exponent form (`1e2`: plain decimals only).
+- After the `notes` line only note lines may follow (timing, `pattern`,
+  `use`, `section` lines go before it).
+- Text values may be written `"quoted"`; a `#` in a text value starts a
+  comment unless the value is quoted.
+- The first word of `source` is exactly `made`, `tja` or `osu`.
+- Pattern cells are one-character words; `|` is its own word (`d|k`:
+  error).
+- UTF-8 must be valid (no overlong forms, no surrogates).
+- OK: lines may start with blanks; timing, `pattern`, `use` and `section`
+  lines may come in any order (a position is checked against the bar's
+  meter wherever that is written); a `use` may come before its `pattern`;
+  pattern cells may run across a bar line; `notes` may have no lines; a
+  note exactly at a roll's or balloon's end.
+- Errors name a line: a missing header key names the last header line; a
+  missing `tempo` at 1:0 or a missing `notes` line names the file's last
+  line. Only the line number and that it is an error are fixed; the words
+  after `line N: ` may change (except `two notes at BAR:BEAT...`).
 
 ## 7. What the game checks when it loads a chart
 1. Line 1 is the magic line, and the version is one it reads (1).
