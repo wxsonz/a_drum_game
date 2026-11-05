@@ -56,37 +56,24 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Now (2026-11-05 06:02)
-The street-print redesign (the human chose mockup E; style kit kit-01 is
-merged). Every page is built in its own worktree (../taiko_game@<task>),
-NOT merged: the human reviews the whole set before anything merges
-(agreed). Screenshots: reports/redesign/<page>/ and reports/mockups/.
-- MERGED (the human, 2026-11-05 07:0x): all seven redesigned pages
-  (browser, run page + spots, diagnose, settings, skins, calibrate, HUD).
-- worker-2 (fumika)'s Hermes works in the MAIN checkout whatever folder it
-  starts in (twice; its hud.gd was moved into the worktree each time, the
-  last from its scratch copy hud.gd.mine). No code cards for fumika until
-  that is fixed.
-- The postman now holds a card for a limited agent (it lost two QA runs
-  once by restarting them).
-- AFTER the redesign (the human, 2026-11-05): build the chart maker as the
-  human proposed (BPM + offset first; canvas rows of 8 bars; snap lines
-  1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16; pattern brush whose spacing is the
-  snap, with a ghost at the cursor; a radial brush picker near the cursor
-  on a key; section labels; copy/paste and linked "blueprint" rows; test
-  play; export TJA, osu! .osu and lazer .osz). Take layout and UX
-  inspiration from the osu!lazer editor (the human is comfortable with
-  it), but the human's mapping method stays: it is more efficient. Still
-  to settle with the human: the scroll/modifier mapping (proposed: wheel
-  scroll, Ctrl+wheel snap + keys 1-8, hold Q radial with the wheel
-  switching rings, right click delete).
-- Also later (the human, 2026-11-05): open .osz / .osu taiko maps so the game
-  plays osu! taiko maps (decide at the top: convert to the core's chart
-  input at load, or teach core/chart a second format; G-004 says TJA), and
-  a stylized source STAMP on the song's poster (top right): where the
-  chart comes from (the TJA library, osu!, the chart maker...). Our own
-  stamp-style marks in the street-print look, not the games' logos.
-- Lesson: don't put every QA and Sonnet worker on claude-b; spread them.
+## Now (2026-11-05 15:18)
+The redesign is merged (587dd30). Next: our chart format .tkc (G-006,
+game/CHART_FORMAT.md) and the chart maker, in phases:
+- A. Reading .tkc
+  - chart-tkc: qa-1 writes tests/chart/ from core/chart B7-B10 while
+    worker-4 builds the reader in core/chart/ (same worktree). started
+  - tkc-io (after chart-tkc): the bridge and tools/run pass chart.tkc
+  - tkc-library (after tkc-io): the browser finds charts by their first
+    line, checks metadata + audio SHA-256, lists each as a difficulty
+- B. The maker (scripts/maker/, street-print, osu!lazer-like frame, the
+  human's method): maker-entry (worker-1, started: special button +
+  right-click menu on a song + library/ link in settings), then canvas,
+  brush (radial on hold Q), structure (sections, linked patterns), test
+  play, export TJA / .osu / .osz, import TJA / .osz.
+- Keys agreed: wheel scroll, Ctrl+wheel + 1-8 snap, hold Q radial (wheel
+  switches rings), F swaps don/ka, right click deletes.
+- library/ -> ../taiko_library is linked in (git-ignored, team/shared).
+- worker-2 (fumika): no code cards (it works in the main checkout).
 
 ## Known problems
 - Two old print-only tests were already broken before the conversion and
