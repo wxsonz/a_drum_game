@@ -7,6 +7,7 @@
 # include <stddef.h>
 # include <stdint.h>
 # include "core.h"
+# include "lib/lib_arena.h"
 # include "state/state_chart.h"
 
 /* a piece of the chart file's bytes */
@@ -122,5 +123,204 @@ void	chart_err_uint(t_core_error *err, uint32_t value);
 void	chart_build_start(t_chart_build *b);
 void	chart_build_line(t_chart_build *b, t_chart_span line);
 void	chart_build_finish(t_chart_build *b);
+
+/* ---- the .tkc reader (game/CHART_FORMAT.md, B7-B10) ---- */
+
+/* what one chart.tkc may hold besides its notes: scratch caps of the
+   reader, named in an error as B9 names the others */
+# define TKC_TEMPO_CAP 2048
+# define TKC_SCROLL_CAP 2048
+# define TKC_BARLINE_CAP 1024
+# define TKC_GOGO_CAP 1024
+# define TKC_SECTION_CAP 256
+# define TKC_PATTERN_CAP 256
+# define TKC_CELL_CAP 16384
+# define TKC_USE_CAP 4096
+/* a meter's NUM and DEN, and a bar number's digits */
+# define TKC_METER_MAX 1000
+
+/* an exact position: BAR:BEAT+NUM/DEN. num 0 means no fraction (den 1).
+   A pattern's cells may make a den past 192 (a lcm), never past 3072 */
+typedef struct s_tkc_pos
+{
+	uint32_t	bar;
+	uint32_t	beat;
+	uint32_t	num;
+	uint32_t	den;
+}	t_tkc_pos;
+
+/* a note as written (or expanded), before the sort and the times */
+typedef struct s_tkc_note
+{
+	t_tkc_pos	pos;
+	t_tkc_pos	end;
+	uint32_t	line;
+	uint32_t	count;
+	uint8_t		kind;
+	uint8_t		has_end;
+}	t_tkc_note;
+
+/* tempo, scroll and barline lines. For a tempo, q and t are its place in
+   quarter notes and seconds, worked out once the meters are known */
+typedef struct s_tkc_event
+{
+	t_tkc_pos	pos;
+	double		value;
+	double		q;
+	double		t;
+	uint32_t	line;
+	uint8_t		on;
+}	t_tkc_event;
+
+typedef struct s_tkc_range
+{
+	t_tkc_pos	from;
+	t_tkc_pos	to;
+	uint32_t	line;
+}	t_tkc_range;
+
+typedef struct s_tkc_meter
+{
+	uint32_t	bar;
+	uint32_t	num;
+	uint32_t	den;
+	uint32_t	line;
+}	t_tkc_meter;
+
+typedef struct s_tkc_section
+{
+	uint32_t	from;
+	uint32_t	to;
+	uint32_t	line;
+}	t_tkc_section;
+
+typedef struct s_tkc_pattern
+{
+	t_chart_span	name;
+	uint32_t		grid;
+	uint32_t		cell_first;
+	uint32_t		cell_count;
+	uint32_t		line;
+}	t_tkc_pattern;
+
+typedef struct s_tkc_use
+{
+	t_chart_span	name;
+	t_tkc_pos		pos;
+	uint32_t		line;
+}	t_tkc_use;
+
+/* one bar: its meter, and where it starts in quarter notes */
+typedef struct s_tkc_bar
+{
+	uint32_t	num;
+	uint32_t	den;
+	double		q;
+}	t_tkc_bar;
+
+/* a word of a line; a quoted one has its quotes gone */
+typedef struct s_tkc_word
+{
+	t_chart_span	span;
+	bool			quoted;
+}	t_tkc_word;
+
+typedef enum e_tkc_posr
+{
+	TKC_POS_OK,
+	TKC_POS_FORMAT,
+	TKC_POS_BAR_ZERO,
+	TKC_POS_BAR_CAP,
+	TKC_POS_FRACTION,
+	TKC_POS_LOWEST
+}	e_tkc_posr;
+
+/* one chart.tkc being read: the header values the core needs, and every
+   list the lines fill. All arrays live in the arena (no malloc) */
+typedef struct s_tkc
+{
+	t_core_error	*err;
+	bool			failed;
+	uint32_t		err_line;
+	uint32_t		line;
+	uint32_t		last_line;
+	uint32_t		head_line;
+	bool			header_open;
+	bool			notes_open;
+	uint32_t		seen;
+	int64_t			rate;
+	int64_t			offset;
+	uint8_t			kind;
+	t_chart_span	level;
+	t_tkc_note		*notes;
+	t_tkc_event		*tempos;
+	t_tkc_event		*scrolls;
+	t_tkc_event		*barlines;
+	t_tkc_range		*gogos;
+	t_tkc_meter		*meters;
+	t_tkc_section	*sections;
+	t_tkc_pattern	*patterns;
+	t_tkc_use		*uses;
+	char			*cells;
+	t_tkc_bar		*bars;
+	uint32_t		note_count;
+	uint32_t		tempo_count;
+	uint32_t		scroll_count;
+	uint32_t		barline_count;
+	uint32_t		gogo_count;
+	uint32_t		meter_count;
+	uint32_t		section_count;
+	uint32_t		pattern_count;
+	uint32_t		use_count;
+	uint32_t		cell_count;
+}	t_tkc;
+
+/* the arrays a parsed chart.tkc is handed on in (what a reader sees) */
+typedef struct s_tkc_out
+{
+	t_chart_course	*course;
+	t_chart_note	*notes;
+	t_chart_measure	*measures;
+	t_chart_group	*groups;
+}	t_tkc_out;
+
+/* chart.c: the .tkc reader, when chart.tkc was the file passed */
+bool	chart_tkc_init(t_chart *chart, const t_core_file *file,
+			t_arena *arena, t_core_error *err);
+
+/* chart_tkc_text.c: errors, words, numbers, positions */
+void		tkc_fail(t_tkc *t, uint32_t line, const char *what,
+				const t_chart_span *word);
+void		tkc_fail_pos(t_tkc *t, uint32_t line, const char *what,
+				const t_tkc_pos *pos);
+void		tkc_fail_cap(t_tkc *t, uint32_t line, const char *what,
+				uint32_t cap);
+const char	*tkc_kind_name(uint8_t kind);
+t_chart_span	tkc_lit(const char *text);
+bool		tkc_is(t_chart_span span, const char *text);
+bool		tkc_clean(t_tkc *t, t_chart_span raw, t_chart_span *out);
+bool		tkc_word(t_chart_scan *scan, t_tkc_word *word);
+bool		tkc_uint(t_chart_span span, size_t digits, uint64_t *out);
+bool		tkc_int(t_chart_span span, int64_t *out);
+bool		tkc_decimal(t_chart_span span, double *out);
+bool		tkc_pos(t_tkc *t, t_chart_span word, t_tkc_pos *out);
+int			tkc_pos_cmp(const t_tkc_pos *a, const t_tkc_pos *b);
+bool		tkc_pos_step(const t_tkc *t, const t_tkc_pos *from,
+				uint32_t i, uint32_t grid, t_tkc_pos *out);
+
+/* chart_tkc_head.c: the header lines */
+bool	tkc_header_shaped(t_chart_span line);
+void	tkc_header_line(t_tkc *t, t_chart_span line);
+void	tkc_header_close(t_tkc *t);
+
+/* chart_tkc_line.c: the lines after the header */
+void	tkc_line(t_tkc *t, t_chart_span line);
+
+/* chart_tkc_fix.c: what is checked and made once every line is read */
+bool	tkc_fix(t_tkc *t);
+
+/* chart_tkc_emit.c: the times, and the chart.* arrays */
+double	tkc_time(const t_tkc *t, const t_tkc_pos *pos);
+void	tkc_emit(t_tkc *t, const t_tkc_out *out);
 
 #endif

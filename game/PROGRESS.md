@@ -60,8 +60,7 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 The redesign is merged (587dd30). Next: our chart format .tkc (G-006,
 game/CHART_FORMAT.md) and the chart maker, in phases:
 - A. Reading .tkc
-  - chart-tkc: qa-1 writes tests/chart/ from core/chart B7-B10 while
-    worker-4 builds the reader in core/chart/ (same worktree). started
+  - chart-tkc: DONE (reader + 30 tests merged)
   - tkc-io (after chart-tkc): the bridge and tools/run pass chart.tkc
   - tkc-library (after tkc-io): the browser finds charts by their first
     line, checks metadata + audio SHA-256, lists each as a difficulty

@@ -75,8 +75,9 @@ static bool	chart_alloc(t_chart_reader *r, t_arena *arena)
 	return (true);
 }
 
-/* 3. the file named chart.tja, wherever it stands in the list */
-static const t_core_file	*chart_file(const t_core_config *cfg)
+/* 3. the file with a name, wherever it stands in the list */
+static const t_core_file	*chart_file(const t_core_config *cfg,
+								const char *name)
 {
 	uint32_t	i;
 
@@ -86,7 +87,7 @@ static const t_core_file	*chart_file(const t_core_config *cfg)
 	{
 		if (cfg->files[i].name == NULL)
 			continue ;
-		if (strcmp(cfg->files[i].name, "chart.tja") == 0)
+		if (strcmp(cfg->files[i].name, name) == 0)
 			return (&cfg->files[i]);
 	}
 	return (NULL);
@@ -361,12 +362,22 @@ bool	chart_init(t_chart *chart, const t_core_config *cfg, t_arena *arena,
 {
 	t_chart_reader		r;
 	const t_core_file	*file;
+	const t_core_file	*tkc;
 	t_chart_span		text;
 
 	chart_err_clear(err);
 	memset(chart, 0, sizeof *chart);
-	/* 1. the file, or why there is none (B4) */
-	file = chart_file(cfg);
+	/* 1. the file, or why there is none (B4); chart.tkc has a reader of
+	   its own (B7), and the two together are refused */
+	file = chart_file(cfg, "chart.tja");
+	tkc = chart_file(cfg, "chart.tkc");
+	if (file != NULL && tkc != NULL)
+	{
+		chart_fail_text(err, "chart: both chart.tja and chart.tkc");
+		return (false);
+	}
+	if (tkc != NULL)
+		return (chart_tkc_init(chart, tkc, arena, err));
 	if (file == NULL)
 	{
 		chart_fail_text(err, "chart.tja: missing");

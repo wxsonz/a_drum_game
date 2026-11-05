@@ -48,9 +48,9 @@ A position is `BAR:BEAT` or `BAR:BEAT+NUM/DEN`:
 ## 4. Timing map (lines anywhere after the header)
 | Line | Meaning |
 |---|---|
-| `tempo POS BPM` | from POS on, BPM beats a minute (decimal > 0). Required at `1:0`. |
+| `tempo POS BPM` | from POS on, BPM quarter notes a minute (decimal, 0.000001..1000000). Required at `1:0`. |
 | `meter BAR NUM/DEN` | from bar BAR on, NUM beats of 1/DEN (default `4/4`). Bar starts only. |
-| `scroll POS X` | from POS on, scroll speed X (decimal > 0, default 1) |
+| `scroll POS X` | from POS on, scroll speed X (decimal, 0.000001..1000000, default 1) |
 | `gogo POS - POS` | go-go time from the first position up to (not including) the second |
 | `barline BAR off` / `barline BAR on` | hide / show barlines from bar BAR on (default on; bar starts only). Version 1 checks and keeps it for the maker and the converters; the core does not act on it (its TJA reader ignores `#BARLINEOFF` too) |
 
