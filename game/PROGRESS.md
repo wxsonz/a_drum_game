@@ -61,8 +61,8 @@ The redesign is merged (587dd30). Next: our chart format .tkc (G-006,
 game/CHART_FORMAT.md) and the chart maker, in phases:
 - A. Reading .tkc
   - chart-tkc: DONE (reader + 30 tests merged)
-  - tkc-io (after chart-tkc): the bridge and tools/run pass chart.tkc
-  - tkc-library (after tkc-io): the browser finds charts by their first
+  - tkc-io (worker-3, started): the bridge and tools/run pass chart.tkc
+  - tkc-library (worker-1, started): the browser finds charts by their first
     line, checks metadata + audio SHA-256, lists each as a difficulty
 - B. The maker (scripts/maker/, street-print, osu!lazer-like frame, the
   human's method): maker-entry (worker-1, started: special button +
