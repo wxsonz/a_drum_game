@@ -84,11 +84,10 @@ TJA import: 10183/10220 library courses (conv-end; was 9101): open rolls
 fumika stayed in its worktree on conv-end: trial passed.
 Exports write each note's curve speed; P1/P2 balloons follow the core
 (conv-curves). The maker writes every decimal in its shortest exact form
-and reads like the core (tkc-decimals: 101025 library decimals exact).
+and reads like the core (tkc-decimals: 101025 library decimals exact);
+tja.gd and typed numbers read correctly rounded too (tja-numbers, scan +3.7%).
 Running (worktrees ../taiko_game@<task>):
-- tja-numbers (worker-2 fumika): tja.gd and the maker's typed numbers read
-  decimals correctly rounded (TkcNum.parse), as the core does; to_float was
-  1 ulp off for 50 library numbers. Startup scan must not slow down.
+(nothing running: waiting for the human to try the maker)
 Next, in order:
 1. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
