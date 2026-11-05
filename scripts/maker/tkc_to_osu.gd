@@ -14,6 +14,12 @@ extends RefCounted
 ## `meter` are uninherited timing points, `scroll` inherited ones (beat length -100/X), `gogo`
 ## the kiai flag. A meter that is not a whole number of quarter notes cannot be written: osu!'s
 ## meter counts quarter notes in a bar.
+##
+## The notes are the ones the chart plays (`TkcDoc.expanded`: the written notes plus every use
+## of a pattern), never the patterns themselves. `end BAR` (CHART_FORMAT 4) cannot be a note:
+## osu! stops the play at its last object, so the empty bars are carried by one more
+## uninherited timing point at the position just after the chart's bars, with the tempo and
+## meter the chart has there. It changes no note and no time; it says where the chart ended.
 
 const FORMAT := 14
 const SM := 1.4  ## SliderMultiplier: 100 * SM osu! pixels per beat at scroll 1
@@ -198,6 +204,12 @@ static func _points(d: TkcDoc, warnings: Array) -> Array:
 			continue  ## the tempo point at this bar writes its meter too
 		raw.append({"pos": pos, "bl": 60000.0 / d.bpm_at(pos),
 			"meter": _meter_of(d, m.bar, warnings), "uninh": true})
+	# the `end` line: one more point where the chart's bars end, so the timing map runs to
+	# the chart's end, empty bars and all (osu! itself stops the play at the last note)
+	var tail := _end_pos(d)
+	if not TkcPos.is_none(tail):
+		raw.append({"pos": tail, "bl": 60000.0 / d.bpm_at(tail),
+			"meter": _meter_of(d, tail.x, warnings), "uninh": true})
 	for s in d.scrolls:
 		raw.append({"pos": s.pos, "bl": -100.0 / s.x, "meter": 4, "uninh": false})
 	for g in d.gogos:
@@ -229,6 +241,20 @@ static func _has_tempo_at(d: TkcDoc, pos: Vector4i) -> bool:
 		if TkcPos.cmp(t.pos, pos) == 0:
 			return true
 	return false
+
+
+## Where the chart's bars end when `end` is set: the first position after them, or NONE when
+## that is not past every note (the chart already plays that far) or cannot be written.
+static func _end_pos(d: TkcDoc) -> Vector4i:
+	if d.end_bar == null or d.end_bar + 1 >= TkcPos.BAR_CAP:
+		return TkcPos.NONE
+	var p := Vector4i(d.end_bar + 1, 0, 0, 1)
+	var last := TkcPos.START
+	for n in d.expanded():
+		var q: Vector4i = n.end if n.kind >= TkcCheck.KIND_ROLL else n.pos
+		if TkcPos.cmp(q, last) > 0:
+			last = q
+	return TkcPos.NONE if TkcPos.cmp(p, last) <= 0 else p
 
 
 static func _meter_of(d: TkcDoc, bar: int, warnings: Array) -> int:
