@@ -7,12 +7,13 @@ extends Control
 ##   D/K or ↑↓ move (hold to scroll), PgUp/PgDn jump, F/J or Enter play, ←→ course,
 ##   / search, M pause / resume the preview, 1-9 0 toggle star filters, C category,
 ##   P in practice only, Tab sort, Backspace clear filters, H progress, G diagnose, S skins,
-##   F1 all keys, F2 calibrate, F4 settings, Ctrl+↑↓ practice speed.
-## Everything also has a button: the filters are menus, the row of icons under the list is the other screens, a hover
-## shows what a button does and its key. The density bar seeks the preview.
+##   E the chart maker, F1 all keys, F2 calibrate, F4 settings, Ctrl+↑↓ practice speed.
+## Everything also has a button: the filters are menus, the row of icons under the list is the other screens, the
+## paper slip pasted beside it is the chart maker; a hover shows what a button does and its key.
+## The density bar seeks the preview.
 ## Covers: covers/<song folder>/cover.jpg|.png (see covers/README.md); songs without one get a plain plate.
 ## Mouse: wheel / touchpad scrolls the songs, click a row to select it (again to play), click a course to switch,
-## click Play, click your runs for Progress.
+## click Play, click your runs for Progress, right-click a row for its own menu (see SONG_MENU).
 ##
 ## Drawing is retained: the screen is a few layers (the wall, the chrome, the list, the dock, the poster's face and its
 ## live part, the overlay of menus, tips and the key panel), and a layer's _draw runs only when its own state changed
@@ -25,6 +26,9 @@ signal settings
 signal skins
 signal progress(song: Dictionary, course: String)
 signal diagnose(song: Dictionary, course: String)
+## The chart maker was asked for: a song (from its right-click menu) or null (the slip, or E).
+## The maker itself is not written yet; main.gd only says so.
+signal open_maker(song)
 
 const COURSES := ["Easy", "Normal", "Hard", "Oni", "Ura"]
 const SORTS := ["stars", "rating", "peak speed", "BPM", "notes", "title"]
@@ -538,6 +542,9 @@ func _input(event: InputEvent) -> void:
 			_clear_filters()
 		KEY_F2: calibrate.emit()
 		KEY_S: if not event.echo: skins.emit()
+		KEY_E:
+			if not event.echo:
+				open_maker.emit(null)  # the chart maker: no song, it starts empty
 		KEY_G:
 			if not event.echo:
 				var cur_g = _selected()
@@ -565,7 +572,7 @@ func _input(event: InputEvent) -> void:
 
 ## The layer a kind of hit lives in: a hover redraws that layer only.
 const HOVER_LAYER := {"row": "wv", "bar": "wv", "pause": "dk", "chip": "pf", "play": "pf", "speed": "pf", "history": "pf",
-	"seek": "pd", "item": "ov", "menu": "ch", "nav": "ch", "practice": "ch", "clear": "ch", "search": "ch", "search_clear": "ch", "group": "ch"}
+	"seek": "pd", "item": "ov", "menu": "ch", "nav": "ch", "maker": "ch", "practice": "ch", "clear": "ch", "search": "ch", "search_clear": "ch", "group": "ch"}
 
 
 func _hover_in(layer: String) -> String:
@@ -652,6 +659,9 @@ func _gui_input(event: InputEvent) -> void:
 				match h[1]:
 					"menu":
 						_open_menu(h[2], h[3])
+					"maker":
+						thumps.k.play()
+						open_maker.emit(null)  # opened from the list: no song
 					"nav":
 						match h[2]:
 							"diagnose":
@@ -706,7 +716,26 @@ func _gui_input(event: InputEvent) -> void:
 						var cur_song = _selected()
 						if cur_song:
 							progress.emit(cur_song, course)
-		accept_event()
+				accept_event()
+			MOUSE_BUTTON_RIGHT:
+				search.release_focus()
+				if _help:
+					_help = false
+					accept_event()
+					return
+				if not _menu.is_empty():  # a right click is a click outside the menu, like a left one
+					_menu = {}
+					accept_event()
+					return
+				var hr = _hit_at(event.position)
+				if hr == null or hr[1] != "row" or int(hr[2]) >= shown.size():
+					return  # (not a row: a filter may just have changed the list under the last draw)
+				if hr[2] != sel:  # the row under the mouse: its menu is about that song, so it becomes the selection
+					sel = hr[2]
+					thumps.k.play()
+					_selected_changed()
+				_open_song_menu(hr[2], event.position)
+				accept_event()
 	elif event is InputEventPanGesture:  # two-finger touchpad scroll
 		if event.ctrl_pressed:
 			return
@@ -1315,6 +1344,7 @@ func _draw_chrome() -> void:
 		UI.text(_ch, "No songs match.", Vector2(LIST_X, LIST_TOP + 60.0), 18, paper)
 		UI.text(_ch, "Backspace clears the filters.", Vector2(LIST_X, LIST_TOP + 86.0), UI.SMALL, grey)
 	_draw_group_chips()
+	_draw_maker()
 	_draw_nav()
 
 
@@ -1441,7 +1471,15 @@ func _draw_group_chips() -> void:
 
 ## the other screens, one row of icons and names under the list, right-aligned with it; hovering one shows its key
 const NAV := [["diagnose", "diagnose", "Diagnose"], ["skins", "skin", "Skins"], ["calibrate", "calibrate", "Calibrate"], ["settings", "settings", "Settings"], ["help", "help", ""]]
+## The chart maker's slip: the one paper thing on this wall besides the poster. It is pasted in the strip of
+## wall between the dock and the poster, its foot level with the nav row's, and it is stamped.
+const MAKER_SIZE := Vector2(70.0, 96.0)
+const MAKER_RIGHT := 500.0  ## its right edge, px: the strip between the dock (ends at 426) and the poster (from 505)
+const MAKER_FOOT := 8.0  ## its foot, px up from the window's
+const MAKER_TURN := 0.022  ## radians: pasted a little askew, against the poster's -2 degrees
+const MAKER_LABEL := ["CHART", "MAKER"]  ## the stamp's two lines, in this order
 const TIPS := {
+	"maker:0": ["Chart maker — make a chart of your own", "E"],
 	"nav:diagnose": ["Diagnose — what's really going wrong when you practise", "G"],
 	"nav:skins": ["Skins — change how notes and the lane look", "S"], "nav:calibrate": ["Calibrate — tap along to set your timing offset", "F2"],
 	"nav:settings": ["Settings — volume, timing, theme and display", "F4"], "nav:help": ["All the keys", "F1"],
@@ -1451,6 +1489,32 @@ const TIPS := {
 	"bar:0": ["Drag to run through the list", "PgUp PgDn"], "search:0": ["Search", "/"], "history:0": ["Your progress on this chart", "H"],
 	"pause:0": ["Pause or resume the preview", "M"],
 }
+
+
+## The chart maker: a stamped paper slip pasted on the wall beside the nav, so that way in stands out from
+## the icons. It hangs there always; a hover turns it to fresh paper, outlined. E, or a click: both open it
+## with no song (the row's menu opens it with one, see SONG_MENU).
+func _draw_maker() -> void:
+	var hot: bool = _hover == "maker:0"
+	var size := MAKER_SIZE
+	var centre := Vector2(MAKER_RIGHT - size.x / 2.0, _dh - MAKER_FOOT - size.y / 2.0)
+	UI.poster(_ch, centre, size, MAKER_TURN, paper if hot else stock)
+	if hot:  # on this wall a hover is more light, not more ink
+		UI.outline(_ch, UI.slab_pts(0.0, 0.0, size.x, size.y, 0.0), Color(paper, 0.95), 2.0)
+	# the stamp: a hairline frame, a rule inside it, and the two words between the rule's sides
+	var rule := 1.0 if hot else 0.6
+	UI.outline(_ch, UI.slab_pts(2.0, 2.0, size.x - 2.0, 60.0, 0.0), Color(ink, rule * 0.45), 1.0)
+	UI.outline(_ch, UI.slab_pts(5.5, 5.5, size.x - 5.5, 56.5, 0.0), Color(ink, rule), 1.0)
+	for i in MAKER_LABEL.size():
+		var line: String = UI.fit(MAKER_LABEL[i], size.x - 14.0, 14, UI.CAPS)
+		UI.text(_ch, line, Vector2(size.x / 2.0, 30.0 + i * 18.0), 14, ink, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	# its key on an ink band at its foot, as the poster carries PLAY's
+	var rim := 5.0  # paper left round the ink, as the poster leaves it round its band
+	UI.halftone_in(_ch, UI.slab_pts(rim, 56.0, size.x - rim, 66.0, 0.0), 7.0, 3.0, Vector3(-5.6, 0.0, 0.1), Color(ink, 0.97))
+	UI.fill(_ch, UI.slab_pts(rim, 66.0, size.x - rim, size.y - rim, 0.0), Color(ink, 0.97))
+	_key_cap(_ch, "E", size.x / 2.0 - 10.0, 86.0, paper)
+	UI.poster_end(_ch)
+	_hits_ch.append([Rect2(MAKER_RIGHT - size.x, centre.y - size.y / 2.0 - 4.0, size.x + 4.0, size.y + 8.0), "maker", 0])
 
 
 func _draw_nav() -> void:
@@ -1519,9 +1583,40 @@ func _open_menu(id: String, anchor: Rect2) -> void:
 	thumps.k.play()
 
 
+## A right click on a song opens this menu, at the pointer. One row per action, in order, as
+## [label, id]: `_draw_menu` draws the rows and `_menu_pick` runs the one picked, so another action is
+## one row here and one arm in `_menu_pick`'s "song" case -- the drawing, the keys and the click outside
+## are the filter menus' own.
+const SONG_MENU := [["Make a chart for this song", "maker"]]
+
+
+## The song's own menu at the pointer (browser px). The song it is about rides along in _menu, so a pick
+## knows which one it was opened for.
+func _open_song_menu(i: int, at: Vector2) -> void:
+	var items: Array = []
+	for a in SONG_MENU:
+		items.append([a[0], a[1], false])
+	var w := 190.0
+	for it in items:  # wide enough for the longest row: `_draw_menu` cuts one to r.size.x - 52
+		w = maxf(w, UI.tw(str(it[0]), UI.SMALL) + 60.0)
+	var h := items.size() * 28.0 + 12.0
+	var p := Vector2(at.x - _ox, at.y)
+	var dw := _vp.x - 2.0 * _ox  # the design's width in this window
+	p.x = clampf(p.x, 8.0, maxf(8.0, dw - w - 8.0))  # it opens at the pointer, and stays on the design
+	p.y = clampf(p.y, 8.0, maxf(8.0, _dh - h - 8.0))
+	_menu = {"id": "song", "rect": Rect2(p, Vector2(w, h)), "items": items, "multi": false, "song": shown[i]}
+	_menu_i = 0
+	_menu_t = 0.0
+	thumps.k.play()
+
+
 func _menu_pick(i: int) -> void:
 	var item: Array = _menu.items[i]
 	match _menu.id:
+		"song":
+			var song: Dictionary = _menu.get("song", {})
+			if item[1] == "maker":  # the chart maker, about this song (the maker itself is not written yet)
+				open_maker.emit(song)
 		"course":
 			course = item[1]
 			var cur = _selected()
@@ -1638,7 +1733,7 @@ func _draw_tooltip() -> void:
 
 const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["M", "pause / play the preview"], ["← →", "Difficulty"], ["Ctrl + wheel", "Practice speed"]]],
 	["Finding songs", [["/", "Search"], ["1–9, 0", "Star filters"], ["C", "Next category"], ["P", "Songs in practice"], ["Tab", "Next sort"], ["Backspace", "Clear filters"]]],
-	["Other screens", [["H", "Progress"], ["G", "Diagnose"], ["S", "Skins"], ["F2", "Calibrate"], ["F4", "Settings"], ["F3", "Performance overlay"], ["F11", "Fullscreen"]]]]
+	["Other screens", [["H", "Progress"], ["G", "Diagnose"], ["S", "Skins"], ["E", "Chart maker"], ["F2", "Calibrate"], ["F4", "Settings"], ["F3", "Performance overlay"], ["F11", "Fullscreen"]]]]
 
 
 ## All the keys: a sheet of paper on the dimmed wall, turned a little, with an ink band at its foot

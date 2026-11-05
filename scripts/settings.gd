@@ -18,7 +18,9 @@ const DEFAULTS := {
 var values := {}
 ## taiko/ (the folder holding taiko_library, taiko_sim, taiko_coach)
 var root := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
-var library := root.path_join("taiko_library")
+## The songs: this repo's own `library/` when it is there -- a symlink to ../taiko_library, so a
+## worktree borrows the same songs -- else the folder beside the repo, as it always was.
+var library := _library_path()
 var catalog_path := root.path_join("taiko_sim/catalog.json")
 ## Rendering is paced separately from the loop: the loop runs up to 1000 times a second so
 ## key presses are timed within ~1 ms, but a frame is drawn and handed to the compositor only
@@ -31,6 +33,15 @@ var unlimited := false  ## draw on every loop (the "max out" mode)
 var _last_render := 0
 ## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N
 var args := {}
+
+
+## The songs' folder: `library/` in the repo when the repo has one (a symlink to ../taiko_library,
+## which is how a task's worktree gets the same songs), else ../taiko_library as before.
+static func _library_path() -> String:
+	var own := ProjectSettings.globalize_path("res://").path_join("library").simplify_path()
+	if DirAccess.dir_exists_absolute(own):
+		return own
+	return ProjectSettings.globalize_path("res://").path_join("..").simplify_path().path_join("taiko_library")
 
 
 func _ready() -> void:

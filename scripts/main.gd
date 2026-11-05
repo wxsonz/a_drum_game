@@ -33,6 +33,7 @@ var _last_dirs := PackedStringArray()
 var _scan_result: Array = []
 var _scan_mutex := Mutex.new()
 var notice: Button
+var _notice_token := 0  ## goes up with every notice that takes the button over (see _open_maker)
 var stats: Stats
 
 
@@ -63,6 +64,7 @@ func _ready() -> void:
 	browser.skins.connect(_open_skin_page)
 	browser.progress.connect(_open_progress)
 	browser.diagnose.connect(func(song, c): _open_diagnose(song, c, -1.0, "browser", "", true))
+	browser.open_maker.connect(_open_maker)
 	add_child(browser)
 	skin_page = SkinPage.new()
 	skin_page.visible = false
@@ -267,6 +269,9 @@ func _update_notice() -> void:
 
 
 func _open_fresh() -> void:
+	if fresh.is_empty():  # another notice (the chart maker's): nothing to open
+		notice.visible = false
+		return
 	var last: Dictionary = fresh[-1]
 	for s in fresh:
 		known[s.dir] = true
@@ -277,6 +282,20 @@ func _open_fresh() -> void:
 		browser.focus_song(last.dir)
 	else:
 		browser.pending_focus = last.dir  # shown when back in the browser
+
+
+## The chart maker asked for (a song, or none): it is not written yet, so the notice says so, and goes
+## back to whatever it said before after a few seconds.
+func _open_maker(_song) -> void:
+	_notice_token += 1
+	var token := _notice_token
+	notice.text = "The chart maker is coming"
+	notice.reset_size()
+	notice.position = Vector2(get_viewport().get_visible_rect().size.x - notice.size.x - 20, 20)
+	notice.visible = true
+	get_tree().create_timer(4.0).timeout.connect(func():
+		if token == _notice_token:  # a later notice has not taken it over
+			_update_notice())  # the new-songs notice again, if there are new songs
 
 
 func _exit_tree() -> void:
