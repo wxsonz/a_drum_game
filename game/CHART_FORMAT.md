@@ -53,6 +53,7 @@ A position is `BAR:BEAT` or `BAR:BEAT+NUM/DEN`:
 | `scroll POS X` | from POS on, scroll speed X (decimal, 0.000001..1000000, default 1) |
 | `gogo POS - POS` | go-go time from the first position up to (not including) the second |
 | `barline BAR off` / `barline BAR on` | hide / show barlines from bar BAR on (default on; bar starts only). Version 1 checks and keeps it for the maker and the converters; the core does not act on it (its TJA reader ignores `#BARLINEOFF` too) |
+| `end BAR` | the chart's last bar (optional): bars run from 1 to BAR, or to the last bar holding a note if that is later. For an outro or silence after the last note, so the run ends where the music does. At most one. |
 
 **A beat** is one note of the bar's meter denominator (a 1/DEN note): bar
 `B` has NUM beats. **BPM counts quarter notes**, as in TJA and osu!, so one

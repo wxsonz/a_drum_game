@@ -70,7 +70,8 @@ Work on bytes. Godot's text rules, as measured:
   with t, end, bpm, scroll, m (bar), gogo, kind, count (balloon HITS);
   g = -1, br = none (no branches in version 1); one measure per bar with
   its t, bpm, scroll, m, gogo, for bars 1 .. the last bar holding a note's
-  start or a roll's or balloon's end (bar 1 only with no notes); end_s is
+  start or a roll's or balloon's end, or the `end BAR` line's bar when that
+  is later (bar 1 only with no notes and no `end`); end_s is
   the time after the last measure, as for TJA. `barline` lines are checked
   but change nothing (the TJA reader ignores `#BARLINEOFF` the same way).
 - **B9** Every rule of CHART_FORMAT.md is checked; the first broken one
