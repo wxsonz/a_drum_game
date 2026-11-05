@@ -70,9 +70,9 @@ Running (worktrees ../taiko_game@<task>):
   quoted names, `end`, blueprint files (.tkb in editor/blueprints/), the
   blueprint edits (from selection, place/move/unlink/remove use, rename,
   change pattern), proof vs tools/run now that chart-blocks is on main.
-- stamp-mock (worker-3): 9 PNG mockups of the source stamp (V1 rubber
-  stamp, V2 seal, V3 slanted tag x MADE HERE/TJA/OSU!), own lettering, no
-  real logos; show the human to pick.
+- stamp-01 (worker-3): the source stamp in the real browser, V1 rubber
+  stamp (the human's pick, 2026-11-05), per chosen chart: TJA / MADE HERE /
+  OSU! from the .tkc `source`.
 Next, in order:
 1. converters learn `end` (TJA import writes it for trailing bars, export
    writes the empty bars) — small card for worker-1 after maker-blocks.
@@ -86,8 +86,7 @@ Next, in order:
    linked (Alt = plain copy), each use a tinted band + name tape,
    right-click: edit blueprint in place (dims the rest, banner, all uses
    follow), unlink here, remove, select all uses, rename.
-3. the source stamp (after the human picks a mockup).
-4. LATER (human's idea, not now): layering, blueprint over blueprint.
+3. LATER (human's idea, not now): layering, blueprint over blueprint.
 Open question to the human: copy/paste of bars, should gogo/scroll come
 along? (blueprints may answer it).
 Team notes:
