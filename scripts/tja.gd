@@ -44,7 +44,31 @@ static func _new_course(name: String, meta: Dictionary) -> Dictionary:
 
 static func _num(s, fallback := 0.0) -> float:
 	var v := str(s).strip_edges().trim_suffix(",")
+	if v == "":
+		return fallback
+	var x = _read(v)
+	if x != null:
+		return x
 	return v.to_float() if v.is_valid_float() else fallback
+
+
+## The number a TJA writes, as the core reads it: an optional sign, then a decimal of
+## section 6b through TkcNum.parse — Godot's to_float sits an ulp off 50 of the library's
+## 9122 distinct BPM/SCROLL numbers (tja-numbers card), and an imported .tkc must read the
+## same as the core's own TJA read. null when v is none of those decimals: the caller then
+## falls back to what it read before (to_float reads "1e3" and its friends).
+static func _read(v: String) -> Variant:
+	var neg := v.begins_with("-")
+	var body := v.substr(1) if neg or v.begins_with("+") else v
+	if body.find(".") < 0 and body.length() <= 15 and body.is_valid_int():
+		# an integer of 15 digits is below 2^53, so to_int is exact and float() of it is
+		# exact: parse gives that same double, only slower. (TkcNum's reader, ties to even.)
+		var n := body.to_int()
+		return -float(n) if neg else float(n)
+	var x = TkcNum.parse(body)
+	if x == null:
+		return null
+	return -x if neg else x
 
 
 static func parse(text: String) -> Dictionary:

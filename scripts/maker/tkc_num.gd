@@ -121,6 +121,21 @@ static func parse(s: String) -> Variant:
 	return _double(bits + 1)
 
 
+## The double a typed field spells, read the way the core reads it: an optional sign, then
+## the decimal parse reads (a maker's BPM, offset, scroll, a curve handle). null when `s`
+## is not a number at all, and to_float for the spellings parse does not take ("1e3"): the
+## caller's own check and fallback stay what they were, only the double differs.
+static func typed(s: String) -> Variant:
+	var v := s.strip_edges()
+	if v == "":
+		return null
+	var neg := v.begins_with("-")
+	var x = parse(v.substr(1) if neg or v.begins_with("+") else v)
+	if x == null:
+		return v.to_float() if v.is_valid_float() else null
+	return -x if neg else x
+
+
 ## The value above the double `bits`?
 static func _over(m: Array, e10: int, bits: int) -> bool:
 	var p := _parts(bits)

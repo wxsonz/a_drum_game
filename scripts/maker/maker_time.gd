@@ -467,9 +467,12 @@ func _speed_at_pointer(p: Vector2, free: bool) -> float:
 	return TkcDoc.norm_decimal(maxf(v, 0.001 if free else SPEED_STEP))
 
 
-## a number cut to the 3 decimals it was snapped to (snappedf leaves 2.6500000000000004)
+## a number cut to the 3 decimals it was snapped to (snappedf leaves 2.6500000000000004),
+## read back the way the core reads it (TkcNum.typed: String.num's spelling is a plain
+## decimal with a sign at most, and to_float can sit an ulp off)
 static func _r3(x: float) -> float:
-	return String.num(x, 3).to_float()
+	var v: Variant = TkcNum.typed(String.num(x, 3))
+	return v if v != null else String.num(x, 3).to_float()
 
 
 func _handle_plan(it: Dictionary, p: Vector2, free: bool) -> Dictionary:
@@ -675,7 +678,7 @@ func apply_value(kind: String, ctx: Dictionary, text: String) -> String:
 		"tempo":
 			if not text.is_valid_float():
 				return "a tempo is a number (BPM)"
-			return edit.set_tempo(ctx.pos, TkcDoc.norm_decimal(text.to_float()))
+			return edit.set_tempo(ctx.pos, TkcDoc.norm_decimal(TkcNum.typed(text)))
 		"meter", "meter_new":
 			var parts := text.split("/")
 			if parts.size() != 2 or not parts[0].strip_edges().is_valid_int() or not parts[1].strip_edges().is_valid_int():
@@ -686,7 +689,7 @@ func apply_value(kind: String, ctx: Dictionary, text: String) -> String:
 		"speed":
 			if not text.is_valid_float():
 				return "a speed is a number"
-			return edit.set_scroll(ctx.pos, TkcDoc.norm_decimal(text.to_float()))
+			return edit.set_scroll(ctx.pos, TkcDoc.norm_decimal(TkcNum.typed(text)))
 		"section":
 			return edit.rename_section(ctx.from, text)
 		"section_new":

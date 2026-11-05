@@ -1437,12 +1437,12 @@ func _apply_field(text: String) -> void:
 			if not text.is_valid_float():
 				_say("a tempo is a number")
 				return
-			_cmd(session.edit.set_tempo(TkcPos.START, TkcDoc.norm_decimal(text.to_float())))
+			_cmd(session.edit.set_tempo(TkcPos.START, TkcDoc.norm_decimal(TkcNum.typed(text))))
 		"offset":
 			if not text.is_valid_float():
 				_say("an offset is a number of milliseconds")
 				return
-			_cmd(session.edit.set_header("offset", int(round(text.to_float() * float(d.rate) / 1000.0))))
+			_cmd(session.edit.set_header("offset", int(round(TkcNum.typed(text) * float(d.rate) / 1000.0))))
 		"name":
 			_cmd(session.edit.set_header("name", text.strip_edges()))
 
