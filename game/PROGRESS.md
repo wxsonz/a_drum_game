@@ -77,13 +77,12 @@ random charts' speeds bit-equal to the core). Waiting: the human tries it
 (graph is ~32 px high; 720p shows 3 rows now).
 The maker's live preview drawer, V (maker-preview: the real lane in a
 SubViewport, at the mouse's moment or while playing). No cover behind it.
+Its memory is bounded (maker-mem); the chooser reads charts off the frame.
 Running (worktrees ../taiko_game@<task>):
 - conv-end (worker-2 fumika; worker-1's numbers: 10220 library courses,
   9101 import, 1119 REFUSED "end of the roll ... 0:0", 9101/9101 round
   trip equal, 16 end diffs): fumika finds/fixes the refusals' causes. Also a test of
   fumika staying in its worktree: check main's git status after.
-- maker-mem (worker-1): the preview's ~4.4 kB/run in the windowed maker
-  (control run, fix or bound it); maker_chooser's main-thread charts_in.
 Next, in order:
 1. conv-curves (after conv-end merges; worker-1 or worker-4): exports use
    compile()'s per-note speed in eased spans (TJA #SCROLL per note, osu!
@@ -113,6 +112,11 @@ Team notes:
   class_name scripts land on main.
 
 ## Known problems
+- RSS drifts ~10-20 MB/min in a windowed session even with nothing changing
+  (maker-mem's control runs); MALLOC_ARENA_MAX=2 (play.sh sets it) removes
+  it when nothing draws and halves it while the lane draws. Godot-side
+  static memory stays flat. A card of its own if it matters in long
+  sessions.
 - Two old print-only tests were already broken before the conversion and
   touch no play rule: tests/mix_test.gd (parse error, line 14) and
   tests/rating_test.gd (needs a FEATURES file). Not in make old-tests.
