@@ -203,7 +203,7 @@ use "verse fill" 15:2
 
 notes
 9:3+1/2  D
-16:0     roll to 16:3
+18:0     roll to 18:3
 20:0     balloon 12 to 21:0
 ```
 
