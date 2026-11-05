@@ -191,7 +191,8 @@ static func _chart(folder: String, file: String) -> Dictionary:
 	c.pv = float(head.get("preview", head.offset)) / float(head.rate)
 	c.source = str(head.get("source", ""))
 	var st := chart_stats(path)
-	if not st.is_empty():
+	var bad := str(st.get("bad", ""))  # the body the maker's reader refused: its line and words
+	if bad == "" and not st.is_empty():
 		c.n = st.n
 		c.bpm = st.bpm
 		c.avg = st.avg
@@ -203,6 +204,8 @@ static func _chart(folder: String, file: String) -> Dictionary:
 		if st.has("rt"):
 			c.rt = st.rt
 	var why := _audio_why(folder, head)
+	if why == "":
+		why = bad  # section 7: a chart the core would refuse is listed with the reason, not playable
 	if why != "":
 		c.why = why
 		return c
@@ -474,7 +477,8 @@ static func _hex(value: String, len: int) -> bool:
 ## as [overall, six factors]. The maker's own model reads the file (TkcRead -> TkcDoc) and
 ## doc.compile() gives the notes the core would play, with their times; course_stats and
 ## Rating.rate then work them out exactly as they do a TJA course. {} when the notes cannot be
-## read (a broken body: the chart keeps its place, with — where its numbers would be).
+## read (a broken body: {"bad": TkcRead's reason, "line 14: two notes at 9:2"}, which _chart
+## lists as the chart's reason; it keeps its place, with — where its numbers would be).
 ## Cached by path and mtime like the header: this runs on the scan's worker thread, never a frame.
 static func chart_stats(path: String) -> Dictionary:
 	var mt := FileAccess.get_modified_time(path)
@@ -493,7 +497,7 @@ static func chart_stats(path: String) -> Dictionary:
 static func _stats_of(path: String) -> Dictionary:
 	var r := TkcRead.read_file(path)
 	if not r.ok:
-		return {}
+		return {"bad": str(r.why)}
 	var course := course_numbers(r.doc.compile())
 	var st := course_stats(course)
 	if st.is_empty():  # no notes at all: the truth is zero, and the chart's own end
