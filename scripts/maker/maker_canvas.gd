@@ -17,6 +17,12 @@ extends Control
 ##   brush tool    left click places the brush (Shift: every note big); Shift+drag selects a range
 ##   roll / balloon  left drag from the start to the end of it (Shift: a big roll)
 ##   right click   deletes the note, roll or balloon under the cursor (a click cancels a drag)
+## Blueprints: every use of one is a tinted band under its notes with a name tape at its start (a
+## speech bubble "... name" where it carries on in the next row). A right click on a use asks the
+## screen for its menu; a press on a selected stretch, or on a name tape, and a drag pulls it out
+## (a carry: the screen runs it, the canvas shows the blueprint's ghost at the snapped place). While
+## a blueprint is edited in place (`editing`) the rest of the chart is dimmed and clicks change that
+## blueprint's notes.
 ## The canvas only says what was done (the signals); the screen turns it into a command on the
 ## chart. Everything else (keys, playing) is the screen's.
 
@@ -27,6 +33,11 @@ signal place(pos: Vector4i, big: bool)  ## a click with the brush: where, and Sh
 signal span_done(tool: String, a: Vector4i, b: Vector4i, shift: bool)  ## a roll or balloon dragged
 signal erase(note: Dictionary)  ## a right click on a note
 signal selected(a: Vector4i, b: Vector4i)  ## a range dragged with Shift
+signal use_menu(use: Dictionary, gpos: Vector2)  ## a right click on a use of a blueprint
+signal pickup(kind: String, use: Dictionary)  ## a drag began on the selection ("selection") or a name tape ("use")
+signal carry_move(gpos: Vector2, alt: bool)  ## the pointer moved while something is carried from here
+signal carry_drop(gpos: Vector2, alt: bool)
+signal carry_cancel
 
 const VIEW_ROW_H := 112.0  ## about how tall a row wants to be, px
 const ZOOMS := [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]  ## the time axis stretched this many times
@@ -45,6 +56,13 @@ var cur_col := 0.0  ## ... as quarter notes from the row's first bar
 var cur_pos := TkcPos.NONE
 var card: Dictionary = {}  ## the tap card to show: {count, bpm, text}, empty for none
 var row_notes: Array = []  ## [row] -> the notes drawn in it (a roll in every row it touches)
+var uses: Array = []  ## every use of a blueprint (MakerBp.uses)
+var row_uses: Array = []  ## [row] -> the uses drawn in it (one in every row it touches)
+var editing := ""  ## the blueprint being edited in place: the rest is dimmed
+var use_sel := {}  ## uses selected: {name, ats}, empty for none
+var carry := {}  ## what is carried over the rows: {src, notes, tint, name, copy, why}, empty for none
+var cur_zone = null  ## while editing: the use whose edit zone the cursor is in, or null
+var tapes: Array = []  ## [{rect, use}] the name tapes as last painted (canvas coordinates)
 
 var tool := "brush"  ## "brush", "roll" or "balloon": what a left press does
 var brush: MakerBrush  ## the screen's brush, for the ghost
@@ -107,6 +125,9 @@ func setup(g: MakerGrid) -> void:
 	hot_row = 0
 	cur_row = -1
 	drag = {}
+	editing = ""
+	use_sel = {}
+	carry = {}
 	pan_q = 0.0
 	pan_target = 0.0
 	relayout()
@@ -257,6 +278,14 @@ func _gather_notes() -> void:
 		var b := grid.row_of_bar(n.end.x) if n.kind >= TkcCheck.KIND_ROLL else a
 		for r in range(a, mini(b, grid.nrows - 1) + 1):
 			row_notes[r].append(n)
+	uses = MakerBp.uses(grid.doc)
+	row_uses.clear()
+	for i in grid.nrows:
+		row_uses.append([])
+	for u in uses:
+		var ra := grid.row_of_bar(u.at.x)
+		for r in range(ra, mini(grid.row_of_bar(u.z.x), grid.nrows - 1) + 1):
+			row_uses[r].append(u)
 
 
 func set_snap(n: int) -> void:
@@ -421,8 +450,11 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		shift = event.shift_pressed
+		if drag.get("kind", "") == "carry":  # something is pulled out of here: the screen runs it
+			carry_move.emit(event.global_position, event.alt_pressed)
+			return
 		_update_cursor(event.position)
-		_drag_to(event.position)
+		_drag_to(event.position, event.global_position)
 		layer.queue_redraw()
 	elif event is InputEventMouseButton:
 		shift = event.shift_pressed
@@ -453,10 +485,17 @@ func _press(event: InputEventMouseButton) -> void:
 			if cur_row < 0:
 				return
 			accept_event()
+			var tape = _tape_at(event.position) if editing == "" else null
 			if _in_ruler(event.position):  # a click seeks (when it is let go), a drag pans
 				drag = {"kind": "ruler", "px": event.position, "pan0": pan_q, "t": grid.doc.time_of(cur_pos), "moved": false}
+			elif tape != null:  # a name tape: a drag moves the use
+				drag = {"kind": "tape", "px": event.position, "use": tape}
 			elif tool != "brush":
 				drag = {"kind": "span", "a": cur_pos, "b": cur_pos, "px": event.position}
+			elif event.shift_pressed and editing == "":
+				drag = {"kind": "hold", "a": cur_pos, "b": cur_pos, "px": event.position}
+			elif editing == "" and in_selection(cur_pos):  # a click places as always, a drag carries the selection
+				drag = {"kind": "pick", "a": cur_pos, "px": event.position}
 			elif event.shift_pressed:
 				drag = {"kind": "hold", "a": cur_pos, "b": cur_pos, "px": event.position}
 			else:
@@ -468,8 +507,13 @@ func _press(event: InputEventMouseButton) -> void:
 				cancel_drag()
 				return
 			var n = note_at_point(event.position)
-			if n != null:
-				erase.emit(n)
+			if editing != "" or (n != null and not n.has("src")):  # a written note (or, editing, any note): the screen decides
+				if n != null:
+					erase.emit(n)
+				return
+			var u = use_at_point(event.position, n)
+			if u != null:
+				use_menu.emit(u, event.global_position)
 
 
 func _release(event: InputEventMouseButton) -> void:
@@ -482,6 +526,10 @@ func _release(event: InputEventMouseButton) -> void:
 			place.emit(d.a, true)
 		"select":
 			selected.emit(d.a, d.b)
+		"pick":  # not pulled: a click, as it would have been
+			place.emit(d.a, false)
+		"carry":
+			carry_drop.emit(event.global_position, event.alt_pressed)
 		"span":
 			span_done.emit(tool, d.a, d.b, event.shift_pressed)
 		"ruler":
@@ -490,8 +538,16 @@ func _release(event: InputEventMouseButton) -> void:
 	layer.queue_redraw()
 
 
-func _drag_to(p: Vector2) -> void:
+func _drag_to(p: Vector2, gp := Vector2.ZERO) -> void:
 	if drag.is_empty():
+		return
+	if drag.kind == "pick" or drag.kind == "tape":
+		if p.distance_to(drag.px) > DRAG_PX:
+			var kind: String = "selection" if drag.kind == "pick" else "use"
+			var u: Dictionary = drag.get("use", {})
+			drag = {"kind": "carry"}
+			pickup.emit(kind, u)
+			carry_move.emit(gp, false)
 		return
 	if drag.kind == "ruler":
 		if drag.moved or p.distance_to(drag.px) > DRAG_PX:
@@ -500,7 +556,7 @@ func _drag_to(p: Vector2) -> void:
 			pan_q = pan_target
 			_apply_pan()
 		return
-	if drag.kind == "hold" and p.distance_to(drag.px) > DRAG_PX:
+	if drag.kind == "hold" and editing == "" and p.distance_to(drag.px) > DRAG_PX:
 		drag.kind = "select"
 	if drag.kind != "hold" and cur_row >= 0:
 		drag.b = cur_pos
@@ -508,7 +564,10 @@ func _drag_to(p: Vector2) -> void:
 
 func cancel_drag() -> void:
 	if not drag.is_empty():
+		var carried: bool = drag.kind == "carry"
 		drag = {}
+		if carried:
+			carry_cancel.emit()
 		layer.queue_redraw()
 
 
@@ -527,6 +586,7 @@ func _in_ruler(p: Vector2) -> bool:
 ## of a short row)
 func _update_cursor(p: Vector2) -> void:
 	cur_row = -1
+	cur_zone = null
 	if grid == null or not Rect2(Vector2.ZERO, size).has_point(p) or p.x < gutter:
 		return
 	var r := floori(scroll + p.y / row_h)
@@ -538,6 +598,99 @@ func _update_cursor(p: Vector2) -> void:
 	cur_row = r
 	cur_pos = grid.snap_at(r, col, snap)
 	cur_col = clampf(grid.col_of_pos(cur_pos, r), 0.0, grid.row_span(r))
+	if editing != "":
+		cur_zone = _zone_use(cur_pos)
+
+
+# ---------- blueprints ----------
+
+## the use of the edited blueprint whose edit zone holds a position, or null
+func _zone_use(p: Vector4i) -> Variant:
+	for u in uses:
+		if u.name == editing and TkcPos.cmp(p, u.at) >= 0 and TkcPos.cmp(p, u.zone) < 0:
+			return u
+	return null
+
+
+## the edited blueprint (or none: ""): the rest of the chart is dimmed and its uses show their edit zone
+func set_editing(pname: String) -> void:
+	editing = pname
+	use_sel = {}
+	cancel_drag()
+	cur_zone = null
+	refresh(true)
+
+
+## uses selected (name + their positions), or none (empty)
+func set_use_sel(pname: String, ats: Array) -> void:
+	use_sel = {} if ats.is_empty() else {"name": pname, "ats": ats.duplicate()}
+	layer.queue_redraw()
+
+
+## what the screen carries (a blueprint's notes, tint and name), or {} for nothing
+func set_carry(c: Dictionary) -> void:
+	carry = c
+	if not c.is_empty():
+		carry.copy = false
+		carry.why = ""
+	_update_cursor(get_local_mouse_position() if c.is_empty() else Vector2(-1, -1))
+	layer.queue_redraw()
+
+
+## the pointer is at `p` (canvas coordinates) while something is carried; `alt`: a plain copy
+func carry_over(p: Vector2, alt: bool) -> void:
+	_update_cursor(p)
+	if not carry.is_empty():
+		carry.copy = alt
+		carry.why = ""
+		if cur_row >= 0 and carry.src != "use":
+			carry.why = MakerBp.fit_why(grid.doc, carry.notes, cur_pos)
+	layer.queue_redraw()
+
+
+## whether a position is inside the selected stretch (and notes are selected)
+func in_selection(p: Vector4i) -> bool:
+	return hand != null and hand.has_selection() and not hand.picked.is_empty() \
+		and TkcPos.cmp(p, hand.sel_a) >= 0 and TkcPos.cmp(p, hand.sel_b) <= 0
+
+
+## the place a use covers in a row, as columns (quarter notes from the row's first bar), with the
+## room a note's width needs at both ends: [from, to], or [] when it is not in the row
+func use_cols(u: Dictionary, r: int) -> Array:
+	var q0 := grid.row_q0(r)
+	var span := grid.row_span(r)
+	var qa := grid.q_of_pos(u.at) - q0
+	var qz := grid.q_of_pos(u.z) - q0
+	if qz < 0.0 or qa > span:
+		return []
+	var pad := (note_r + 5.0) / px_q
+	return [maxf(qa, 0.0) - (pad if qa >= 0.0 else 0.0), minf(qz, span) + (pad if qz <= span else 0.0)]
+
+
+## the use under a point (the note's own use when `n` is a pattern note, else the topmost band
+## that holds the point), or null
+func use_at_point(p: Vector2, n) -> Variant:
+	if n != null and n.has("src"):
+		for u in uses:
+			if u.name == n.src and u.at == n.at:
+				return u
+	_update_cursor(p)
+	if cur_row < 0:
+		return null
+	var col := pan_q + (p.x - gutter - MARGIN) / px_q
+	var found = null
+	for u in row_uses[cur_row]:
+		var c := use_cols(u, cur_row)
+		if not c.is_empty() and col >= c[0] and col <= c[1]:
+			found = u
+	return found
+
+
+func _tape_at(p: Vector2) -> Variant:
+	for t in tapes:
+		if (t.rect as Rect2).has_point(p):
+			return t.use
+	return null
 
 
 # ---------- the moving parts ----------
@@ -550,16 +703,21 @@ func _paint(ci: Control) -> void:
 	var ink := Palette.PRINT_INK
 	# the selection and the brush's ghost, under the cursor
 	MakerGhost.paint(ci, self)
+	MakerUses.paint(ci, self)
 	# the cursor: a thin line down the row with the position beside it
 	if cur_row >= 0 and ghost_on:
 		var y := _row_y(float(cur_row))
 		var x := col_x(cur_col)
 		ci.draw_line(Vector2(x, y), Vector2(x, y + rh), Color(hero, 0.9), 2.0)
-		var label := MakerGhost.label(self)
+		var label := UI.fit(MakerGhost.label(self), minf(size.x - gutter - 40.0, 520.0), UI.LABEL, UI.CAPS)
 		var lw := UI.tw(label, UI.LABEL, UI.CAPS) + 14.0
 		var lx := x + 6.0 if x + 6.0 + lw < size.x - 4.0 else x - 6.0 - lw
-		ci.draw_rect(Rect2(lx, y + 2.0, lw, 18.0), Color(ink, 0.92))
-		UI.text(ci, label, Vector2(lx + 7.0, y + 15.0), UI.LABEL, paper, UI.CAPS)
+		lx = maxf(lx, gutter + 4.0)
+		var ly := y + 2.0
+		if editing != "" and Rect2(lx, ly, lw, 18.0).intersects(MakerUses.banner_rect(self)):
+			ly = MakerUses.banner_rect(self).end.y + 4.0  # not over the banner
+		ci.draw_rect(Rect2(lx, ly, lw, 18.0), Color(ink, 0.92))
+		UI.text(ci, label, Vector2(lx + 7.0, ly + 13.0), UI.LABEL, paper, UI.CAPS)
 	# the playhead: the hero, a bold line down the row it is in with a flag on top
 	var at := grid.locate(playhead_t)
 	var py := _row_y(at.x)

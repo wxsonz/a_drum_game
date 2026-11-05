@@ -23,12 +23,19 @@ extends Control
 ## balloon (then type its hits) · right click deletes · Shift+drag selects, Delete removes, Ctrl+C
 ## and Ctrl+V copy and paste at the cursor · Alt+wheel (or - and =) the zoom of every row at once
 ## (1x .. 8x), Shift+wheel or a drag on a ruler pans all rows together; it follows the playhead.
+## Blueprints: the shelves at the right (SONG: this chart's, GLOBAL: the editor folder's). Drag one
+## onto the rows (the notes show as a ghost at the snapped place; drop = a linked use, Alt = plain
+## written notes); drag selected notes onto SONG (a blueprint, the notes become a use) or GLOBAL
+## (a .tkb file, asks a name); drag a SONG entry onto GLOBAL to save it. A drag on a use's name tape
+## moves it. Right click on a use: edit it in place (Esc / Enter to finish), unlink, remove, select
+## all its uses, rename. Right click on a shelf entry: rename, delete, save to global / copy in.
 
 signal done  ## leave the maker (main.gd shows the song list again)
 signal saved(dir: String)  ## a chart was written into this song folder (the browser can look again)
 signal test_play(dir: String, path: String, bar: int, speed: float, autoplay: bool)  ## main.gd runs it
 
 const SIDE_W := 196.0
+const SHELF_W := 188.0  ## the blueprint shelves at the canvas's right
 const NUDGE_REST := 0.5  ## s without a nudge, and the burst of nudges is one undo step
 const CARD_LIFE := 4.5  ## s the tap card stays after the last tap
 const TOAST_LIFE := 3.2
@@ -61,6 +68,9 @@ var chooser: MakerChooser
 var bar: MakerBar
 var canvas: MakerCanvas
 var strip: MakerStrip
+var shelf: MakerShelf  ## SONG and GLOBAL blueprints
+var bp: MakerBp  ## the blueprint commands, for the chart in hand
+var drag_layer: MakerLayer  ## what is carried, near the pointer
 var dialog: MakerDialog
 var menu: MakerMenu
 var field: LineEdit
@@ -90,6 +100,10 @@ var _shown_t := -1e9
 var _clock_ms := 0
 var _card_on := false
 var _hits_at := TkcPos.NONE  ## the balloon whose hits are being typed
+var _hits_end := TkcPos.NONE  ## ... and, editing a blueprint, where it ends and which use it was drawn in
+var _hits_use := TkcPos.NONE
+var carry := {}  ## what is dragged: {src: "song" | "global" | "selection" | "use", name, notes, tint, ...}; empty for nothing
+var _bp_ctx := {}  ## what an open blueprint menu, question or name field is about
 
 
 func _ready() -> void:
@@ -109,8 +123,20 @@ func _ready() -> void:
 	canvas.span_done.connect(_on_span)
 	canvas.erase.connect(_on_erase)
 	canvas.selected.connect(_on_selected)
+	canvas.use_menu.connect(_on_use_menu)
+	canvas.pickup.connect(_on_canvas_pickup)
+	canvas.carry_move.connect(_carry_move)
+	canvas.carry_drop.connect(_carry_drop)
+	canvas.carry_cancel.connect(_carry_cancel)
 	canvas.brush = brush
 	add_child(canvas)
+	shelf = MakerShelf.new()
+	shelf.pickup.connect(_on_shelf_pickup)
+	shelf.carry_move.connect(_carry_move)
+	shelf.carry_drop.connect(_carry_drop)
+	shelf.carry_cancel.connect(_carry_cancel)
+	shelf.entry_menu.connect(_on_shelf_menu)
+	add_child(shelf)
 	side = MakerSide.new()
 	add_child(side)
 	strip = MakerStrip.new()
@@ -119,6 +145,9 @@ func _ready() -> void:
 	toasts = MakerLayer.new()
 	toasts.painter = _paint_toast
 	add_child(toasts)
+	drag_layer = MakerLayer.new()
+	drag_layer.painter = _paint_carry
+	add_child(drag_layer)
 	radial = MakerRadial.new()
 	add_child(radial)
 	field = LineEdit.new()
@@ -228,6 +257,9 @@ func begin(s: MakerSession) -> void:
 	snap = 4
 	hero = MakerLook.hero(s.doc.level)
 	hand = MakerHand.new(s.edit)
+	bp = MakerBp.new(s.edit)
+	carry = {}
+	_bp_ctx = {}
 	canvas.hand = hand
 	canvas.tool = "brush"
 	canvas.snap = snap
@@ -244,6 +276,8 @@ func begin(s: MakerSession) -> void:
 	_autosave_t = 0.0
 	_ask = {}
 	mode = "edit"
+	shelf.hero = hero
+	_load_global()
 	_show_parts()
 	_layout()
 	_changed()
@@ -265,6 +299,8 @@ func _drop_session() -> void:
 	session = null
 	grid = null
 	hand = null
+	bp = null
+	carry = {}
 	canvas.hand = null
 
 
@@ -283,7 +319,9 @@ func _show_parts() -> void:
 	canvas.visible = edit
 	strip.visible = edit
 	side.visible = edit
+	shelf.visible = edit
 	toasts.visible = edit
+	drag_layer.visible = edit
 	chooser.visible = mode == "choose"
 	if menu != null and not edit:
 		menu.visible = false
@@ -300,9 +338,13 @@ func _layout() -> void:
 	strip.position = Vector2(0.0, h - MakerStrip.H)
 	strip.size = Vector2(w, MakerStrip.H)
 	canvas.position = Vector2(SIDE_W, MakerBar.H + 4.0)
-	canvas.size = Vector2(w - SIDE_W, h - MakerBar.H - MakerStrip.H - 8.0)
+	canvas.size = Vector2(w - SIDE_W - SHELF_W, h - MakerBar.H - MakerStrip.H - 8.0)
+	shelf.position = Vector2(w - SHELF_W + 8.0, MakerBar.H + 8.0)
+	shelf.size = Vector2(SHELF_W - 16.0, h - MakerBar.H - MakerStrip.H - 16.0)
 	toasts.position = Vector2.ZERO
 	toasts.size = size
+	drag_layer.position = Vector2.ZERO
+	drag_layer.size = size
 	radial.position = Vector2.ZERO
 	radial.size = size
 	var pr := _panel_rect()
@@ -411,7 +453,11 @@ func _tick_timers(delta: float) -> void:
 func _changed() -> void:
 	_seen_rev = session.doc.revision
 	hand.refresh_selection()
+	if bp.editing != "" and session.doc.pattern_named(bp.editing) == null:  # an undo took it away
+		_end_bp_edit()
+	_keep_use_sel()
 	canvas.refresh()
+	_update_shelf()
 	_update_side()
 	strip.refresh()
 	strip.set_view(canvas.scroll, canvas.view_rows)
@@ -490,7 +536,7 @@ func _paint_toast(ci: MakerLayer) -> void:
 	if _toast == "":
 		return
 	var w := minf(UI.tw(_toast, UI.SMALL + 1, UI.BOLD) + 44.0, size.x - 80.0)
-	var r := Rect2((size.x - w) / 2.0 + SIDE_W / 2.0, size.y - MakerStrip.H - 54.0, w, 34.0)
+	var r := Rect2((size.x - w) / 2.0 + (SIDE_W - SHELF_W) / 2.0, size.y - MakerStrip.H - 54.0, w, 34.0)
 	UI.fill(ci, UI.cut_panel_pts(r), Color(Palette.PRINT_PAPER, 0.97))
 	UI.cut_text(ci, _toast, r.position.x + 22.0, r.position.y + 22.0, w - 44.0, UI.SMALL + 1, Palette.PRINT_INK, UI.BOLD)
 
@@ -672,6 +718,10 @@ func _on_place(pos: Vector4i, big: bool) -> void:
 	_end_nudge()
 	var cells := brush.cells_for(big)
 	var laid := hand.laid(pos, snap, cells)
+	if bp.editing != "":  # the notes go into the blueprint, at this use's offset
+		if _cmd(bp.edit_place(pos, snap, cells)) and not laid.is_empty():
+			canvas.reveal_pos(laid[laid.size() - 1].pos)
+		return
 	if _cmd(hand.place(pos, snap, cells)) and not laid.is_empty():
 		canvas.reveal_pos(laid[laid.size() - 1].pos)  # zoomed in, the end of the pattern may be off screen
 
@@ -681,21 +731,28 @@ func _on_span(tool: String, a: Vector4i, b: Vector4i, big: bool) -> void:
 	if session == null:
 		return
 	_end_nudge()
+	var inside := bp.editing != ""
 	match tool:
 		"roll":
-			if _cmd(hand.add_roll(a, b, big)):
+			var why := bp.edit_span("roll", a, b, big, 0) if inside else hand.add_roll(a, b, big)
+			if _cmd(why):
 				_set_tool("brush")
 				canvas.reveal_pos(b)
 		"balloon":
 			session.edit.begin_group("add balloon")
-			if hand.span_why(a, b) != "":
+			if not inside and hand.span_why(a, b) != "":
 				session.edit.end_group()
 				_cmd(hand.span_why(a, b))
 				return
 			var hits := hand.default_hits(a, b)
-			if _cmd(hand.add_balloon(a, b, hits)):
+			var why2 := bp.edit_span("balloon", a, b, false, hits) if inside else hand.add_balloon(a, b, hits)
+			if _cmd(why2):
 				_set_tool("brush")
 				_hits_at = a
+				_hits_end = b
+				if inside:
+					var u = bp.zone_use(a)
+					_hits_use = u.at if u != null else a
 				_begin_field("hits")
 				_say("balloon of %d hits: type its hits and Enter (Esc keeps %d)" % [hits, hits])
 			else:
@@ -707,6 +764,9 @@ func _on_erase(note: Dictionary) -> void:
 	if session == null:
 		return
 	_end_nudge()
+	if bp.editing != "":  # a note of the blueprint: out of every use
+		_cmd(bp.edit_erase(note))
+		return
 	_cmd(hand.erase(note))
 
 
@@ -753,17 +813,33 @@ func _brush_changed() -> void:
 
 func _delete_selection() -> void:
 	_end_nudge()
+	if not canvas.use_sel.is_empty():  # selected uses (Select all uses): taken away, one step
+		var name: String = canvas.use_sel.name
+		var n: int = canvas.use_sel.ats.size()
+		if _cmd(bp.remove_all(name, canvas.use_sel.ats)):
+			canvas.set_use_sel("", [])
+			_say("removed %d use%s of %s" % [n, "" if n == 1 else "s", name])
+		return
+	if bp.editing != "":
+		_say("finish editing %s first (Esc or Enter)" % bp.editing)
+		return
 	if _cmd(hand.delete_selection()):
 		_update_side()
 
 
 func _copy() -> void:
+	if bp.editing != "":
+		_say("finish editing %s first (Esc or Enter)" % bp.editing)
+		return
 	if _cmd(hand.copy()):
 		_say("copied %d note%s: Ctrl+V pastes at the cursor" % [hand.clip.size(), "" if hand.clip.size() == 1 else "s"])
 		_update_side()
 
 
 func _paste() -> void:
+	if bp.editing != "":
+		_say("finish editing %s first (Esc or Enter)" % bp.editing)
+		return
 	if hand.clip.is_empty():
 		_say("nothing to paste: select notes (Shift+drag) and Ctrl+C first")
 		return
@@ -774,6 +850,420 @@ func _paste() -> void:
 	if _cmd(hand.paste(canvas.cur_pos)):
 		canvas.reveal_pos(hand.picked[hand.picked.size() - 1])
 		_update_side()
+
+
+# ---------- blueprints: the shelves, carrying, the menus, editing in place ----------
+
+## The global shelf read again from the editor folder (TkbFile.list).
+func _load_global() -> void:
+	var items: Array = []
+	var unread := 0
+	for r in TkbFile.list():
+		if r.ok:
+			items.append({"name": r.doc.name, "notes": r.doc.notes, "path": r.path, "doc": r.doc,
+				"tint": MakerLook.tint(items.size())})
+		else:
+			unread += 1
+	shelf.glob = items
+	shelf.unreadable = unread
+	shelf.refresh()
+
+
+## The song shelf from the chart's patterns (the global one only changes when files do).
+func _update_shelf() -> void:
+	if shelf == null or session == null:
+		return
+	var items: Array = []
+	for i in session.doc.patterns.size():
+		var p: Dictionary = session.doc.patterns[i]
+		items.append({"name": p.name, "notes": p.notes, "uses": p.uses.size(), "tint": MakerLook.tint(i)})
+	shelf.song = items
+	shelf.refresh()
+
+
+## selected uses that an undo or an edit took away are not selected any more
+func _keep_use_sel() -> void:
+	if canvas.use_sel.is_empty():
+		return
+	var name: String = canvas.use_sel.name
+	var have := bp.uses_of(name)
+	var keep: Array = []
+	for at in canvas.use_sel.ats:
+		if at in have:
+			keep.append(at)
+	if keep.size() != canvas.use_sel.ats.size():
+		canvas.set_use_sel(name, keep)
+
+
+func _begin_bp_edit(pname: String) -> void:
+	_end_nudge()
+	hand.clear_selection()
+	canvas.set_use_sel("", [])
+	_set_tool("brush")
+	var why := bp.begin_edit(pname)
+	if why != "":
+		_say(why)
+		return
+	canvas.set_editing(pname)
+	_say("editing %s in place: the brush and the snaps work as usual; Esc or Enter when done" % pname)
+	_update_side()
+
+
+func _end_bp_edit() -> void:
+	if bp == null or bp.editing == "":
+		return
+	var pname := bp.editing
+	bp.end_edit()
+	_close_field()
+	canvas.set_editing("")
+	_say("done editing %s" % pname)
+	_update_side()
+
+
+# ---------- the menus ----------
+
+## a right click on a use of a blueprint
+func _on_use_menu(u: Dictionary, gpos: Vector2) -> void:
+	if session == null or bp.editing != "" or menu.visible:
+		return
+	_bp_ctx = {"use": u, "g": gpos}
+	var n := bp.use_count(u.name)
+	var rows: Array = [
+		{"id": "edit", "label": "EDIT BLUEPRINT HERE", "sub": "in place: %d use%s follow" % [n, "" if n == 1 else "s"], "on": false},
+		{"id": "unlink", "label": "UNLINK HERE", "sub": "this use becomes written notes", "on": false},
+		{"id": "remove", "label": "REMOVE USE", "sub": "its notes go with it", "on": false},
+		{"id": "select", "label": "SELECT ALL USES", "sub": "%d of them" % n, "on": false},
+		{"id": "rename", "label": "RENAME BLUEPRINT", "sub": "", "on": false},
+	]
+	_menu_what = "use"
+	menu.open_list(Rect2(gpos, Vector2(1.0, 1.0)), "BLUEPRINT  ·  %s" % str(u.name).to_upper(), rows, MakerLook.tint(u.pi))
+
+
+func _run_use_menu(id: String) -> void:
+	var u: Dictionary = _bp_ctx.get("use", {})
+	if u.is_empty() or session.doc.pattern_named(u.name) == null:
+		return
+	match id:
+		"edit":
+			_begin_bp_edit(u.name)
+		"unlink":
+			if _cmd(bp.unlink(u)):
+				_say("unlinked: the notes at %s are written notes now" % TkcPos.text(u.at))
+		"remove":
+			if _cmd(bp.remove(u)):
+				_say("removed the use of %s at %s" % [u.name, TkcPos.text(u.at)])
+		"select":
+			var ats := bp.uses_of(u.name)
+			canvas.set_use_sel(u.name, ats)
+			_say("%d use%s of %s selected: Delete removes them, Esc lets go" % [ats.size(), "" if ats.size() == 1 else "s", u.name])
+		"rename":
+			_begin_bp_field("bp_rename", u.name, _bp_ctx.g)
+
+
+## a right click on a shelf entry
+func _on_shelf_menu(kind: String, i: int, gpos: Vector2) -> void:
+	if session == null or bp.editing != "" or menu.visible:
+		return
+	var items: Array = shelf.song if kind == "song" else shelf.glob
+	if i < 0 or i >= items.size():
+		return
+	var it: Dictionary = items[i]
+	_bp_ctx = {"kind": kind, "i": i, "name": it.name, "g": gpos}
+	var rows: Array = [{"id": "rename", "label": "RENAME", "sub": "", "on": false}]
+	if kind == "song":
+		var n: int = it.uses
+		rows.append({"id": "delete", "label": "DELETE", "sub": "not used" if n == 0 else "used %d time%s: asks" % [n, "" if n == 1 else "s"], "on": false})
+		rows.append({"id": "to_global", "label": "SAVE TO GLOBAL", "sub": "a .tkb in the editor folder", "on": false})
+	else:
+		rows.append({"id": "delete", "label": "DELETE", "sub": "the file: asks", "on": false})
+		rows.append({"id": "to_song", "label": "COPY INTO SONG", "sub": "the chart gets its own copy", "on": false})
+	_menu_what = "shelf"
+	menu.open_list(Rect2(gpos, Vector2(1.0, 1.0)), "%s  ·  %s" % ["SONG" if kind == "song" else "GLOBAL", str(it.name).to_upper()], rows, it.tint)
+
+
+func _run_shelf_menu(id: String) -> void:
+	var kind: String = _bp_ctx.get("kind", "")
+	var i: int = _bp_ctx.get("i", -1)
+	var name: String = _bp_ctx.get("name", "")
+	match id:
+		"rename":
+			_begin_bp_field("bp_rename" if kind == "song" else "bp_rename_global", name, _bp_ctx.g)
+		"delete":
+			if kind == "song":
+				var n := bp.use_count(name)
+				if n == 0:
+					if _cmd(bp.delete(name, "")):
+						_say("deleted %s" % name)
+					return
+				dialog.ask("Delete blueprint", [
+					"“%s” is used %d time%s in the chart." % [name, n, "" if n == 1 else "s"],
+					"Unlink them (each becomes written notes) or remove them (their notes go too)?",
+				], [["bpdel_unlink", "UNLINK THEM  (U)", KEY_U], ["bpdel_remove", "REMOVE THEM  (R)", KEY_R],
+					["keep", "KEEP IT  (ESC)", KEY_ESCAPE]], hero)
+			else:
+				dialog.ask("Delete blueprint file", ["“%s” is a file in the editor folder: deleting it is final." % name,
+					"The chart's own copies, if any, stay."], [["bpdel_file", "DELETE IT  (D)", KEY_D], ["keep", "KEEP IT  (ESC)", KEY_ESCAPE]], hero)
+		"to_global":
+			_save_song_global(name)
+		"to_song":
+			_import_global(i)
+
+
+func _delete_blueprint(pname: String, how: String) -> void:
+	if session == null:
+		return
+	_end_nudge()
+	if _cmd(bp.delete(pname, how)):
+		_say("deleted %s (%s)" % [pname, "its uses are written notes now" if how == "unlink" else "its uses went too"])
+
+
+func _delete_global_file() -> void:
+	var i: int = _bp_ctx.get("i", -1)
+	if i < 0 or i >= shelf.glob.size():
+		return
+	var why := TkbFile.remove(shelf.glob[i].path)
+	_load_global()
+	_say("not deleted: " + why if why != "" else "deleted the file %s" % str(_bp_ctx.get("name", "")))
+
+
+# ---------- the files of the global shelf ----------
+
+func _save_song_global(pname: String) -> void:
+	var r := bp.save_global(pname)
+	if r.why != "":
+		_say("not saved: " + r.why)
+		return
+	_load_global()
+	_say("saved %s on the global shelf" % pname)
+
+
+## A global blueprint copied into the chart (not placed): the song shelf gets it.
+func _import_global(i: int) -> void:
+	if i < 0 or i >= shelf.glob.size():
+		return
+	_end_nudge()
+	var r := bp.import_global(shelf.glob[i].doc)
+	if r.why != "":
+		_say(r.why)
+	elif r.had:
+		_say("the chart has %s already" % r.name)
+	else:
+		_say("copied %s into the song: it is the chart's own now" % r.name)
+
+
+# ---------- a name typed for a blueprint ----------
+
+## the name field, over the pointer's place (`at`, screen coordinates)
+func _begin_bp_field(id: String, text: String, at: Vector2) -> void:
+	_close_field()
+	_field_id = id
+	field.text = text
+	field.placeholder_text = "a name"
+	field.size = Vector2(240.0, 34.0)
+	field.position = Vector2(clampf(at.x - 20.0, 8.0, size.x - 250.0), clampf(at.y - 8.0, 8.0, size.y - 44.0))
+	field.visible = true
+	field.grab_focus()
+	field.select_all()
+
+
+func _apply_bp_field(id: String, text: String) -> void:
+	if session == null:
+		return
+	text = text.strip_edges()
+	match id:
+		"bp_rename":
+			var old: String = _bp_ctx.get("name", _bp_ctx.get("use", {}).get("name", ""))
+			if _cmd(bp.rename(old, text)):
+				_say("renamed %s to %s" % [old, text])
+		"bp_rename_global":
+			var i: int = _bp_ctx.get("i", -1)
+			if i < 0 or i >= shelf.glob.size():
+				return
+			var doc: TkbDoc = (shelf.glob[i].doc as TkbDoc).clone()
+			doc.name = text
+			var r := TkbFile.store(doc)
+			_load_global()
+			_say("not renamed: " + r.why if r.why != "" else "renamed to %s" % text)
+		"bp_save_sel":
+			var r2 := bp.save_notes_global(_bp_ctx.get("positions", []), text)
+			if r2.why != "":
+				_say("not saved: " + r2.why)
+			else:
+				_load_global()
+				_say("saved %s on the global shelf" % text)
+
+
+# ---------- carrying ----------
+
+## a drag out of the canvas began: the selection, or a use's name tape
+func _on_canvas_pickup(kind: String, u: Dictionary) -> void:
+	if session == null or bp.editing != "":
+		canvas.cancel_drag()
+		return
+	if kind == "selection":
+		var clip := session.edit.copy_notes(hand.picked)
+		if clip.is_empty():
+			canvas.cancel_drag()
+			return
+		var n := clip.size()
+		_carry_begin({"src": "selection", "name": "%d NOTE%s" % [n, "" if n == 1 else "S"], "notes": clip, "tint": hero,
+			"positions": hand.picked.duplicate()}, false)
+	else:
+		var p = session.doc.pattern_named(u.name)
+		if p == null:
+			canvas.cancel_drag()
+			return
+		_carry_begin({"src": "use", "name": u.name, "notes": p.notes, "tint": MakerLook.tint(u.pi), "use": u}, true)
+
+
+## a drag out of a shelf began
+func _on_shelf_pickup(kind: String, i: int) -> void:
+	var items: Array = shelf.song if kind == "song" else shelf.glob
+	if session == null or bp.editing != "" or i < 0 or i >= items.size():
+		shelf.cancel_carry()
+		return
+	var it: Dictionary = items[i]
+	_carry_begin({"src": kind, "name": it.name, "notes": it.notes, "tint": it.tint, "index": i}, true)
+
+
+## `ghost`: the canvas shows the notes at the snapped place
+func _carry_begin(c: Dictionary, ghost: bool) -> void:
+	_end_nudge()
+	carry = c
+	carry.g = Vector2.ZERO
+	carry.hint = ""
+	canvas.set_carry(c.duplicate() if ghost else {})
+	drag_layer.queue_redraw()
+
+
+func _carry_end() -> void:
+	carry = {}
+	shelf.hot = ""
+	shelf.queue_redraw()
+	canvas.set_carry({})
+	drag_layer.queue_redraw()
+
+
+## Esc, or a right click: put it down, nothing happens
+func _carry_cancel() -> void:
+	if carry.is_empty():
+		return
+	_carry_end()
+	canvas.cancel_drag()
+	shelf.cancel_carry()
+	_say("dropped nothing")
+
+
+## the shelf a screen point is over (and only the ones this carry may drop on)
+func _carry_zone(gpos: Vector2) -> String:
+	var r := shelf.get_global_rect()
+	if carry.is_empty() or not r.has_point(gpos):
+		return ""
+	var z := shelf.zone_at(gpos - r.position)
+	match str(carry.src):
+		"song":
+			return "global" if z == "global" else ""
+		"global":
+			return "song" if z == "song" else ""
+		"selection":
+			return z
+	return ""
+
+
+func _over_rows(gpos: Vector2) -> bool:
+	return canvas.get_global_rect().has_point(gpos)
+
+
+func _carry_move(gpos: Vector2, alt: bool) -> void:
+	if carry.is_empty() or session == null:
+		return
+	carry.g = gpos
+	var zone := _carry_zone(gpos)
+	shelf.hot = zone
+	if _over_rows(gpos):
+		canvas.carry_over(gpos - canvas.get_global_rect().position, alt)
+	else:
+		canvas.carry_over(Vector2(-1.0, -1.0), alt)
+	var hint := ""
+	match str(carry.src):
+		"song":
+			hint = "SAVE TO GLOBAL" if zone == "global" else "DROP ON THE ROWS  ·  OR ON GLOBAL"
+		"global":
+			hint = "COPY INTO THE SONG" if zone == "song" else "DROP ON THE ROWS  ·  OR ON SONG"
+		"selection":
+			hint = {"song": "MAKE A BLUEPRINT OF THEM", "global": "SAVE AS A GLOBAL BLUEPRINT"}.get(zone, "DROP ON A SHELF")
+		"use":
+			hint = "DROP ON THE ROWS TO MOVE IT"
+	carry.hint = hint
+	drag_layer.queue_redraw()
+
+
+func _carry_drop(gpos: Vector2, alt: bool) -> void:
+	if carry.is_empty() or session == null:
+		return
+	_carry_move(gpos, alt)
+	var c := carry
+	var zone := _carry_zone(gpos)
+	var at := TkcPos.NONE
+	if _over_rows(gpos) and canvas.cur_row >= 0:
+		at = canvas.cur_pos
+	_carry_end()
+	_end_nudge()
+	match str(c.src):
+		"song":
+			if not TkcPos.is_none(at):
+				if _cmd(bp.drop_song(c.name, at, alt)):
+					_say("copied %s as written notes at %s" % [c.name, TkcPos.text(at)] if alt
+						else "%s placed at %s: every use follows it" % [c.name, TkcPos.text(at)])
+					canvas.reveal_pos(at)
+			elif zone == "global":
+				_save_song_global(c.name)
+		"global":
+			var doc: TkbDoc = shelf.glob[c.index].doc if c.index < shelf.glob.size() else null
+			if doc == null:
+				return
+			if not TkcPos.is_none(at):
+				if _cmd(bp.drop_global(doc, at, alt)):
+					_say("copied %s as written notes at %s" % [c.name, TkcPos.text(at)] if alt
+						else "%s copied into the song and placed at %s" % [c.name, TkcPos.text(at)])
+					canvas.reveal_pos(at)
+			elif zone == "song":
+				_import_global(c.index)
+		"selection":
+			if zone == "song":
+				var pname := session.edit.fresh_pattern_name()
+				if _cmd(bp.make(c.positions, pname)):
+					hand.clear_selection()
+					_say("made %s: the notes are a use of it now (right click its entry to rename)" % pname)
+			elif zone == "global":
+				_bp_ctx = {"positions": c.positions, "g": gpos}
+				_begin_bp_field("bp_save_sel", "", gpos - Vector2(120.0, 0.0))
+		"use":
+			if not TkcPos.is_none(at):
+				if _cmd(session.edit.move_use(c.use.name, c.use.at, at)):
+					_say("moved %s to %s" % [c.use.name, TkcPos.text(at)])
+
+
+## what is carried, near the pointer when the rows' ghost is not showing it
+func _paint_carry(ci: MakerLayer) -> void:
+	if carry.is_empty() or carry.g == Vector2.ZERO:
+		return
+	if str(carry.src) != "selection" and canvas.cur_row >= 0 and _over_rows(carry.g):
+		return  # the ghost on the rows says it
+	var paper := Palette.PRINT_PAPER
+	var ink := Palette.PRINT_INK
+	var w := 210.0
+	var r := Rect2(carry.g + Vector2(16.0, 14.0), Vector2(w, 52.0))
+	if r.end.x > size.x - 6.0:
+		r.position.x = carry.g.x - w - 16.0
+	if r.end.y > size.y - 6.0:
+		r.position.y = size.y - 58.0
+	UI.fill(ci, UI.moved(UI.cut_panel_pts(r), Vector2(4.0, 4.0)), Color(0, 0, 0, 0.5))
+	UI.fill(ci, UI.cut_panel_pts(r), Color(ink, 0.97))
+	UI.outline(ci, UI.cut_panel_pts(r), carry.tint, 2.0)
+	UI.cut_text(ci, str(carry.name), r.position.x + 12.0, r.position.y + 17.0, w - 30.0, 12, paper, UI.BOLD)
+	MakerShelf.paint_mini(ci, Rect2(r.position.x + 12.0, r.position.y + 21.0, w - 36.0, 14.0), carry.notes)
+	UI.text(ci, str(carry.hint), Vector2(r.position.x + 12.0, r.position.y + 46.0), 9, Palette.PRINT_GREY, UI.CAPS)
 
 
 # ---------- the radial ----------
@@ -826,8 +1316,9 @@ func _begin_field(id: String) -> void:
 			field.text = brush.cells
 			r = Rect2(_panel_rect().position + Vector2(0.0, 28.0) - bar.position, Vector2(SIDE_W - 40.0, 0.0))
 		"hits":  # beside the end of the balloon
-			var xy := canvas.xy_of(canvas.hand.edit.note_at(_hits_at).end)
-			field.text = str(canvas.hand.edit.note_at(_hits_at).hits)
+			var written = canvas.hand.edit.note_at(_hits_at)
+			var xy := canvas.xy_of(written.end if written != null else _hits_end)
+			field.text = str(written.hits if written != null else hand.default_hits(_hits_at, _hits_end))
 			if is_nan(xy.x):
 				xy = Vector2(canvas.size.x * 0.5, canvas.size.y * 0.5)
 			r = Rect2(canvas.position + xy + Vector2(14.0, -14.0) - bar.position, Vector2(60.0, 0.0))
@@ -853,9 +1344,14 @@ func _close_field() -> void:
 
 func _apply_field(text: String) -> void:
 	var id := _field_id
+	if id.begins_with("bp_"):
+		_close_field()
+		_apply_bp_field(id, text)
+		return
 	if id == "hits" and session != null:  # inside the step the balloon opened
 		if text.strip_edges().is_valid_int() and text.strip_edges().to_int() >= 1:
-			_cmd(hand.set_hits(_hits_at, text.strip_edges().to_int()))
+			var n := text.strip_edges().to_int()
+			_cmd(bp.edit_hits(_hits_use, _hits_at, n) if bp.editing != "" else hand.set_hits(_hits_at, n))
 		else:
 			_say("hits are a whole number, 1 or more")
 	_close_field()
@@ -925,6 +1421,8 @@ func _on_act(id: String, arg: int) -> void:
 	if id in ["kind", "level"]:
 		hero = MakerLook.hero(session.doc.level)
 		canvas.set_hero(hero)
+		shelf.hero = hero
+		shelf.queue_redraw()
 		strip.hero = hero
 		strip.layer.queue_redraw()
 		_update_info()
@@ -1016,6 +1514,10 @@ func _song_dir() -> String:
 
 func _on_menu_pick(id: String) -> void:
 	match _menu_what:
+		"use":
+			_run_use_menu(id)
+		"shelf":
+			_run_shelf_menu(id)
 		"main":
 			_run_menu(id)
 		"course":
@@ -1266,7 +1768,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_tap()
 		KEY_ENTER, KEY_KP_ENTER:
 			if not event.echo:
-				_apply_tap()
+				if bp.editing != "":
+					_end_bp_edit()
+				else:
+					_apply_tap()
 		KEY_M:
 			if not event.echo and not ctrl:
 				audio.set_metronome(not audio.metronome)
@@ -1366,8 +1871,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 ## Esc puts down what is in hand, one thing at a time: a drag, the tool, the selection; then it leaves
 func _escape() -> void:
-	if not canvas.drag.is_empty():
+	if not carry.is_empty():
+		_carry_cancel()
+	elif not canvas.drag.is_empty():
 		canvas.cancel_drag()
+	elif bp.editing != "":
+		_end_bp_edit()
+	elif not canvas.use_sel.is_empty():
+		canvas.set_use_sel("", [])
+		_say("no uses selected")
 	elif canvas.tool != "brush":
 		_set_tool("brush")
 	elif hand.has_selection():
@@ -1399,6 +1911,12 @@ func _on_dialog(id: String) -> void:
 			_take_autosave(false, true)
 		"autosave_keep":
 			_take_autosave(false, false)
+		"bpdel_unlink":
+			_delete_blueprint(str(_bp_ctx.get("name", "")), "unlink")
+		"bpdel_remove":
+			_delete_blueprint(str(_bp_ctx.get("name", "")), "remove")
+		"bpdel_file":
+			_delete_global_file()
 
 
 ## The autosave question's answer: `restore` puts its edits in (before the maker builds itself

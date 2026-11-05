@@ -2,7 +2,8 @@ class_name MakerGhost
 extends RefCounted
 ## What the canvas paints for the tools, over the rows: the brush's ghost (translucent, red and
 ## blue, a cell that would land on a note marked with a cross), the roll or balloon being dragged,
-## and the selection. Static, drawing on the canvas's layer; the canvas's metrics are read, nothing
+## and the selection, and the blueprint being carried (its notes translucent at the snapped place it
+## would drop at). Static, drawing on the canvas's layer; the canvas's metrics are read, nothing
 ## is kept.
 
 const WRONG := Color("#ff3a8a")
@@ -12,8 +13,11 @@ static func paint(ci: Control, cv: MakerCanvas) -> void:
 	if cv.grid == null:
 		return
 	_selection(ci, cv)
+	if not cv.carry.is_empty():
+		_carry(ci, cv)
+		return
 	var d := cv.drag
-	if d.is_empty() or d.kind == "hold":
+	if d.is_empty() or d.kind == "hold" or d.kind == "pick" or d.kind == "tape":
 		if cv.tool == "brush" and cv.ghost_on and cv.cur_row >= 0 and cv.brush != null and cv.hand != null:
 			_brush(ci, cv)
 	elif d.kind == "span":
@@ -24,6 +28,17 @@ static func paint(ci: Control, cv: MakerCanvas) -> void:
 static func label(cv: MakerCanvas) -> String:
 	var grid := cv.grid
 	var d := cv.drag
+	if not cv.carry.is_empty():
+		var c := cv.carry
+		if c.why != "":
+			return "%s  ·  NOT HERE: %s" % [TkcPos.text(cv.cur_pos), c.why]
+		if c.src == "use":
+			return "MOVE %s TO %s" % [str(c.name).to_upper(), TkcPos.text(cv.cur_pos)]
+		if c.copy:
+			return "COPY OF %s AT %s  ·  PLAIN NOTES" % [str(c.name).to_upper(), TkcPos.text(cv.cur_pos)]
+		return "%s AT %s  ·  LINKED USE  ·  ALT: COPY" % [str(c.name).to_upper(), TkcPos.text(cv.cur_pos)]
+	if cv.editing != "" and cv.cur_zone == null and d.is_empty():
+		return "%s  ·  NOT INSIDE A USE OF %s" % [TkcPos.text(cv.cur_pos), cv.editing.to_upper()]
 	if not d.is_empty() and d.kind == "span":
 		var word := "BALLOON" if cv.tool == "balloon" else ("BIG ROLL" if cv.shift else "ROLL")
 		var s := "%s  %s → %s" % [word, TkcPos.text(d.a), TkcPos.text(d.b)]
@@ -59,7 +74,7 @@ static func _brush(ci: Control, cv: MakerCanvas) -> void:
 			continue
 		var big: bool = c.kind == TkcCheck.KIND_DON_BIG or c.kind == TkcCheck.KIND_KA_BIG
 		var rad := minf(cv.note_r * (1.45 if big else 1.0), room)
-		var bad: bool = c.why != ""
+		var bad: bool = c.why != "" or (cv.editing != "" and cv.cur_zone == null)
 		var col := Color(Palette.PRINT_GREY, 0.55) if bad else Color(_color_of(c.kind), 0.58)
 		ci.draw_circle(xy, rad, col, true, -1.0, true)
 		ci.draw_arc(xy, rad, 0.0, TAU, 28, Color(paper, 0.85), 1.6 if rad >= 6.0 else 1.0, true)
@@ -69,6 +84,59 @@ static func _brush(ci: Control, cv: MakerCanvas) -> void:
 				ci.draw_line(xy + Vector2(-k, -k * sgn), xy + Vector2(k, k * sgn), Color(Palette.PRINT_INK, 0.95), 5.0)
 			for sgn in [-1.0, 1.0]:
 				ci.draw_line(xy + Vector2(-k, -k * sgn), xy + Vector2(k, k * sgn), WRONG, 2.5)
+
+
+# ---------- a blueprint being carried ----------
+
+## its notes where a drop would put them, and a band under them; grey with crosses when the model
+## would refuse
+static func _carry(ci: Control, cv: MakerCanvas) -> void:
+	if cv.cur_row < 0:
+		return
+	var c := cv.carry
+	var at := cv.cur_pos
+	var temp := MakerBp.expand(cv.grid.doc, c.notes, at)
+	var bad: bool = c.why != ""
+	var tint: Color = Palette.PRINT_GREY if bad else c.tint
+	var z := at
+	for n in temp:
+		var e: Vector4i = n.end if n.kind >= TkcCheck.KIND_ROLL else n.pos
+		if TkcPos.cmp(e, z) > 0:
+			z = e
+	if not c.copy and not bad:
+		var pad := cv.note_r + 5.0
+		_bands(ci, cv, at, z, func(r: Rect2):
+			var rr := Rect2(r.position.x - pad, r.position.y + 3.0, r.size.x + pad * 2.0, r.size.y - 6.0)
+			ci.draw_rect(rr, Color(tint, 0.22))
+			ci.draw_rect(rr, Color(tint, 0.8), false, 2.0))
+	var paper := Palette.PRINT_PAPER
+	var half := cv.note_r * 0.85
+	for n in temp:
+		if n.kind >= TkcCheck.KIND_ROLL:
+			var body := MakerLook.BALLOON if n.kind == TkcCheck.KIND_BALLOON else MakerLook.ROLL
+			var col := Color(Palette.PRINT_GREY, 0.55) if bad else Color(body, 0.6)
+			_bands(ci, cv, n.pos, n.end, func(r: Rect2):
+				ci.draw_rect(Rect2(r.position.x, r.get_center().y - half, r.size.x, half * 2.0), col)
+				ci.draw_rect(Rect2(r.position.x, r.get_center().y - half, r.size.x, half * 2.0), Color(paper, 0.8), false, 1.5))
+			var xs := cv.xy_of(n.pos)
+			if not is_nan(xs.x):
+				ci.draw_circle(xs, half + 2.0, col, true, -1.0, true)
+				ci.draw_arc(xs, half + 2.0, 0.0, TAU, 28, Color(paper, 0.85), 2.0, true)
+			continue
+		var xy := cv.xy_of(n.pos)
+		if is_nan(xy.x):
+			continue
+		var big: bool = n.kind == TkcCheck.KIND_DON_BIG or n.kind == TkcCheck.KIND_KA_BIG
+		var rad := cv.note_r * (1.45 if big else 1.0)
+		ci.draw_circle(xy, rad, Color(Palette.PRINT_GREY, 0.55) if bad else Color(_color_of(n.kind), 0.58), true, -1.0, true)
+		ci.draw_arc(xy, rad, 0.0, TAU, 28, Color(paper, 0.85), 1.6, true)
+	if bad:
+		var xy2 := cv.xy_of(at)
+		if not is_nan(xy2.x):
+			for sgn in [-1.0, 1.0]:
+				ci.draw_line(xy2 + Vector2(-7.0, -7.0 * sgn), xy2 + Vector2(7.0, 7.0 * sgn), Color(Palette.PRINT_INK, 0.95), 5.0)
+			for sgn in [-1.0, 1.0]:
+				ci.draw_line(xy2 + Vector2(-7.0, -7.0 * sgn), xy2 + Vector2(7.0, 7.0 * sgn), WRONG, 2.5)
 
 
 # ---------- a roll or balloon being dragged ----------
