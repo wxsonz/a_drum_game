@@ -149,6 +149,11 @@ static func _head(text: String) -> Dictionary:
 	var list: Array = []
 	var cur = null
 	var in_chart := false
+	## The reader's balloon list, as the core keeps it: a BALLOON: header fills it (never the
+	## course it stands after: the core writes a BALLOON: after #END through to nothing, only
+	## to the list), and the course a #START begins takes the list as it stands then (the
+	## core's build snapshots r->balloon_count at chart_start). A COURSE: header clears it.
+	var pending: Array = []
 	var kv := RegEx.create_from_string("^([A-Z0-9]+):(.*)$")
 	for raw in text.split("\n"):
 		var line: String = raw
@@ -166,10 +171,10 @@ static func _head(text: String) -> Dictionary:
 					if prev:
 						cur.level = prev.level
 						cur.bpm = prev.bpm
-						cur.balloons = prev.balloons
 					else:
 						cur.level = str(meta.get("LEVEL", "?"))
 					list.append(cur)
+				cur.balloons = pending.duplicate()
 				if cur.base == "":
 					cur.base = cur.name
 				var side := line.substr(6).strip_edges().to_upper()
@@ -184,6 +189,7 @@ static func _head(text: String) -> Dictionary:
 			var v := m.get_string(2).strip_edges()
 			if k == "COURSE":
 				var name := str(v)
+				pending = []
 				cur = _new_course(name, meta)
 				list.append(cur)
 			elif cur and k == "LEVEL":
@@ -192,7 +198,7 @@ static func _head(text: String) -> Dictionary:
 				var hits: Array = []
 				for x in v.replace(" ", ",").split(",", false):
 					hits.append(int(str(x)))
-				cur.balloons = hits
+				pending = hits
 			elif cur and k == "BPM":
 				cur.bpm = Tja._num(v, 120.0)
 			else:

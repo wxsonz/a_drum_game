@@ -8,6 +8,9 @@ extends RefCounted
 ##
 ## Exact: every bar is written on the smallest grid that holds its notes and its timing lines
 ## (tempo, scroll, gogo, barline), so the core's times from the `.tja` are the `.tkc`'s times.
+## An eased `scroll` (4b) cannot travel as a curve: it is written as the `#SCROLL` every note
+## and every bar start inside the span flies at (the model's own speeds, shortest round-trip
+## digits), so the core plays the same per-note speeds.
 ## The things a TJA cannot say are refused, not lost: a note exactly at a roll's or balloon's
 ## end (one cell holds one token), a bar that needs more than 65536 cells, a title with `//`.
 ## What is after the last bar (a `scroll` or `tempo` line with no note there) is not written:
@@ -116,7 +119,7 @@ static func _block(d: TkcDoc, warnings: Array) -> Dictionary:
 			[d.name, d.audio, d.audio.get_file()])
 	var last := d.last_bar()
 	var notes := d.expanded()
-	var ev := _events(d, last, warnings)
+	var ev := _events(d, notes, last, warnings)
 	var out := PackedStringArray()
 	out.append("COURSE:" + str(TkcDoc.KINDS.find(d.kind)))
 	out.append("LEVEL:" + str(d.level))
@@ -137,15 +140,37 @@ static func _block(d: TkcDoc, warnings: Array) -> Dictionary:
 
 
 ## The timing lines by bar: bar -> [{pos, text}] (a tempo at 1:0 is the header's BPM).
-static func _events(d: TkcDoc, last: int, warnings: Array) -> Dictionary:
+## An eased `scroll` (CHART_FORMAT 4b) is written as the steps the reader can hold: the line
+## itself, then a `#SCROLL` at every bar start and every note inside its span, each the speed
+## the model gives that position (`TkcDoc.scroll_at`, the arithmetic `compile` plays).
+static func _events(d: TkcDoc, notes: Array, last: int, warnings: Array) -> Dictionary:
 	var ev := {}
 	var late := 0
 	for i in range(1, d.tempos.size()):
 		late += _event(ev, d.tempos[i].pos, "#BPMCHANGE " + TkcDoc.fmt_decimal(d.tempos[i].bpm), last)
 	for m in d.meters:
 		late += _event(ev, Vector4i(m.bar, 0, 0, 1), "#MEASURE %d/%d" % [m.num, m.den], last)
-	for s in d.scrolls:
+	for i in d.scrolls.size():
+		var s: Dictionary = d.scrolls[i]
 		late += _event(ev, s.pos, "#SCROLL " + TkcDoc.fmt_decimal(s.x), last)
+		if not s.has("curve") or i + 1 >= d.scrolls.size():
+			continue  ## no later line: not a span (TkcCheck refuses it at read time)
+		var nxt: Vector4i = d.scrolls[i + 1].pos
+		var b: int = s.pos.x + 1  ## the bar starts after the span's first line
+		while b <= last and TkcPos.cmp(Vector4i(b, 0, 0, 1), nxt) < 0:
+			late += _event(ev, Vector4i(b, 0, 0, 1),
+				"#SCROLL " + _speed_text(d.scroll_at(Vector4i(b, 0, 0, 1))), last)
+			b += 1
+		for n in notes:
+			var p: Vector4i = n.pos
+			if TkcPos.cmp(p, s.pos) <= 0 or TkcPos.cmp(p, nxt) >= 0:
+				continue
+			if p.y == 0 and p.z == 0:
+				continue  ## a bar start: the bar's own #SCROLL above carries it
+			var x := d.scroll_at(p)
+			if x == s.x:
+				continue  ## the span's first line already holds this speed
+			late += _event(ev, p, "#SCROLL " + _speed_text(x), last)
 	for g in d.gogos:
 		late += _event(ev, g.from, "#GOGOSTART", last)
 		late += _event(ev, g.to, "#GOGOEND", last)
@@ -240,6 +265,19 @@ static func _slot(cells: Dictionary, pos: Vector4i) -> Dictionary:
 
 static func _bad(why: String) -> Dictionary:
 	return {"failed": true, "text": "", "why": why}
+
+
+## A speed the core's exact decimal reader takes back bit for bit: the double's decimal
+## expansion to 25 places (at every speed the file allows that is 17 significant digits
+## and more), its trailing zeros gone. The model's own arithmetic decides the bits; the
+## digits only have to carry them exactly.
+static func _speed_text(x: float) -> String:
+	var s := "%.25f" % x
+	if s.contains("."):
+		s = s.rstrip("0")
+		if s.ends_with("."):
+			s += "0"
+	return s
 
 
 static func _lcm(a: int, b: int) -> int:

@@ -12,8 +12,9 @@ extends RefCounted
 ## both (6); a roll is a slider and a big roll a slider with finish (the maker's own mark, since
 ## osu!taiko has one drumroll); a balloon is a spinner over the balloon's span. `tempo` and
 ## `meter` are uninherited timing points, `scroll` inherited ones (beat length -100/X), `gogo`
-## the kiai flag. A meter that is not a whole number of quarter notes cannot be written: osu!'s
-## meter counts quarter notes in a bar.
+## the kiai flag; an eased `scroll` also writes an inherited point per note inside the span,
+## so what each note flies at is kept (see _points). A meter that is not a whole number of
+## quarter notes cannot be written: osu!'s meter counts quarter notes in a bar.
 ##
 ## The notes are the ones the chart plays (`TkcDoc.expanded`: the written notes plus every use
 ## of a pattern), never the patterns themselves. `end BAR` (CHART_FORMAT 4) cannot be a note:
@@ -192,7 +193,12 @@ static func _ms(d: TkcDoc, pos: Vector4i) -> int:
 
 ## Every timing point, by time: its position, beat length, meter and whether it is uninherited.
 ## A tempo/meter change is an uninherited point, a scroll change an inherited one, and a gogo
-## start/end a point whose only change is the kiai flag.
+## start/end a point whose only change is the kiai flag. An eased `scroll` (CHART_FORMAT 4b)
+## moves the speed between its line and the next one, so every note inside the span gets its
+## own inherited point: the speed the model gives it (`TkcDoc.scroll_at`, the arithmetic
+## `compile` plays); a note at the span's first line's speed needs no point of its own.
+## osu!'s slider velocity (an inherited point's -100/beatLength) is kept by osu! only within
+## about 0.01 to 40: outside that band the exact number is written anyway, and warned once.
 static func _points(d: TkcDoc, warnings: Array) -> Array:
 	var raw: Array = []
 	for t in d.tempos:
@@ -210,8 +216,29 @@ static func _points(d: TkcDoc, warnings: Array) -> Array:
 	if not TkcPos.is_none(tail):
 		raw.append({"pos": tail, "bl": 60000.0 / d.bpm_at(tail),
 			"meter": _meter_of(d, tail.x, warnings), "uninh": true})
-	for s in d.scrolls:
+	var out_of_range := 0
+	for i in d.scrolls.size():
+		var s: Dictionary = d.scrolls[i]
 		raw.append({"pos": s.pos, "bl": -100.0 / s.x, "meter": 4, "uninh": false})
+		if not s.has("curve") or i + 1 >= d.scrolls.size():
+			continue  ## no later line: not a span (TkcCheck refuses it at read time)
+		var nxt: Vector4i = d.scrolls[i + 1].pos
+		for n in d.expanded():
+			var p: Vector4i = n.pos
+			if TkcPos.cmp(p, s.pos) <= 0:
+				continue
+			if TkcPos.cmp(p, nxt) >= 0:
+				break
+			var x := d.scroll_at(p)
+			if x == s.x:
+				continue  ## the line's own point already holds this speed
+			if x < 0.01 or x > 40.0:
+				out_of_range += 1
+			raw.append({"pos": p, "bl": -100.0 / x, "bl_text": _speed_text(-100.0 / x),
+				"meter": 4, "uninh": false})
+	if out_of_range > 0:
+		warnings.append("%d note speeds are outside osu!'s slider velocity range (about "
+			% out_of_range + "0.01 to 40): written exactly; osu! clamps them")
 	for g in d.gogos:
 		raw.append({"pos": g.from, "bl": -100.0 / d.scroll_at(g.from), "meter": 4, "uninh": false})
 		raw.append({"pos": g.to, "bl": -100.0 / d.scroll_at(g.to), "meter": 4, "uninh": false})
@@ -268,7 +295,8 @@ static func _meter_of(d: TkcDoc, bar: int, warnings: Array) -> int:
 
 
 static func _point_line(p: Dictionary) -> String:
-	return "%d,%s,%d,0,0,100,%d,%d" % [p.ms, _num(p.bl), p.meter, 1 if p.uninh else 0,
+	var bl: String = p["bl_text"] if p.has("bl_text") else _num(p.bl)
+	return "%d,%s,%d,0,0,100,%d,%d" % [p.ms, bl, p.meter, 1 if p.uninh else 0,
 		p.effects]
 
 
@@ -302,4 +330,16 @@ static func _num(x: float) -> String:
 		s = ("%.12f" % x).rstrip("0").rstrip(".")
 	if s == "-0" or s == "":
 		s = "0"
+	return s
+
+
+## A speed the file's exact decimal readers take back bit for bit: the double's decimal
+## expansion to 25 places (17 significant digits and more at every size a beat length can
+## take here), its trailing zeros gone. The model's own arithmetic decides the bits.
+static func _speed_text(x: float) -> String:
+	var s := "%.25f" % x
+	if s.contains("."):
+		s = s.rstrip("0")
+		if s.ends_with("."):
+			s += "0"
 	return s
