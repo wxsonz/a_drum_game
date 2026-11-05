@@ -88,6 +88,13 @@ var _over := false  ## the core said the run ended this tick: read its last view
 var _forfeit := false  ## that end was the player leaving early
 var _note_fx := {}  ## note id -> {hit_at, popped_at}, for the drawing
 var report: DebugReport  ## this run's debug report (written when the run ends)
+## The maker's preview (scripts/maker/maker_preview.gd): this same lane and core run, drawn in a
+## strip from the chart in hand. `preview` turns off the keys, the sound and the record, and the
+## time comes from the maker (preview_step) instead of the song clock; `preview_chart` is the
+## chart's bytes, read from memory so no copy of the chart goes to disk.
+var preview := false
+var preview_chart := PackedByteArray()
+var _preview_s := 0.0  ## the audio second the preview shows
 
 ## the core's enums (core/state), as the drawing and the note log name them
 const KIND_NAMES := ["d", "k", "D", "K", "roll", "bigroll", "balloon"]
@@ -234,17 +241,23 @@ func chart_path() -> String:
 ## Open the core on this chart: the three data tables and the chart's bytes.
 ## A fresh block each run (B1 frees the earlier one), so a restart really restarts.
 func _open_core() -> bool:
-	if _tja_path == "" or not FileAccess.file_exists(_tja_path):
+	if preview:
+		if preview_chart.is_empty():
+			push_error("Player: the preview has no chart to open")
+			return false
+	elif _tja_path == "" or not FileAccess.file_exists(_tja_path):
 		push_error("Player: chart file not found: %s" % _tja_path)
 		return false
 	var files := {}
 	for f in ["judge.csv", "course.csv", "play.csv"]:
 		files[f] = FileAccess.get_file_as_bytes("res://data/" + f)
-	var chart_bytes := FileAccess.get_file_as_bytes(_tja_path)
+	var chart_bytes := preview_chart if preview else FileAccess.get_file_as_bytes(_tja_path)
 	var is_tkc := chart_bytes.size() >= 13 and chart_bytes.slice(0, 13).get_string_from_ascii() == "taiko-chart 1" and (chart_bytes.size() == 13 or chart_bytes[13] == 10 or chart_bytes[13] == 13)
 	files["chart.tkc" if is_tkc else "chart.tja"] = chart_bytes
-	var log_dir := ProjectSettings.globalize_path("user://logs")
-	DirAccess.make_dir_recursive_absolute(log_dir)
+	var log_dir := ""
+	if not preview:  # a preview builds a run per edit: its replays would be thousands of files
+		log_dir = ProjectSettings.globalize_path("user://logs")
+		DirAccess.make_dir_recursive_absolute(log_dir)
 	if core == null:
 		core = TaikoCore.new()
 	var err: String = core.open(files, _tja_path, log_dir)
@@ -293,7 +306,7 @@ func start(opts := {}) -> void:
 	_flash_at = -100000
 	_clear_at = -100000
 	_clock_pending = true  # the core says where the audio starts, on the first tick
-	report = null if Settings.args.has("no-report") else DebugReport.new()  # --no-report: test runs leave your reports alone
+	report = null if preview or Settings.args.has("no-report") else DebugReport.new()  # --no-report: test runs leave your reports alone
 	if report: report.begin({
 		"song": "%s (%s)" % [song.get("title", chart.title), song.get("dir", "")],
 		"course": _report_course(), "skin": skin.name,
@@ -345,6 +358,8 @@ func fade_out(secs := 0.4) -> void:
 
 
 func chart_now() -> float:
+	if preview:  # the maker's moment, not a clock's
+		return _preview_s + chart.offset
 	if _clock_pending and run != null:  # before the first tick the core's start time is all there is
 		return float(run.now_s)
 	return clock.now() + chart.offset
@@ -355,6 +370,8 @@ func chart_now() -> float:
 ## (ENGINE-3): the view and the notes are read once a frame, in _process.
 func _physics_process(_delta: float) -> void:
 	if run == null or results != null:
+		return
+	if preview:  # the maker's preview ticks the run itself (preview_step)
 		return
 	var t0 := Time.get_ticks_usec()
 	_sec.clear()
@@ -417,12 +434,12 @@ func _read_events(events: Array) -> void:
 				_flash_col = JUDGE_COL[grade]
 				if grade == "bad":
 					if int(e.combo_lost) >= 20:
-						skin.play("combobreak")
+						_snd("combobreak")
 				else:
 					skin.combo(int(e.combo))
 					if int(e.pressed) == 1 and big:
-						if not skin.play("bigd" if kind == "D" else "bigk"):
-							skin.play("finish")
+						if not _snd("bigd" if kind == "D" else "bigk"):
+							_snd("finish")
 				if int(e.pressed) == 1:
 					run.ticks.append([at, float(e.dt_s), grade])
 					if timing_log:  # the core's own dt for that press (ENGINE-2)
@@ -438,10 +455,10 @@ func _read_events(events: Array) -> void:
 				var kname: String = KIND_NAMES[int(e.kind)]
 				if int(e.popped) == 1:
 					fx.popped_at = at
-					if not skin.play("bigd"):
-						skin.play("finish")
+					if not _snd("bigd"):
+						_snd("finish")
 				elif kname == "balloon":
-					drum_players["d"].play()
+					_drum("d")
 				else:
 					run.flying.append({"kind": "roll", "big": false, "at": at, "grade": ""})
 			2:  # BRANCH: the chosen branch, for the flash
@@ -561,17 +578,57 @@ func _animate(delta: float) -> void:
 		_score_shown = score
 
 
+# ---------- the maker's preview ----------
+
+## One tick of the preview at the maker's moment (audio seconds): the core steps to it as it does
+## on a tick of a play, the sound stays off (see _snd) and no hand judges anything.
+## The first call is the run's first tick: the core says there where its run starts (start_audio_s),
+## which is the time the maker ticks from.
+func preview_step(t_audio: float) -> void:
+	if core == null or run == null:
+		return
+	_preview_s = t_audio
+	if _clock_pending:  # as _physics_process's first tick: no clock yet, the core's start ignores it
+		_clock_pending = false
+		core.tick()
+		_read_core()
+		return
+	core.time(t_audio)
+	core.tick()
+	_read_events(core.events())
+
+
+## Where the core starts the run it holds (audio seconds): the maker ticks from here to its moment.
+func preview_start_s() -> float:
+	return float(view.get("start_audio_s", 0.0))
+
+
+## A sound the skin would make: the preview is silent (the maker's own song is what is heard), and a
+## skin that "played" it keeps the step's fallback from running.
+func _snd(what: String) -> bool:
+	if preview:
+		return true
+	return skin.play(what)
+
+
+func _drum(color: String) -> void:
+	if not preview:
+		drum_players[color].play()
+
+
 # ---------- input ----------
 
 func _input(event: InputEvent) -> void:
+	if preview:  # the maker has the keys: a preview is not played
+		return
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	var usec := Time.get_ticks_usec()  # first thing: when the key reached us
 	var code: Key = event.physical_keycode
 	if _keymap.has(int(code)):
 		var key: Array = _keymap[int(code)]
-		if not skin.play(key[0]):
-			drum_players[key[0]].play()
+		if not _snd(key[0]):
+			_drum(key[0])
 		if run and not results:
 			var audio_s: float = clock.heard(usec)  # the core applies the offsets itself (judge B2)
 			if timing_log:  # the audio time the core judges by: no calibrated maths on this side (ENGINE-2)
@@ -623,6 +680,10 @@ func summary() -> Dictionary:
 ## The run is over: the record main.gd saves comes from result() (B8).
 func _finish(forfeit := false) -> void:
 	if results != null:
+		return
+	if preview:  # the preview keeps no record and writes no report: its run just stops
+		results = {"preview": true}
+		stop()
 		return
 	var r = run
 	if forfeit:  # left early: the music stops. A run that played to its end lets the song play on under
@@ -759,7 +820,7 @@ func _draw_all() -> void:
 	C_MIST = Palette.mist
 	C_ACCENT = Palette.accent
 	var W := get_viewport_rect().size.x
-	var H := get_viewport_rect().size.y
+	var H := 720.0 if preview else get_viewport_rect().size.y  # the preview shows a strip of a 1280x720 screen
 	Hud.backdrop(self, W, H)
 	if course.is_empty():
 		return
