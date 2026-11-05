@@ -78,16 +78,16 @@ random charts' speeds bit-equal to the core). Waiting: the human tries it
 The maker's live preview drawer, V (maker-preview: the real lane in a
 SubViewport, at the mouse's moment or while playing). No cover behind it.
 Its memory is bounded (maker-mem); the chooser reads charts off the frame.
+TJA import: 10183/10220 library courses (conv-end; was 9101): open rolls
+(a roll the TJA never closes) end at the next note, warned; 37 refused
+(23 note inside a roll, 2 two notes at one spot, 2 scroll out of range).
+fumika stayed in its worktree on conv-end: trial passed.
 Running (worktrees ../taiko_game@<task>):
-- conv-end (worker-2 fumika; worker-1's numbers: 10220 library courses,
-  9101 import, 1119 REFUSED "end of the roll ... 0:0", 9101/9101 round
-  trip equal, 16 end diffs): fumika finds/fixes the refusals' causes. Also a test of
-  fumika staying in its worktree: check main's git status after.
+- conv-curves (worker-2 fumika): exports write each note's curve speed
+  (TJA #SCROLL / osu! point per note, bit-exact vs core); P1/P2 balloon
+  lists follow the core (BALLOON: after #END belongs to the next course).
 Next, in order:
-1. conv-curves (after conv-end merges; worker-1 or worker-4): exports use
-   compile()'s per-note speed in eased spans (TJA #SCROLL per note, osu!
-   inherited point per note).
-2. LATER (human's idea, not now): layering, blueprint over blueprint.
+1. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
 Team notes:
 - 2026-11-06: claude-b's WEEKLY limit is nearly out (the human): no new
@@ -99,8 +99,8 @@ Team notes:
 - Hermes can hang on a model call (worker-1: 3h "waiting for model
   response"): the human presses Ctrl+C in its pane (the manager may not).
   A fresh start for a queued card loses the old session: report first.
-- worker-2 (fumika, Hermes) once worked in the MAIN checkout; its config
-  matches fuka's (cwd .), the fresh message names the worktree: on trial.
+- worker-2 (fumika, Hermes) once worked in the MAIN checkout; since the
+  fresh message names the worktree it stays there (conv-end, 2026-11-06).
 - claude-b (worker-4, worker-5, qa-1, qa-2) hits its 5-hour limit; the
   postman holds cards for limited agents; they continue by themselves.
 - A stray "report" can mark an agent done and get it cleared: if an agent
