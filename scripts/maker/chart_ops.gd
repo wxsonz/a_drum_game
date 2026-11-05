@@ -8,7 +8,9 @@ extends RefCounted
 ##
 ## A change is a Dictionary with `k` (what it changes) and:
 ##   note     pos, note (a TkcDoc.note, or null: remove the note at pos)
-##   tempo    pos, v (BPM, or null: remove)          scroll  pos, v (X, or null)
+##   tempo    pos, v (BPM, or null: remove)
+##   scroll   pos, v (X, or null: remove), curve (null: a step; [X1, Y1, X2, Y2]: eased; left out:
+##            a line that is there keeps its curve, a new one is a step)
 ##   gogo     from, to (a position, or null: remove the range starting at from)
 ##   barline  bar, on (bool, or null: remove the line)
 ##   end      bar (the `end BAR` line: a bar, or null: remove)
@@ -29,7 +31,7 @@ static func apply(d: TkcDoc, op: Dictionary) -> Dictionary:
 		"tempo":
 			return _line(d, d.tempos, "bpm", op, "tempo", TkcCheck.TEMPO_CAP)
 		"scroll":
-			return _line(d, d.scrolls, "x", op, "scroll", TkcCheck.SCROLL_CAP)
+			return _scroll(d, op)
 		"gogo":
 			return _gogo(d, op)
 		"barline":
@@ -170,6 +172,58 @@ static func _line(d: TkcDoc, list: Array, vkey: String, op: Dictionary, what: St
 		list.insert(i, item)
 	d._touch()
 	return _ok({"k": op.k, "pos": p, "v": was})
+
+
+## A scroll line: its speed and its curve. The last line may not be eased (nothing to run to).
+static func _scroll(d: TkcDoc, op: Dictionary) -> Dictionary:
+	var p: Vector4i = op.pos
+	var list: Array = d.scrolls
+	var i := TkcPos.lower_bound(list, "pos", p)
+	var have: bool = i < list.size() and TkcPos.cmp(list[i].pos, p) == 0
+	var old = list[i].duplicate(true) if have else null
+	if op.v == null:
+		if not have:
+			return _no("there is no scroll line at %s" % TkcPos.text(p))
+		list.remove_at(i)
+		var why0 := _eased_last_why(d)
+		if why0 != "":
+			list.insert(i, old)
+			return _no(why0)
+		d._touch()
+		return _ok({"k": "scroll", "pos": p, "v": old.x, "curve": old.get("curve")})
+	var why := d._pos_why(p, "scroll")
+	if why == "":
+		why = TkcDoc.decimal_why(float(op.v), "scroll")
+	var curve = op.curve if op.has("curve") else (old.get("curve") if have else null)
+	if why == "" and curve != null:
+		why = TkcDoc.curve_why(TkcDoc.norm_curve(curve) if curve is Array and curve.size() == 4 else curve)
+	if why != "":
+		return _no(why)
+	if not have and list.size() >= TkcCheck.SCROLL_CAP:
+		return _no("a chart may have %d scroll lines" % TkcCheck.SCROLL_CAP)
+	var item := {"pos": p, "x": TkcDoc.norm_decimal(float(op.v))}
+	if curve != null:
+		item.curve = TkcDoc.norm_curve(curve)
+	if have:
+		list[i] = item
+	else:
+		list.insert(i, item)
+	var why2 := _eased_last_why(d)
+	if why2 != "":
+		if have:
+			list[i] = old
+		else:
+			list.remove_at(i)
+		return _no(why2)
+	d._touch()
+	return _ok({"k": "scroll", "pos": p, "v": old.x if have else null, "curve": old.get("curve") if have else null})
+
+
+static func _eased_last_why(d: TkcDoc) -> String:
+	if d.scrolls.is_empty() or not d.scrolls[d.scrolls.size() - 1].has("curve"):
+		return ""
+	return "the eased scroll at %s needs a later scroll line to run to: make it a step, or add a key after it" % \
+		TkcPos.text(d.scrolls[d.scrolls.size() - 1].pos)
 
 
 static func _gogo(d: TkcDoc, op: Dictionary) -> Dictionary:

@@ -4,6 +4,9 @@ extends RefCounted
 ## in lowest terms, decimals as short as they can be and still read back exactly, LF line ends.
 ##   read -> write -> read gives the same doc, and write -> read -> write the same bytes.
 ##
+## A speed curve is `scroll POS X ease X1 Y1 X2 Y2`, and `linear` for `ease 0 0 1 1` (so a file that
+## said `ease 0 0 1 1` is written `linear`: the canonical text).
+##
 ## Layout: the header (fixed key order, x- lines last), then the timing lines (tempo, meter,
 ## scroll, gogo, barline, each in position order), then the structure (sections; each pattern
 ## with its uses after it), then `notes` and the notes in time order.
@@ -44,7 +47,15 @@ static func text(d: TkcDoc) -> String:
 	for m in d.meters:
 		out.append("meter %d %d/%d" % [m.bar, m.num, m.den])
 	for s in d.scrolls:
-		out.append("scroll %s %s" % [TkcPos.text(s.pos), TkcDoc.fmt_decimal(s.x)])
+		var line := "scroll %s %s" % [TkcPos.text(s.pos), TkcDoc.fmt_decimal(s.x)]
+		if s.has("curve"):
+			if TkcDoc.curve_is_linear(s.curve):
+				line += " linear"
+			else:
+				line += " ease"
+				for v in s.curve:
+					line += " " + TkcDoc.fmt_decimal(v)
+		out.append(line)
 	for g in d.gogos:
 		out.append("gogo %s - %s" % [TkcPos.text(g.from), TkcPos.text(g.to)])
 	for b in d.barlines:

@@ -94,7 +94,7 @@ static func _sorted_events(list: Array, key: String, what: String, err: Err) -> 
 
 
 ## The whole check. `c` holds, in the order they were written (each item may carry a `line`):
-##   meters [{bar, num, den}], tempos [{pos, bpm}], scrolls [{pos, x}], barlines [{pos, on}],
+##   meters [{bar, num, den}], tempos [{pos, bpm}], scrolls [{pos, x, curve?}], barlines [{pos, on}],
 ##   gogos [{from, to}], notes [{pos, kind, end, hits}], patterns [{name, notes}],
 ##   uses [{name, pos}], notes_open, last_line.
 ## Sorts tempos, scrolls and barlines in place. Returns {beats, all}: the beats table, and
@@ -122,6 +122,9 @@ static func fix(c: Dictionary, err: Err) -> Dictionary:
 	# 3. timing lines in position order, two at one position are an error, a tempo at 1:0
 	_sorted_events(c.tempos, "pos", "two tempo lines at", err)
 	_sorted_events(c.scrolls, "pos", "two scroll lines at", err)
+	if not c.scrolls.is_empty() and c.scrolls[c.scrolls.size() - 1].has("curve"):
+		var last: Dictionary = c.scrolls[c.scrolls.size() - 1]
+		err.fail(last.get("line", 0), "an eased scroll needs a later scroll line")
 	_sorted_events(c.barlines, "pos", "two barline lines at", err)
 	if c.tempos.is_empty() or TkcPos.cmp(c.tempos[0].pos, TkcPos.START) != 0:
 		err.fail(c.last_line, "no tempo at 1:0")

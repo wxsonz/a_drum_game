@@ -100,19 +100,11 @@ func _draw() -> void:
 	var tint := Color(paper, 0.78)
 	for bar in range(first, last + 1):
 		UI.text(self, str(bar), Vector2((g.bar_q[bar] - q0) * px + 5.0, top + cv.ruler_h - 6.0), UI.LABEL, tint, UI.CAPS)
-	var marks := {}  ## x (rounded) -> [x, text pieces]: timing changes that fall at one place read as one mark
-	for t in doc.tempos:
-		_mark(marks, g.q_of_pos(t.pos), q0, px, w, "%s bpm" % TkcDoc.fmt_decimal(t.bpm))
-	for m in doc.meters:
-		_mark(marks, g.bar_q[clampi(m.bar, 1, TkcPos.BAR_CAP)], q0, px, w, "%d/%d" % [m.num, m.den])
-	for s in doc.scrolls:
-		_mark(marks, g.q_of_pos(s.pos), q0, px, w, "x%s" % TkcDoc.fmt_decimal(s.x))
-	for key in marks:
-		var m: Array = marks[key]
-		UI.text(self, " · ".join(m[1]), Vector2(m[0] + 5.0, bot - 6.0), UI.LABEL, Color(paper, 0.7), UI.CAPS)
-		draw_line(Vector2(m[0], bot - 18.0), Vector2(m[0], bot), hero, 2.0)
+	# (tempo, meter and scroll changes are in the timing strip under the paper)
 	# 6. the notes
 	_notes(r, q0, px, w, lane_top, bot)
+	# 7. the timing strip under the paper
+	MakerTimeline.paint(self, cv, r)
 
 
 ## the notes of the row: rolls and balloons first, then the hits, each hit as big as the room to
@@ -125,6 +117,8 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 	var cy := (lane_top + bot) * 0.5
 	var in_row: Array = cv.row_notes[r] if r < cv.row_notes.size() else []
 	var heads: Array = []  # [note, x, alpha] for every hit in this row, in order
+	var speeds: bool = cv.time != null and cv.time.show_speeds  # a key or handle is dragged: each note says its speed
+	var doc := g.doc
 	for n in in_row:
 		var qs: float = g.q_of_pos(n.pos)
 		var a := 0.3 if (cv.editing != "" and n.get("src", "") != cv.editing) else 1.0  # dimmed while a blueprint is edited
@@ -143,6 +137,8 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 				draw_arc(Vector2(xs, cy), half + 2.0, 0.0, TAU, 28, Color(paper, a), 2.0, true)
 				if n.kind == TkcCheck.KIND_BALLOON:
 					UI.text(self, str(n.hits), Vector2(xs, cy + 5.0), 13, Color(ink, a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+				if speeds:
+					_speed_tag(xs, cy + half + 17.0, doc.scroll_at(n.pos), INF)
 			continue
 		if qs < q0 - 1e-9 or (qs - q0) * px > w + 1.0:
 			continue
@@ -163,14 +159,18 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 		draw_arc(Vector2(xs, cy), rad, 0.0, TAU, 28, Color(paper, na), 1.6 if rad >= 6.0 else 1.0, true)
 		if n.has("src"):  # a pattern's note: marked underneath
 			draw_line(Vector2(xs - rr * 0.6, cy + rad + 4.0), Vector2(xs + rr * 0.6, cy + rad + 4.0), Color(Palette.PRINT_GREY, na), 2.0)
+		if speeds:
+			_speed_tag(xs, cy + maxf(rad, rr) + 13.0, doc.scroll_at(n.pos), gap)
 
 
-## timing changes at one x are gathered under one key
-func _mark(marks: Dictionary, q: float, q0: float, px: float, w: float, text: String) -> void:
-	var off := (q - q0) * px
-	if off < -0.5 or off > w - 0.5:  # a row's right end is the next row's start
-		return
-	var key := int(round(off))
-	if not marks.has(key):
-		marks[key] = [off, []]
-	marks[key][1].append(text)
+## the speed a note gets, under it: its number when there is room, else a bar as long as the speed
+func _speed_tag(x: float, y: float, speed: float, gap: float) -> void:
+	var paper := Palette.PRINT_PAPER
+	if gap >= 30.0:
+		var text := TkcDoc.fmt_decimal(String.num(speed, 2).to_float())
+		var tw := UI.tw(text, 10, UI.NUM)
+		draw_rect(Rect2(x - tw * 0.5 - 2.0, y - 10.0, tw + 4.0, 13.0), Color(Palette.PRINT_INK, 0.75))
+		UI.text(self, text, Vector2(x, y), 10, paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var len := clampf(speed * 5.0, 2.0, 18.0)
+		draw_line(Vector2(x, y - 9.0), Vector2(x, y - 9.0 + len), cv.hero, 2.0)

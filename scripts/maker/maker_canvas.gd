@@ -23,6 +23,10 @@ extends Control
 ## (a carry: the screen runs it, the canvas shows the blueprint's ghost at the snapped place). While
 ## a blueprint is edited in place (`editing`) the rest of the chart is dimmed and clicks change that
 ## blueprint's notes.
+## Under each row is its timing strip (MakerTime, MakerTimeline): the sections, the go-go band, the
+## flags and the speed graph, edited by dragging, clicking and right clicking in place.
+## Hold the middle button and drag anywhere over the rows (or the shelves beside them) to pan, as in
+## an editor: the content follows the hand, rows up and down, the bars sideways when zoomed in.
 ## The canvas only says what was done (the signals); the screen turns it into a command on the
 ## chart. Everything else (keys, playing) is the screen's.
 
@@ -38,8 +42,9 @@ signal pickup(kind: String, use: Dictionary)  ## a drag began on the selection (
 signal carry_move(gpos: Vector2, alt: bool)  ## the pointer moved while something is carried from here
 signal carry_drop(gpos: Vector2, alt: bool)
 signal carry_cancel
+signal view_moved  ## a middle-button pan moved the rows (the strip at the bottom follows)
 
-const VIEW_ROW_H := 112.0  ## about how tall a row wants to be, px
+const VIEW_ROW_H := 112.0 + MakerTimeline.H + MakerTimeline.GAP  ## about how tall a row (paper and timing strip) wants to be, px
 const ZOOMS := [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]  ## the time axis stretched this many times
 const MARGIN := 16.0  ## px of paper left of each row's first bar, so a note on the downbeat is whole
 const DRAG_PX := 5.0  ## a Shift+press that moves further than this is a selection, not a click
@@ -63,6 +68,8 @@ var use_sel := {}  ## uses selected: {name, ats}, empty for none
 var carry := {}  ## what is carried over the rows: {src, notes, tint, name, copy, why}, empty for none
 var cur_zone = null  ## while editing: the use whose edit zone the cursor is in, or null
 var tapes: Array = []  ## [{rect, use}] the name tapes as last painted (canvas coordinates)
+var time: MakerTime  ## the timing strips under the rows
+var grab := {}  ## a middle-button pan in hand: {px, scroll, pan}, empty for none
 
 var tool := "brush"  ## "brush", "roll" or "balloon": what a left press does
 var brush: MakerBrush  ## the screen's brush, for the ghost
@@ -107,12 +114,14 @@ func _init() -> void:
 	layer.painter = _paint
 	layer.clip_contents = true  # it paints in the canvas's coordinates but shows nothing over the gutters
 	add_child(layer)
+	time = MakerTime.new(self)
 
 
 func _ready() -> void:
 	resized.connect(relayout)
 	mouse_exited.connect(func():
 		cur_row = -1
+		time.leave()
 		layer.queue_redraw())
 
 
@@ -125,6 +134,9 @@ func setup(g: MakerGrid) -> void:
 	hot_row = 0
 	cur_row = -1
 	drag = {}
+	grab = {}
+	if time != null:
+		time.cancel()
 	editing = ""
 	use_sel = {}
 	carry = {}
@@ -140,7 +152,7 @@ func relayout() -> void:
 	view_rows = maxi(3, int(round(size.y / VIEW_ROW_H)))
 	row_h = size.y / float(view_rows)
 	row_gap = 10.0
-	rh = row_h - row_gap
+	rh = row_h - row_gap - MakerTimeline.H - MakerTimeline.GAP  ## the notes' paper: the strip is under it
 	ruler_h = 22.0
 	note_r = clampf((rh - ruler_h) * 0.125, 8.0, 14.0)
 	var lean := UI.SLANT * rh
@@ -255,6 +267,8 @@ func refresh(force := false) -> void:
 		return
 	var moved := grid.sync()
 	if force or moved or grid.doc.revision != _rev:
+		if time.drag.is_empty():
+			time.hover = {}
 		_rev = grid.doc.revision
 		_gather_notes()
 		_set_scale()
@@ -450,10 +464,15 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		shift = event.shift_pressed
+		if not grab.is_empty():
+			return
+		if time.motion(event.position, event):  # a key, a handle or a flag is being dragged
+			return
 		if drag.get("kind", "") == "carry":  # something is pulled out of here: the screen runs it
 			carry_move.emit(event.global_position, event.alt_pressed)
 			return
 		_update_cursor(event.position)
+		time.hovering(event.position)
 		_drag_to(event.position, event.global_position)
 		layer.queue_redraw()
 	elif event is InputEventMouseButton:
@@ -481,6 +500,10 @@ func _press(event: InputEventMouseButton) -> void:
 			pan_by(view_q() * (-0.2 if event.button_index == MOUSE_BUTTON_WHEEL_LEFT else 0.2))
 			accept_event()
 		MOUSE_BUTTON_LEFT:
+			if drag.is_empty() and time.press(event.position, event.double_click):  # the timing strip under a row
+				accept_event()
+				layer.queue_redraw()
+				return
 			_update_cursor(event.position)
 			if cur_row < 0:
 				return
@@ -503,8 +526,10 @@ func _press(event: InputEventMouseButton) -> void:
 			layer.queue_redraw()
 		MOUSE_BUTTON_RIGHT:
 			accept_event()
-			if not drag.is_empty():
+			if not drag.is_empty() or not time.drag.is_empty():
 				cancel_drag()
+				return
+			if time.context(event.position, event.global_position):
 				return
 			var n = note_at_point(event.position)
 			if editing != "" or (n != null and not n.has("src")):  # a written note (or, editing, any note): the screen decides
@@ -517,6 +542,9 @@ func _press(event: InputEventMouseButton) -> void:
 
 
 func _release(event: InputEventMouseButton) -> void:
+	if time.release(event.position, event.global_position):
+		layer.queue_redraw()
+		return
 	if drag.is_empty():
 		return
 	var d := drag
@@ -563,6 +591,7 @@ func _drag_to(p: Vector2, gp := Vector2.ZERO) -> void:
 
 
 func cancel_drag() -> void:
+	time.cancel()
 	if not drag.is_empty():
 		var carried: bool = drag.kind == "carry"
 		drag = {}
@@ -592,6 +621,8 @@ func _update_cursor(p: Vector2) -> void:
 	var r := floori(scroll + p.y / row_h)
 	if r < 0 or r >= grid.nrows:
 		return
+	if p.y - (float(r) - scroll) * row_h > row_gap * 0.5 + rh:  # under the paper: the timing strip, not a place for notes
+		return
 	var col := pan_q + (p.x - gutter - MARGIN) / px_q
 	if col < -0.15 or col > grid.row_span(r) + 0.15:
 		return
@@ -600,6 +631,43 @@ func _update_cursor(p: Vector2) -> void:
 	cur_col = clampf(grid.col_of_pos(cur_pos, r), 0.0, grid.row_span(r))
 	if editing != "":
 		cur_zone = _zone_use(cur_pos)
+
+
+# ---------- the middle button: pan ----------
+
+## A middle-button pan begins at global point `gpos` (the screen feeds it, also from over the shelves
+## beside the rows): the rows follow the hand one to one, up and down by rows and, zoomed in, sideways.
+func grab_start(gpos: Vector2) -> void:
+	if grid == null:
+		return
+	cancel_drag()
+	grab = {"g": gpos, "scroll": scroll, "pan": pan_q, "cursor": mouse_default_cursor_shape}
+	cur_row = -1
+	mouse_default_cursor_shape = Control.CURSOR_DRAG
+	time.leave()
+	layer.queue_redraw()
+
+
+func grab_move(gpos: Vector2) -> void:
+	if grab.is_empty() or grid == null:
+		return
+	var d: Vector2 = gpos - grab.g
+	scroll_target = clampf(float(grab.scroll) - d.y / row_h, 0.0, _max_scroll())
+	scroll = scroll_target
+	pan_target = clampf(float(grab.pan) - d.x / px_q, 0.0, _max_pan())
+	pan_q = pan_target
+	_place()
+	_apply_pan()
+	view_moved.emit()
+
+
+func grab_end() -> void:
+	if grab.is_empty():
+		return
+	mouse_default_cursor_shape = grab.cursor
+	grab = {}
+	_update_cursor(get_local_mouse_position())
+	layer.queue_redraw()
 
 
 # ---------- blueprints ----------
@@ -704,6 +772,7 @@ func _paint(ci: Control) -> void:
 	# the selection and the brush's ghost, under the cursor
 	MakerGhost.paint(ci, self)
 	MakerUses.paint(ci, self)
+	MakerTimeline.paint_overlay(ci, self)
 	# the cursor: a thin line down the row with the position beside it
 	if cur_row >= 0 and ghost_on:
 		var y := _row_y(float(cur_row))

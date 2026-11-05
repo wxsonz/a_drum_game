@@ -582,8 +582,40 @@ func _event_line(name: String) -> void:
 		if v == null:
 			return
 		e["bpm" if name == "tempo" else "x"] = v
+		if name == "scroll" and not _curve(e):
+			return
 	if _last():
 		list.append(e)
+
+
+## What follows a scroll's X: nothing (a step), `linear`, or `ease X1 Y1 X2 Y2` (section 4b), as
+## the core's tkc_curve. False when the line is refused.
+func _curve(e: Dictionary) -> bool:
+	if _at >= _w.size():
+		return true
+	var word := _w[_at]
+	_at += 1
+	if word == "linear":
+		e.curve = [0.0, 0.0, 1.0, 1.0]
+		return true
+	if word != "ease":
+		_fail("scroll takes ease or linear, not", word)
+		return false
+	var c: Array = []
+	for i in 4:
+		var w = _need("missing a curve number (ease takes four)")
+		if w == null:
+			return false
+		var x = _decimal(w)
+		if x == null:
+			_fail("curve number is not a decimal", w)
+			return false
+		if x > 1.0:
+			_fail("curve number is out of range (0 to 1)", w)
+			return false
+		c.append(x)
+	e.curve = c
+	return true
 
 
 ## `meter BAR NUM/DEN`
@@ -848,7 +880,10 @@ func _doc() -> TkcDoc:
 	for t in _tempos:
 		d.tempos.append({"pos": t.pos, "bpm": TkcDoc.norm_decimal(t.bpm)})
 	for s in _scrolls:
-		d.scrolls.append({"pos": s.pos, "x": TkcDoc.norm_decimal(s.x)})
+		var item := {"pos": s.pos, "x": TkcDoc.norm_decimal(s.x)}
+		if s.has("curve"):
+			item.curve = TkcDoc.norm_curve(s.curve)
+		d.scrolls.append(item)
 	for b in _barlines:
 		d.barlines.append({"pos": b.pos, "on": b.on})
 	for m in _meters:  # kept sorted by bar by the check; the duplicate-free list

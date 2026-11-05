@@ -45,3 +45,4 @@ func _draw() -> void:
 		if s.from <= first and s.to >= first:
 			UI.cut_text(self, s.label, 14.0, top + cv.ruler_h - 6.0, x0 - 26.0, UI.LABEL, cv.hero, UI.CAPS)
 			break
+	MakerTimeline.paint_gutter(self, cv, x0)
