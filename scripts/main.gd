@@ -36,7 +36,7 @@ var _last_dirs := PackedStringArray()
 var _scan_result: Array = []
 var _scan_mutex := Mutex.new()
 var notice: Button
-var _notice_token := 0  ## goes up with every notice that takes the button over (see _open_maker)
+var maker: MakerScreen  ## the chart maker (scripts/maker/maker_screen.gd)
 var stats: Stats
 
 
@@ -76,6 +76,11 @@ func _ready() -> void:
 	skin_page.part_picked.connect(_on_part_picked)
 	skin_page.load_requested.connect(func(dir): _on_skin_picked_dialog(dir))
 	add_child(skin_page)
+	maker = MakerScreen.new()
+	maker.visible = false
+	maker.done.connect(_close_tool.bind(Vector2.DOWN))
+	maker.saved.connect(_on_maker_saved)
+	add_child(maker)
 	progress_page = RunPage.new()
 	progress_page.browser = browser
 	progress_page.visible = false
@@ -313,7 +318,7 @@ func _update_notice() -> void:
 
 
 func _open_fresh() -> void:
-	if fresh.is_empty():  # another notice (the chart maker's): nothing to open
+	if fresh.is_empty():
 		notice.visible = false
 		return
 	var last: Dictionary = fresh[-1]
@@ -328,18 +333,30 @@ func _open_fresh() -> void:
 		browser.pending_focus = last.dir  # shown when back in the browser
 
 
-## The chart maker asked for (a song, or none): it is not written yet, so the notice says so, and goes
-## back to whatever it said before after a few seconds.
-func _open_maker(_song) -> void:
-	_notice_token += 1
-	var token := _notice_token
-	notice.text = "The chart maker is coming"
-	notice.reset_size()
-	notice.position = Vector2(get_viewport().get_visible_rect().size.x - notice.size.x - 20, 20)
-	notice.visible = true
-	get_tree().create_timer(4.0).timeout.connect(func():
-		if token == _notice_token:  # a later notice has not taken it over
-			_update_notice())  # the new-songs notice again, if there are new songs
+## The chart maker asked for (a song, or none): it rises from the bottom, as the other pages that set
+## things up do, and sinks back when it is left (maker.done).
+func _open_maker(song) -> void:
+	var entry = song if song is Dictionary else null
+	transition.pull(func():
+		if settings_open:
+			_set_settings(false)
+		browser.visible = false
+		player.visible = false
+		maker.open(entry), _swipe_colors(browser.cover_for(str(entry.get("dir", ""))) if entry != null else browser.current_cover()), Vector2.UP)
+
+
+## A chart was saved into a song folder: the song list shows it at once (the charts of that folder
+## are read again), and a folder that is new, or had no chart until now, is looked at again by the
+## next library check (it was marked "no playable chart" when it held only the audio).
+func _on_maker_saved(dir: String) -> void:
+	unknown_dirs.erase(dir)
+	_last_dirs = PackedStringArray()  # the library's folder list is compared again
+	if not _entry_by_dir(dir).is_empty():
+		browser.set_tkc({dir: Library.charts_in(dir)})
+	elif not known.has(dir):
+		known[dir] = true  # a song the maker made: not announced as a new song
+		_save_known()
+	_watch()  # the check now, not at its next tick
 
 
 func _exit_tree() -> void:
@@ -497,6 +514,7 @@ func _show_browser() -> void:
 	player.fade_out()  # a song still playing on under the run page
 	skin_page.visible = false
 	progress_page.visible = false
+	maker.visible = false
 	player.visible = false
 	calib.visible = false
 	browser.visible = true

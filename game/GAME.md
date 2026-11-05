@@ -92,4 +92,4 @@ have no update function.
 | `scripts/sounds.gd` | generated drum and click sounds |
 | `scripts/stats.gd` | the F3 frame stats overlay |
 | `scripts/debug_report.gd` | per-run stutter report in `reports/` |
-| `scripts/maker/` | the chart maker's model: TkcDoc (a `.tkc` in memory), TkcRead/TkcWrite (exact, canonical), TkcEdit (undo/redo), TkcNew (G-006) |
+| `scripts/maker/` | the chart maker: its model (TkcDoc, TkcRead/TkcWrite exact and canonical, TkcEdit undo/redo, TkcNew; G-006) and its screen (maker_screen, canvas of 8-bar rows, strip, chooser, tap tempo, metronome, playback) |
