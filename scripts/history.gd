@@ -55,6 +55,12 @@ static func record(rec: Dictionary) -> bool:
 	return true
 
 
+## The name a run's course is shown under: a .tkc chart's header name (G-006), else the course.
+## Its `course` stays the key ("tkc:<id>" for a chart), so a renamed file keeps its runs.
+static func display_course(r: Dictionary) -> String:
+	return str(r.get("name", r.get("course", "")))
+
+
 ## The same conditions as `rec`: this song and course, whole song, normal speed. "Best" and
 ## "previous" only mean something between runs like that.
 static func comparable(a: Dictionary, b: Dictionary) -> bool:
@@ -329,7 +335,61 @@ static func chart_stats(layout := DEFAULT_LAYOUT) -> Dictionary:
 		var pick: Array = e.recent if not e.recent.is_empty() else e._any
 		e.recent = pick.slice(maxi(0, pick.size() - 24))
 		e.erase("_any")
+	_tkc_file_keys(out)
 	return out
+
+
+## A .tkc chart's runs are keyed by the chart's `id` (a renamed or moved file keeps them), but
+## the song list looks a chart up by its file name (Browser._hist_key: "dir|tkc:<file>"). Add each
+## such chart's entry under the file its id lives in today, so its lamp and runs strip are the
+## same before and after a rename. One entry, two keys.
+static func _tkc_file_keys(out: Dictionary) -> void:
+	var extra := {}
+	for k in out.keys():
+		var at := str(k).rfind("|")
+		if at < 0 or not str(k).substr(at + 1).begins_with("tkc:"):
+			continue
+		var dir := str(k).left(at)
+		var file := _chart_file(dir, str(k).substr(at + 5))
+		if file == "":
+			continue  # the file is gone: the runs are still there under the chart's id
+		var key := "%s|tkc:%s" % [dir, file]
+		if key != str(k):
+			extra[key] = out[k]
+	for k in extra:
+		out[k] = extra[k]
+
+
+## The file in the song folder `dir` whose chart carries `id`, or "" (the folder's charts are
+## read by Library, which caches them by path and mtime). Settings is reached through the tree:
+## a --script test compiles this file before the autoloads are registered.
+static func _chart_file(dir: String, id: String) -> String:
+	if id.length() != 32:
+		return ""
+	var root := _library_root()
+	if root == "":
+		return ""
+	var folder := root.path_join(dir)
+	if not DirAccess.dir_exists_absolute(folder):
+		return ""
+	for f in DirAccess.get_files_at(folder):
+		var path := folder.path_join(f)
+		if not Library._is_chart(path):
+			continue  # only a chart's first line says it is one (the audio is not read)
+		if str(Library.read_header(path).get("id", "")) == id:
+			return f
+	return ""
+
+
+static func _library_root() -> String:
+	var loop := Engine.get_main_loop()
+	if loop == null or not loop is SceneTree:
+		return ""
+	var tree := loop as SceneTree
+	if tree.root == null:
+		return ""
+	var settings := tree.root.get_node_or_null("Settings")
+	return str(settings.library) if settings != null else ""
 
 
 # ---------- one run, as the results page shows it ----------
@@ -358,7 +418,7 @@ static func log_row(r: Dictionary) -> String:
 	var speed := float(r.get("speed", 1.0))
 	var date := Time.get_datetime_dict_from_unix_time(int(float(r.t)) + int(Time.get_time_zone_from_system().bias) * 60)
 	return "| %04d-%02d-%02d | %s ★%s | %d | %d | %d | %d | game, %s%s×, %d slips%s |" % [
-		date.year, date.month, date.day, r.course, r.level, int(r.good), int(r.ok), int(r.bad), int(r.get("max_combo", 0)),
+		date.year, date.month, date.day, display_course(r), r.level, int(r.good), int(r.ok), int(r.bad), int(r.get("max_combo", 0)),
 		section, str(int(speed)) if speed == int(speed) else str(speed), int(r.get("slips", 0)), (", clear" if r.get("cleared", false) else "") + (", " + layout_of(r) if layout_of(r) != DEFAULT_LAYOUT else "")]
 
 

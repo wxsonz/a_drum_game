@@ -76,6 +76,10 @@ var core = null  ## TaikoCore (engine/godot): the run's rules and view
 var view := {}  ## the last state() from the core
 var _tja_path := ""  ## the chart file, globalized: what the core opens
 var _course_name := ""  ## the course asked for (Ura finds Edit)
+var tkc := {}  ## a .tkc chart's header; empty for a TJA course (G-006)
+## The run's identity in the history and the note log: "tkc:<id>" for a .tkc chart (its id, so a
+## renamed or moved file keeps its runs), else the course name ("Ura" for Edit).
+var chart_key := ""
 var _measure_m := {}  ## bar start (s) -> measure number, for the HUD label
 var _clock_pending := false  ## start the song clock on the first tick (when the core says where)
 var _prepared := false  ## Hud.prepare has run (the core's density and span are in)
@@ -179,11 +183,18 @@ func _exit_tree() -> void:
 	DebugReport.wait_all()
 
 
-func setup(entry: Dictionary, parsed: Dictionary, course_name: String, audio: AudioStream) -> void:
+## One run's chart into the lane. A TJA course comes parsed (its course, measures and offset);
+## a .tkc chart comes as its header (main.gd read it) and its path: the core parses the file,
+## and the engine side only needs the audio and the few numbers the screen shows.
+func setup(entry: Dictionary, parsed: Dictionary, course_name: String, audio: AudioStream, head := {}) -> void:
 	song = entry
 	chart = parsed
 	stream = audio
 	song_player.stream = audio
+	tkc = head
+	if not tkc.is_empty():
+		_setup_tkc(entry, course_name)
+		return
 	course = chart.courses[0]
 	for c in chart.courses:
 		if c.name == course_name or (course_name == "Ura" and c.name == "Edit"):
@@ -192,9 +203,32 @@ func setup(entry: Dictionary, parsed: Dictionary, course_name: String, audio: Au
 	_tja_path = str(entry.get("tja", ""))
 	if _tja_path != "" and not _tja_path.is_absolute_path():
 		_tja_path = Settings.library.path_join(_tja_path)
+	chart_key = "Ura" if course.name == "Edit" else str(course.name)
 	_measure_m = {}
 	for m in course.get("measures", []):
 		_measure_m[snappedf(m.t, 0.0001)] = m.m
+
+
+## A .tkc chart (G-006): one course, named as the header says, whose core-side name is its
+## `kind` (core/chart B7: easy..ura -> Easy..Edit). Its `offset` is a sample, and the core's
+## offset_s is -offset / rate (B8), which is the chart time the drawing needs.
+func _setup_tkc(entry: Dictionary, course_name: String) -> void:
+	var kind := str(tkc.get("kind", ""))
+	_course_name = {"ura": "Edit"}.get(kind, kind.capitalize())
+	chart_key = course_name
+	course = {"name": str(tkc.get("name", "")), "level": str(tkc.get("level", "")), "kind": kind,
+		"tkc": true, "measures": []}
+	chart = {"title": str(entry.get("title", tkc.get("title", ""))), "courses": [course],
+		"offset": -float(tkc.get("offset", 0)) / maxf(1.0, float(tkc.get("rate", 1)))}
+	_tja_path = str(entry.get("tkc_path", ""))
+	if _tja_path != "" and not _tja_path.is_absolute_path():
+		_tja_path = Settings.library.path_join(_tja_path)
+	_measure_m = {}
+
+
+## the chart file the core opens (globalized): for a .tkc chart, its own path
+func chart_path() -> String:
+	return _tja_path
 
 
 ## Open the core on this chart: the three data tables and the chart's bytes.
@@ -262,7 +296,7 @@ func start(opts := {}) -> void:
 	report = null if Settings.args.has("no-report") else DebugReport.new()  # --no-report: test runs leave your reports alone
 	if report: report.begin({
 		"song": "%s (%s)" % [song.get("title", chart.title), song.get("dir", "")],
-		"course": "%s ★%s" % [course.name, course.level], "skin": skin.name,
+		"course": _report_course(), "skin": skin.name,
 		"practice": "m%d–%s at %s×" % [from, str(to) if to > 0 else "end", _num(speed)], "_speed": speed,
 		"offset / scroll": "%d ms / %s" % [int(Settings.get_v("offset_ms")), Settings.get_v("scroll")],
 		"autoplay": autoplay,
@@ -353,6 +387,8 @@ func _process(delta: float) -> void:
 			_finish(int(view.get("forfeit", 0)) == 1)
 		elif not _prepared and int(view.get("phase", 0)) == 1:
 			Hud.prepare(self)  # a run that is already over never needs it
+			if not tkc.is_empty():  # its best is the chart's own (Hud looks a course up by name)
+				best_score = int(History.chart_stats(run.layout).get("%s|%s" % [song.get("dir", ""), chart_key], {}).get("best", 0))
 			_prepared = true
 	if Settings.render_due:
 		queue_redraw()
@@ -592,7 +628,7 @@ func _finish(forfeit := false) -> void:
 	if forfeit:  # left early: the music stops. A run that played to its end lets the song play on under
 		stop()  # the run page, to its own end (then silence), and fades out when you leave the page
 	var res: Dictionary = core.result()
-	var name: String = "Ura" if course.name == "Edit" else course.name
+	var name: String = chart_key  # "tkc:<id>" for a .tkc chart, else the course's name (Ura not Edit)
 	var m_total := int(res.get("m_total", 0))
 	var mg: PackedInt32Array = res.get("m_good", PackedInt32Array())
 	var mo: PackedInt32Array = res.get("m_ok", PackedInt32Array())
@@ -625,6 +661,9 @@ func _finish(forfeit := false) -> void:
 		"route": " ".join(names),
 		"clear": float(res.get("clear_pct", r.clear)),
 	}
+	if not tkc.is_empty():  # a .tkc chart: its id keys the run, its name is what the screens show
+		rec["name"] = str(tkc.get("name", ""))
+		rec["tkc"] = str(tkc.get("id", ""))
 	var info := {"saved": false, "report": "", "autoplay": autoplay, "entry": song, "row": History.log_row(rec)}
 	print(info.row)
 	if autoplay:  # autoplay is for tests and demos: not a score to keep
@@ -632,7 +671,11 @@ func _finish(forfeit := false) -> void:
 	else:
 		info.saved = History.record(rec)
 		if info.saved:
-			NoteLog.save({"t": rec.t, "dir": rec.dir, "title": rec.title, "course": name, "level": rec.level, "speed": r.speed, "from": r.from, "to": r.to, "forfeit": forfeit, "layout": r.layout}, _note_rows(res))
+			var head := {"t": rec.t, "dir": rec.dir, "title": rec.title, "course": name, "level": rec.level,
+				"speed": r.speed, "from": r.from, "to": r.to, "forfeit": forfeit, "layout": r.layout}
+			if not tkc.is_empty():  # the same key as the record, and the name the screens show
+				head["name"] = rec.name
+			NoteLog.save(head, _note_rows(res))
 	results = info  # the run is over; the run page takes it from here
 	if report:
 		info.report = report.finish("%s%s" % [info.row, " (left early)" if forfeit else ""])
@@ -667,6 +710,14 @@ func _note_rows(res: Dictionary) -> Array:
 
 func _num(x: float) -> String:
 	return str(int(x)) if x == int(x) else str(x)
+
+
+## the debug report's course line: the name the screen shows, and for a .tkc chart the key its
+## runs are saved under (so a report still says which chart of the folder it was)
+func _report_course() -> String:
+	if tkc.is_empty():
+		return "%s ★%s" % [course.name, course.level]
+	return "%s ★%s (%s)" % [course.name, course.level, chart_key]
 
 
 # ---------- drawing ----------

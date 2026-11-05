@@ -651,6 +651,18 @@ func _cover_art(info: Array, a: float) -> void:
 		UI.text(self, str(info[1]), COVER.get_center() + Vector2(0, 52), 150, Color(Palette.PRINT_INK, 0.85 * a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## the course name a run is shown under: a .tkc chart's header name, else the course
+func _course_label(r: Dictionary) -> String:
+	if r.is_empty():
+		return course_name
+	return History.display_course(r)
+
+
+## what the band's header says the scope is: the chart in view, by the name it is shown under
+func _scope_course() -> String:
+	return _course_label(_cur())
+
+
 ## the result: the verb and the course small, the GOOD share as the hero, on the course colour
 func _draw_slab(r: Dictionary) -> void:
 	var ink := Palette.PRINT_INK
@@ -658,7 +670,7 @@ func _draw_slab(r: Dictionary) -> void:
 	var pts := UI.cut_panel_pts(SLAB)
 	UI.fill(self, pts, lc)
 	UI.halftone_in(self, pts, 13.0, 6.5, Vector3(0.05, 0.0002, 0.0034), Palette.ink_tinted(lc))
-	var course := str(r.get("course", course_name)).to_upper()
+	var course := _course_label(r).to_upper()
 	var level := str(r.level) if r.has("level") else "%.0f" % _entry_level()
 	var lamp := History.lamp_of(r) if not r.is_empty() else 0
 	var forfeit: bool = r.get("forfeit", false) if not r.is_empty() else false
@@ -708,7 +720,7 @@ func _draw_title(r: Dictionary) -> void:
 	var lc := _run_colour(r)
 	var tags: Array = []
 	if not r.is_empty():
-		tags.append(["%s  ★%s" % [str(r.course).to_upper(), r.level], lc])
+		tags.append(["%s  ★%s" % [_course_label(r).to_upper(), r.level], lc])
 		if not is_equal_approx(float(r.get("speed", 1.0)), 1.0):
 			tags.append(["%s×" % ("%.2f" % float(r.speed)).trim_suffix("0"), grey])
 		if int(r.get("from", 1)) > 1 or int(r.get("to", 0)) > 0:
@@ -965,7 +977,7 @@ func _draw_band_header() -> void:
 	right = _seg(right, 420.0, ["THIS CHART", "ALL SONGS"], 0 if scope_chart and not entry.is_empty() else 1, "scope")
 	var what := "ALL SONGS"
 	if scope_chart and not entry.is_empty():
-		what = ("%s  ·  %s" % [entry.get("title", "?"), course_name]).to_upper()
+		what = ("%s  ·  %s" % [entry.get("title", "?"), _scope_course()]).to_upper()
 	var info := "%d RUN%s" % [_count_all, "" if _count_all == 1 else "S"]
 	if _runs.size() < _count_all:
 		info += "  (LAST %d SHOWN)" % _runs.size()
@@ -1215,7 +1227,7 @@ func _draw_overlay() -> void:
 	var lines: Array = []
 	lines.append([UI.stamp(r.t, true), grey, 12])
 	lines.append([UI.fit(str(r.title), 330.0, 14), paper, 14])
-	var how := "%s ★%s" % [r.course, r.level]
+	var how := "%s ★%s" % [_course_label(r), r.level]
 	if r.get("partial", false):
 		how += "  ·  m%d–%s at %s×" % [int(r.get("from", 1)), str(int(r.to)) if int(r.get("to", 0)) > 0 else "end", str(r.get("speed", 1.0))]
 	how += "  ·  " + ("left early" if r.get("forfeit", false) else "cleared" if r.get("cleared", false) else "not cleared")

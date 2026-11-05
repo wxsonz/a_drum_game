@@ -508,10 +508,17 @@ func _show_browser() -> void:
 
 ## from: the page this came from. The chart and audio load on a worker (the list stays alive meanwhile),
 ## then the page swipes to the run. null (--song): straight to the run.
+## A .tkc chart (G-006) is named by its key "tkc:<id>" (a record's course) or by its name (the
+## browser, --course): _chart_entry finds its file; the rest of the run is the same as a course's.
 func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: AudioStream = null, from: CanvasItem = null) -> void:
 	if _loading:
 		return
-	var loaded := _is_loaded(entry.dir, course_name)
+	entry = _chart_entry(entry, course_name)
+	if entry.is_empty():
+		push_error("could not find %s in the song list" % course_name)
+		browser.hold_preview = false
+		return
+	var loaded := _is_loaded(entry, course_name)
 	var res: Dictionary = {}
 	if not loaded:
 		if from:
@@ -520,19 +527,23 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 			var task := WorkerThreadPool.add_task(func(): box.append(_load_song(entry, stream)))
 			while not WorkerThreadPool.is_task_completed(task):
 				await get_tree().process_frame
-			WorkerThreadPool.wait_for_task_completion(task)
+			WorkerThreadPool.wait_for_task_completion(task)  # done; this releases it
 			_loading = false
 			res = box[0]
 		else:
 			res = _load_song(entry, stream)
-		if res.get("tkc_path", "") != "":  # a .tkc chart: the player opens chart.tkc (tkc-io; see _load_song)
-			print("tkc: %s (%s) is listed and checked; the player takes .tkc with tkc-io" % [entry.get("dir", ""), course_name])
+	var cname := course_name
+	if res.has("tkc"):  # a .tkc chart: the run is keyed by its id, whatever its file is called
+		var head: Dictionary = res.tkc
+		if not head.get("ok", false) or res.audio == null:
+			push_error("could not load %s: %s" % [entry.dir, str(head.get("why", "no audio"))])
 			browser.hold_preview = false
 			return
-		if res.chart.courses.is_empty() or res.audio == null:
-			push_error("could not load %s" % entry.dir)
-			browser.hold_preview = false
-			return
+		cname = "tkc:" + str(head.get("id", ""))
+	elif res.chart.courses.is_empty() or res.audio == null:
+		push_error("could not load %s" % entry.dir)
+		browser.hold_preview = false
+		return
 	if settings_open:
 		_set_settings(false)
 	var cover = browser.cover_for(entry.dir)
@@ -542,7 +553,7 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 		browser.visible = false
 		progress_page.visible = false
 		if not res.is_empty():
-			player.setup(entry, res.chart, course_name, res.audio)
+			player.setup(entry, res.chart, cname, res.audio, res.get("tkc", {}))
 		player.cover = cover
 		player.visible = true
 		var o := opts.duplicate()
@@ -555,20 +566,75 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 		begin.call()
 
 
-## runs on a worker. A .tkc chart (entry.tkc_path: the chart's path, set by the browser's _play)
-## is not parsed here — the core reads it — so the caller gets its path and the song's audio, and
-## the player opens `chart.tkc` with it (tkc-io). Until that lands the chart is listed and checked.
+## The song's entry for one of its own charts (G-006): the browser passes the chart's file
+## (`tkc_path`), a record passes its key "tkc:<id>", a chart-only song is its charts. {} when a
+## key names no chart; a song with TJA courses and a course name this song lacks keeps that
+## course (the course list decides, as before) unless one of its charts is named that.
+func _chart_entry(entry: Dictionary, course_name: String) -> Dictionary:
+	var courses: Dictionary = entry.get("courses", {})
+	if str(entry.get("tkc_path", "")) != "" or courses.has(course_name):
+		return entry  # already found, or a TJA course
+	var id := course_name.substr(4) if course_name.begins_with("tkc:") else ""
+	var charts := Library.charts_in(str(entry.get("dir", "")))
+	for c in charts:
+		if not c.get("ok", false):
+			continue  # a chart that failed its check cannot be played
+		if id != "" and not _chart_has_id(entry, str(c.file), id):
+			continue
+		if id == "" and str(c.name) != course_name:
+			continue
+		return _with_chart(entry, str(c.file))
+	if id != "":
+		return {}
+	if courses.is_empty():  # a chart-only song, no chart named: its first playable chart
+		for c in charts:
+			if c.get("ok", false):
+				return _with_chart(entry, str(c.file))
+	return entry
+
+
+## the song's entry with the chart `file` as the one to play (its path, library-relative)
+func _with_chart(entry: Dictionary, file: String) -> Dictionary:
+	var e := entry.duplicate()
+	e["tkc_path"] = str(entry.dir).path_join(file)
+	return e
+
+
+## Whether the chart file `file` of this song carries `id` (its header's id): the key a run
+## of that chart is saved under, so a renamed file is still found.
+func _chart_has_id(entry: Dictionary, file: String, id: String) -> bool:
+	var path := Settings.library.path_join(str(entry.get("dir", ""))).path_join(file)
+	return str(Library.read_header(path).get("id", "")) == id
+
+
+## runs on a worker. The chart's side of a song is loaded here: a .tkc chart (entry.tkc_path,
+## set by the browser's _play or by _chart_entry) as its header and the audio the header names,
+## a TJA course parsed. The core reads the chart file itself when the player opens it.
 static func _load_song(entry: Dictionary, stream: AudioStream) -> Dictionary:
+	if str(entry.get("tkc_path", "")) != "":
+		# a .tkc chart: its audio is the one its header names, relative to the chart's folder —
+		# never the song's stream (a chart may bring its own audio)
+		var folder := Settings.library.path_join(str(entry.get("dir", "")))
+		var head := Library.read_header(Settings.library.path_join(str(entry.tkc_path)))
+		var own: AudioStream = null
+		if head.get("ok", false):
+			own = Browser.load_audio(folder.path_join(str(head.get("audio", ""))))
+		return {"chart": {}, "tkc": head, "audio": own}
 	var audio: AudioStream = stream
 	if audio == null and str(entry.get("audio", "")) != "":
 		audio = Browser.load_audio(Settings.library.path_join(entry.audio))
-	if str(entry.get("tkc_path", "")) != "":
-		return {"chart": {}, "tkc_path": str(entry.tkc_path), "audio": audio}
 	return {"chart": Tja.parse(Tja.read_file(Settings.library.path_join(entry.tja))), "audio": audio}
 
 
-func _is_loaded(dir: String, course_name: String) -> bool:
-	return not player.course.is_empty() and player.song.get("dir", "") == dir and ("Ura" if player.course.name == "Edit" else player.course.name) == ("Ura" if course_name == "Edit" else course_name)
+## Whether the player already holds this chart: its song folder and, for a .tkc chart, the file
+## itself (a folder may hold several); for a course, its name.
+func _is_loaded(entry: Dictionary, course_name: String) -> bool:
+	if player.course.is_empty() or player.song.get("dir", "") != entry.get("dir", ""):
+		return false
+	var path := str(entry.get("tkc_path", ""))
+	if path != "" or not player.tkc.is_empty():
+		return path != "" and player.chart_path() == Settings.library.path_join(path)
+	return ("Ura" if player.course.name == "Edit" else player.course.name) == ("Ura" if course_name == "Edit" else course_name)
 
 
 ## a run ended (or was left early): swipe to the run page with that run selected. The song plays on under it.
