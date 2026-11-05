@@ -206,7 +206,9 @@ func _open_core() -> bool:
 	var files := {}
 	for f in ["judge.csv", "course.csv", "play.csv"]:
 		files[f] = FileAccess.get_file_as_bytes("res://data/" + f)
-	files["chart.tja"] = FileAccess.get_file_as_bytes(_tja_path)
+	var chart_bytes := FileAccess.get_file_as_bytes(_tja_path)
+	var is_tkc := chart_bytes.size() >= 13 and chart_bytes.slice(0, 13).get_string_from_ascii() == "taiko-chart 1" and (chart_bytes.size() == 13 or chart_bytes[13] == 10 or chart_bytes[13] == 13)
+	files["chart.tkc" if is_tkc else "chart.tja"] = chart_bytes
 	var log_dir := ProjectSettings.globalize_path("user://logs")
 	DirAccess.make_dir_recursive_absolute(log_dir)
 	if core == null:

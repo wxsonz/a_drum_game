@@ -21,6 +21,7 @@ static bool	bad(t_tool_error *err, const char *text);
 static bool	parse_start(const char **at, t_cmd *cmd, t_tool_error *err);
 static bool	parse_time(const char **at, t_cmd *cmd, t_tool_error *err);
 static bool	parse_hit(const char **at, t_cmd *cmd, t_tool_error *err);
+static bool	is_tkc(const char *bytes, size_t len);
 
 /* 1. files */
 
@@ -367,6 +368,21 @@ bool	tool_cmd_parse(const char *text, t_cmd *cmd, t_tool_error *err)
 
 /* 4. one run: the four files, then core_init */
 
+static bool	is_tkc(const char *bytes, size_t len)
+{
+	static const char	magic[] = "taiko-chart 1";
+	size_t				magic_len;
+
+	magic_len = sizeof(magic) - 1;
+	if (len < magic_len)
+		return (false);
+	if (memcmp(bytes, magic, magic_len) != 0)
+		return (false);
+	if (len == magic_len)
+		return (true);
+	return (bytes[magic_len] == '\n' || bytes[magic_len] == '\r');
+}
+
 bool	tool_state_start(t_tool_state *tool, const t_tool_setup *setup,
 			t_tool_error *err)
 {
@@ -406,7 +422,10 @@ bool	tool_state_start(t_tool_state *tool, const t_tool_setup *setup,
 			free(texts[--i]);
 		return (false);
 	}
-	files[3].name = "chart.tja";
+	if (is_tkc(texts[3], lens[3]))
+		files[3].name = "chart.tkc";
+	else
+		files[3].name = "chart.tja";
 	files[3].bytes = texts[3];
 	files[3].len = lens[3];
 	memset(&cfg, 0, sizeof(cfg));

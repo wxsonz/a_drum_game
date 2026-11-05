@@ -45,6 +45,20 @@ static void copy_text(char *dst, size_t cap, const String &src)
 }
 
 /* the replay log's spelling of the hit enums (tools/CONTRACT.md, B2) */
+static bool is_tkc_magic(const char *bytes, size_t len)
+{
+	static const char magic[] = "taiko-chart 1";
+	size_t magic_len = sizeof(magic) - 1;
+
+	if (len < magic_len)
+		return (false);
+	if (memcmp(bytes, magic, magic_len) != 0)
+		return (false);
+	if (len == magic_len)
+		return (true);
+	return (bytes[magic_len] == '\n' || bytes[magic_len] == '\r');
+}
+
 static const char *color_text(uint8_t color)
 {
 	if (color == INPUT_DON)
@@ -192,13 +206,17 @@ String TaikoCore::open(const Dictionary &files, const String &chart_path,
 	/* 2. take the four files out of the dictionary, 0 terminated */
 	for (int32_t i = 0; i < FILE_COUNT; i++)
 	{
-		Variant value = files.get(String(s_file_names[i]), Variant());
+		const char *name = s_file_names[i];
+
+		if (i == 3 && files.has(String("chart.tkc")))
+			name = "chart.tkc";
+		Variant value = files.get(String(name), Variant());
 		PackedByteArray pack;
 		String error;
 
 		if (value.get_type() != Variant::PACKED_BYTE_ARRAY)
 		{
-			error = String("files[") + s_file_names[i]
+			error = String("files[") + name
 				+ "]: missing PackedByteArray";
 			for (int32_t j = 0; j < FILE_COUNT; j++)
 				::free(bytes[j]);
@@ -216,7 +234,9 @@ String TaikoCore::open(const Dictionary &files, const String &chart_path,
 		if (lens[i] > 0)
 			memcpy(bytes[i], pack.ptr(), lens[i]);
 		bytes[i][lens[i]] = '\0';
-		file[i].name = s_file_names[i];
+		if (i == 3 && is_tkc_magic(bytes[i], lens[i]))
+			name = "chart.tkc";
+		file[i].name = name;
 		file[i].bytes = bytes[i];
 		file[i].len = lens[i];
 	}
