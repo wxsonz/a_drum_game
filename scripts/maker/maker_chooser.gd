@@ -16,6 +16,9 @@ var sel := 0
 var top := 0  ## the first item shown
 var message := ""  ## what went wrong with the last pick
 var _hover := -1
+var _tasks: Array = []  ## workers reading a song's charts (see _read_charts)
+var _read := 0  ## the open() the charts are being read for: an older read is dropped
+var _reading := false  ## a song's charts are on a worker: the list is not complete yet
 
 
 func _init() -> void:
@@ -23,25 +26,64 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_NONE
 
 
+func _exit_tree() -> void:
+	for t in _tasks:  # leaving mid-read: let it finish so it can be released
+		WorkerThreadPool.wait_for_task_completion(t)
+	_tasks.clear()
+
+
 ## For a song entry of the browser, or null.
 func open(song) -> void:
+	_read += 1  # anything still being read for an earlier song is dropped
+	_reading = false
+	_release()
 	items.clear()
 	sel = 0
 	top = 0
 	message = ""
+	_hover = -1
 	if song is Dictionary and not (song as Dictionary).is_empty():
 		var d: Dictionary = song
 		title = str(d.get("title", ""))
 		items.append({"id": "new", "file": "", "label": "New chart", "sub": "for this song, next to its audio", "bad": ""})
-		for c in Library.charts_in(str(d.get("dir", ""))):
-			var sub := "%s · LV %d" % [str(c.kind).to_upper(), int(c.lv)] if str(c.kind) != "" else "cannot be read"
-			items.append({"id": "chart", "file": str(c.file), "label": str(c.name), "sub": sub,
-					"bad": "" if c.ok else str(c.why), "kind": str(c.kind), "lv": int(c.lv)})
+		_read_charts(str(d.get("dir", "")), _read)
 	else:
 		title = ""
 		items.append({"id": "audio", "file": "", "label": "New chart from an audio file",
 				"sub": "ogg or mp3: a song folder is made in the library, the audio copied into it", "bad": ""})
 	queue_redraw()
+
+
+## The song's charts, read on a worker: each cold .tkc costs ~8 ms (its notes are read for the
+## numbers) and the chooser opens inside a frame, so the rows are added when the read is done.
+func _read_charts(dir: String, id: int) -> void:
+	if dir == "":
+		return
+	_reading = true
+	_tasks.append(WorkerThreadPool.add_task(func():
+		_took_charts.call_deferred(id, Library.charts_in(dir))))
+
+
+func _took_charts(id: int, charts: Array) -> void:
+	if id != _read or is_queued_for_deletion():  # another song since, or the maker left
+		return
+	_reading = false
+	for c in charts:
+		var sub := "%s · LV %d" % [str(c.kind).to_upper(), int(c.lv)] if str(c.kind) != "" else "cannot be read"
+		items.append({"id": "chart", "file": str(c.file), "label": str(c.name), "sub": sub,
+				"bad": "" if c.ok else str(c.why), "kind": str(c.kind), "lv": int(c.lv)})
+	sel = clampi(sel, 0, maxi(0, items.size() - 1))
+	top = clampi(top, 0, maxi(0, items.size() - SHOWN))
+	queue_redraw()
+
+
+## A finished task holds its call's memory until it is waited on: release the ones that are done.
+func _release() -> void:
+	_tasks = _tasks.filter(func(t):
+		if not WorkerThreadPool.is_task_completed(t):
+			return true
+		WorkerThreadPool.wait_for_task_completion(t)
+		return false)
 
 
 func say(text: String) -> void:
@@ -85,7 +127,7 @@ func _move(d: int) -> void:
 func _slab() -> Rect2:
 	var shown := mini(items.size(), SHOWN)
 	var w := 680.0
-	var h := 150.0 + shown * ROW_H + (34.0 if message != "" else 0.0)
+	var h := 150.0 + shown * ROW_H + (34.0 if message != "" or _reading else 0.0)
 	return Rect2((size - Vector2(w, h)) / 2.0, Vector2(w, h))
 
 
@@ -119,6 +161,8 @@ func _draw() -> void:
 		UI.text(self, "%d of %d" % [sel + 1, items.size()], Vector2(r.end.x - 64.0, r.position.y + 44.0), UI.LABEL, Color(ink, 0.6), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	if message != "":
 		UI.cut_text(self, message, r.position.x + 34.0, r.end.y - 22.0, r.size.x - 100.0, UI.SMALL, Color("#c8321c"), UI.BOLD)
+	if _reading:  # the rows of a song's charts are on a worker: the list grows when they are in
+		UI.cut_text(self, "reading the charts of this song", r.position.x + 34.0, r.end.y - 22.0, r.size.x - 100.0, UI.SMALL, Color(ink, 0.5), UI.BOLD)
 	UI.text(self, "ENTER open   ·   ESC back", Vector2(r.end.x - 64.0, r.position.y + 26.0), UI.LABEL, Color(ink, 0.5), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
