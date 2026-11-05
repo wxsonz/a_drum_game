@@ -38,6 +38,8 @@ var _scan_mutex := Mutex.new()
 var notice: Button
 var maker: MakerScreen  ## the chart maker (scripts/maker/maker_screen.gd)
 var stats: Stats
+var _test := {}  ## a test play from the maker is running: {bar, autoplay, history, noreport}
+const TEST_RUNS := "user://testplay"  ## where a test play's record goes (and is deleted from)
 
 
 func _ready() -> void:
@@ -80,6 +82,7 @@ func _ready() -> void:
 	maker.visible = false
 	maker.done.connect(_close_tool.bind(Vector2.DOWN))
 	maker.saved.connect(_on_maker_saved)
+	maker.test_play.connect(_on_maker_test_play)
 	add_child(maker)
 	progress_page = RunPage.new()
 	progress_page.browser = browser
@@ -365,6 +368,85 @@ func _exit_tree() -> void:
 			WorkerThreadPool.wait_for_task_completion(t)
 
 
+# ---------- a test play from the maker ----------
+
+## The maker's P / TEST PLAY: the chart as it is now (the maker wrote a copy of it, never the chart
+## itself), from a bar, at its playback speed, in the real player. Esc in the player, or the song's
+## end, brings the maker back where it was (_end_test_play).
+func _on_maker_test_play(dir: String, path: String, bar: int, speed: float, autoplay: bool) -> void:
+	if _loading or not _test.is_empty() or maker.session == null:
+		return
+	var head: Dictionary = Library.read_header(path)
+	if not head.get("ok", false):
+		maker.say("test play: the copy cannot be read: " + str(head.get("why", "")))
+		return
+	var stream: AudioStream = maker.session.stream
+	if stream == null:
+		maker.say("test play: the maker has no audio for this song")
+		return
+	_test = {"bar": bar, "autoplay": player.autoplay, "history": History.file,
+		"noreport": Settings.args.has("no-report")}
+	_quiet(true)
+	player.autoplay = autoplay
+	if settings_open:
+		_set_settings(false)
+	browser.visible = false
+	progress_page.visible = false
+	diagnose_page.visible = false
+	maker.visible = false
+	player.cover = browser.cover_for(dir)
+	player.visible = true
+	player.setup({"dir": dir, "title": str(maker.session.doc.title), "tkc_path": path}, {},
+		"tkc:" + str(head.get("id", "")), stream, head)
+	player.start({"from": maxi(1, bar), "to": 0, "speed": speed})  # the practice range's "from"
+
+
+## A test play is nobody's score: like an autoplay run it keeps no record. The player decides that
+## on a flag this cannot borrow (it would then play the notes itself), so the record goes to a
+## throwaway file for the length of the run -- History.file is the hook its tests use -- the note
+## log the player writes is deleted at the end, and no debug report is written either.
+func _quiet(on: bool) -> void:
+	if on:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_RUNS))
+		History.file = TEST_RUNS.path_join("history.jsonl")
+		Settings.args["no-report"] = true
+	else:
+		History.file = str(_test.get("history", History.DEFAULT_FILE))
+		if not bool(_test.get("noreport", false)):
+			Settings.args.erase("no-report")
+	History._loaded = false  # the cache belongs to the file that was read: read the other one
+	History._cache = []
+
+
+## Back to the maker, at the bar that was tried: the chart, its undo history and the autosave were
+## never touched (the player opened a copy), and what the test run wrote is dropped.
+func _end_test_play(rec := {}) -> void:
+	if _test.is_empty():
+		return
+	var t := _test
+	_test = {}
+	_quiet(false)
+	player.autoplay = bool(t.get("autoplay", false))
+	player.visible = false
+	player.stop()
+	_drop_test_files(rec)
+	maker.visible = true
+	maker.back_from_test(int(t.get("bar", 1)))
+
+
+## The throwaway the test run was recorded in, and its note log: gone.
+func _drop_test_files(rec: Dictionary) -> void:
+	if rec.has("t"):
+		var log := ProjectSettings.globalize_path("user://notes/%d.json" % roundi(float(rec.t) * 1000.0))
+		if FileAccess.file_exists(log):
+			DirAccess.remove_absolute(log)
+	var dir := ProjectSettings.globalize_path(TEST_RUNS)
+	if DirAccess.dir_exists_absolute(dir):
+		for f in DirAccess.get_files_at(dir):
+			DirAccess.remove_absolute(dir.path_join(f))
+		DirAccess.remove_absolute(dir)
+
+
 # ---------- settings ----------
 
 var settings_page: SettingsPage
@@ -511,6 +593,9 @@ func _close_tool(dir: Vector2) -> void:
 
 
 func _show_browser() -> void:
+	if not _test.is_empty():  # the player left a test play it never finished
+		_end_test_play()
+		return
 	player.fade_out()  # a song still playing on under the run page
 	skin_page.visible = false
 	progress_page.visible = false
@@ -657,6 +742,9 @@ func _is_loaded(entry: Dictionary, course_name: String) -> bool:
 
 ## a run ended (or was left early): swipe to the run page with that run selected. The song plays on under it.
 func _on_finished(rec: Dictionary, info: Dictionary) -> void:
+	if not _test.is_empty():  # a test play ended (Esc, or the song): back to the maker
+		_end_test_play(rec)
+		return
 	var cover = browser.cover_for(str(rec.dir))
 	_run_way = "side"
 	transition.swipe(func():

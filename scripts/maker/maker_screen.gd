@@ -14,7 +14,9 @@ extends Control
 ## Keys: Space play from the bar under the mouse / pause (Shift+Space: carry on from the pause)
 ## 1-8 snap (1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16) · wheel scrolls rows, Ctrl+wheel the snap
 ## T tap tempo, Enter applies it at 1:0 · M metronome · Left/Right nudge the offset 1 ms (Shift 10 ms)
-## Shift+B set bar 1 at the playhead · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · Esc leave
+## Shift+B set bar 1 at the playhead · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save
+## G the chart's files (the menu: export / import) · P test play in the real player, from the bar
+## under the mouse (Esc there comes back here) · A autoplay, for a test play · Esc leave
 ## Up/Down/PageUp/PageDown/Home/End scroll the rows.
 ## The brush: click places it (Shift: every note big) · hold Q the radial (wheel: rings, P pins, Esc
 ## cancels) · / type a brush · F swaps don and ka · R then drag a roll (Shift: big) · B then drag a
@@ -24,12 +26,25 @@ extends Control
 
 signal done  ## leave the maker (main.gd shows the song list again)
 signal saved(dir: String)  ## a chart was written into this song folder (the browser can look again)
+signal test_play(dir: String, path: String, bar: int, speed: float, autoplay: bool)  ## main.gd runs it
 
 const SIDE_W := 196.0
 const NUDGE_REST := 0.5  ## s without a nudge, and the burst of nudges is one undo step
 const CARD_LIFE := 4.5  ## s the tap card stays after the last tap
 const TOAST_LIFE := 3.2
+const AUTOSAVE_S := 60.0  ## s between two autosaves while the chart has unsaved edits
 const SPEEDS := {25: 0.25, 50: 0.5, 75: 0.75, 100: 1.0}
+
+## What the menu (G, or MENU on the bar) offers: [id, label, what it does], in this order.
+const MENU := [
+	["tja_one", "EXPORT TJA — this chart", "as it is now, edits and all"],
+	["tja_song", "EXPORT TJA — every chart of the song", "one .tja, a course per chart"],
+	["osu_one", "EXPORT .OSU — this chart", "osu!taiko, mode 1"],
+	["osz", "EXPORT .OSZ — every chart + the audio", "a zip osu! opens"],
+	["imp_tja", "IMPORT TJA — one course", "a branched chart: the branch too"],
+	["imp_osu", "IMPORT .OSU / .OSZ — one difficulty", "its audio comes along"],
+]
+const BRANCH_WORD := {"M": "MASTER", "E": "EXPERT", "N": "NORMAL"}  ## a TJA branch's name
 
 var session: MakerSession
 var mode := "none"  ## "choose", "edit" or "none"
@@ -47,10 +62,18 @@ var bar: MakerBar
 var canvas: MakerCanvas
 var strip: MakerStrip
 var dialog: MakerDialog
+var menu: MakerMenu
 var field: LineEdit
 var toasts: MakerLayer
 var cost_us := 0  ## time in _process (all of it), for the frame-cost probe
 var frames := 0
+
+var autoplay := false  ## A: a test play hits every note itself (it is never an autoplay run)
+var _menu_what := ""  ## what the open menu answers: "main", "course", "branch", "osu"
+var _pick_cb := Callable()  ## what the file dialog's next answer goes to
+var _imp := {}  ## the import in hand: {path, courses} or {path, items}
+var _ask := {}  ## the autosave question, waiting for the dialog: {session, auto}
+var _autosave_t := 0.0  ## s since the last autosave check
 
 var _song = null  ## the song entry the chooser was opened for, or null
 var _file_dialog: FileDialog
@@ -117,6 +140,9 @@ func _ready() -> void:
 	chooser.picked.connect(_on_pick)
 	chooser.cancel.connect(func(): done.emit())
 	add_child(chooser)
+	menu = MakerMenu.new()
+	menu.picked.connect(_on_menu_pick)
+	add_child(menu)
 	dialog = MakerDialog.new()
 	dialog.chosen.connect(_on_dialog)
 	add_child(dialog)
@@ -125,7 +151,8 @@ func _ready() -> void:
 	_file_dialog.use_native_dialog = true
 	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_file_dialog.filters = PackedStringArray(["*.ogg, *.mp3 ; audio the game can play"])
-	_file_dialog.file_selected.connect(_on_audio_file)
+	_file_dialog.file_selected.connect(_on_picked)
+	_file_dialog.dir_selected.connect(_on_picked)
 	add_child(_file_dialog)
 	var vp := get_viewport()
 	size = vp.get_visible_rect().size
@@ -160,7 +187,8 @@ func open(song) -> void:
 func _on_pick(id: String, file: String) -> void:
 	match id:
 		"audio":
-			_file_dialog.popup_centered_ratio(0.7)
+			_pick_file("A new chart from an audio file",
+				PackedStringArray(["*.ogg, *.mp3 ; audio the game can play"]), "", _on_audio_file)
 		"new":
 			_start(MakerSession.new_for_song(_song))
 		"chart":
@@ -171,11 +199,24 @@ func _on_audio_file(path: String) -> void:
 	_start(MakerSession.new_from_audio(path))
 
 
+## A session is opened: unless its chart has an autosave newer than the file (then the question is
+## asked first, see _on_dialog), the maker begins on it.
 func _start(r: Dictionary) -> void:
 	if not r.ok:
 		chooser.say(r.why)
 		return
-	begin(r.session)
+	var s: MakerSession = r.session
+	var a := s.autosave_newer()
+	if a.is_empty():
+		begin(s)
+		return
+	_ask = {"session": s, "auto": a}
+	var when := Time.get_datetime_string_from_unix_time(int(a.mtime))
+	dialog.ask("Autosave", [
+		"“%s” has edits the chart file has not got: an autosave from %s." % [s.doc.name, when],
+		"Restore them, keep the chart as the file has it, or drop the autosave?",
+	], [["autosave_restore", "RESTORE  (R)", KEY_R], ["autosave_drop", "DELETE IT  (D)", KEY_D],
+		["autosave_keep", "KEEP AS IT IS  (K)", KEY_K]], MakerLook.hero(int(s.doc.level)))
 
 
 ## Work on a chart (a MakerSession).
@@ -200,6 +241,8 @@ func begin(s: MakerSession) -> void:
 	_saved_at = ""
 	_save_err = false
 	_seen_rev = -1
+	_autosave_t = 0.0
+	_ask = {}
 	mode = "edit"
 	_show_parts()
 	_layout()
@@ -227,6 +270,9 @@ func _drop_session() -> void:
 
 func _leave() -> void:
 	_drop_session()
+	_ask = {}
+	_imp = {}
+	menu.visible = false
 	mode = "none"
 	done.emit()
 
@@ -239,6 +285,8 @@ func _show_parts() -> void:
 	side.visible = edit
 	toasts.visible = edit
 	chooser.visible = mode == "choose"
+	if menu != null and not edit:
+		menu.visible = false
 	queue_redraw()
 
 
@@ -262,6 +310,8 @@ func _layout() -> void:
 	side.size = pr.size
 	chooser.position = Vector2.ZERO
 	chooser.size = size
+	menu.position = Vector2.ZERO
+	menu.size = size
 	dialog.position = Vector2.ZERO
 	dialog.size = size
 	if grid != null:
@@ -307,8 +357,34 @@ func _process(delta: float) -> void:
 	if canvas.step(delta):
 		strip.set_view(canvas.scroll, canvas.view_rows)
 	_tick_timers(delta)
+	_tick_autosave(delta)
 	cost_us += Time.get_ticks_usec() - t0
 	frames += 1
+
+
+## Every AUTOSAVE_S while the chart has unsaved edits it goes to editor/autosave/<id>.tkc, so an
+## hour of mapping does not go with the machine. Ctrl+S drops that copy again: it is only for what
+## the chart file has not got.
+func _tick_autosave(delta: float) -> void:
+	_autosave_t += delta
+	if _autosave_t < AUTOSAVE_S:
+		return
+	_autosave_t = 0.0
+	if session == null or not session.dirty():
+		return
+	var why := MakerIo.write_autosave(session.doc)
+	if why != "":
+		_say("autosave not written: " + why)
+
+
+## The autosave, now (the probe's way in: see _tick_autosave). "" when written, else why not.
+func autosave_now() -> String:
+	_autosave_t = 0.0
+	if session == null:
+		return "no chart"
+	if not session.dirty():
+		return "no unsaved edits"
+	return MakerIo.write_autosave(session.doc)
 
 
 func _tick_timers(delta: float) -> void:
@@ -360,12 +436,16 @@ func _update_info() -> void:
 	elif _saved_at != "":
 		st = "SAVED  " + _saved_at
 	var extra := d.tempos.size() - 1
+	var hint := "FROM THE BAR UNDER THE CURSOR, THE CHART AS IT IS  ·  %s×  ·  ESC COMES BACK" % TkcDoc.fmt_decimal(audio.speed)
+	if autoplay:
+		hint = "AUTOPLAY HITS EVERY NOTE  ·  %s×  ·  ESC COMES BACK" % TkcDoc.fmt_decimal(audio.speed)
 	bar.set_info({
 		"title": d.title, "name": d.name, "kind": d.kind, "level": d.level, "hero": hero,
 		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm), "bpm_note": ("+%d" % extra) if extra > 0 else "",
 		"offset_ms": "%s ms" % _offset_ms_text(d), "offset_smp": "%d smp" % d.offset,
 		"snap": snap, "speed": audio.speed, "playing": audio.playing, "metro": audio.metronome,
-		"tap_count": tap.count(), "save_text": st, "save_state": state,
+		"tap_count": tap.count(), "save_text": st, "save_state": state, "auto": autoplay,
+		"test_hint": hint,
 	})
 
 
@@ -566,6 +646,8 @@ func save() -> bool:
 		return false
 	_save_err = false
 	_saved_at = Time.get_time_string_from_system().substr(0, 5)
+	MakerIo.drop_autosave(session.doc.id)  # the file has them now: the autosave is stale
+	_autosave_t = 0.0
 	_say("saved %s" % session.path.get_file())
 	saved.emit(session.dir)
 	_update_info()
@@ -823,6 +905,12 @@ func _on_act(id: String, arg: int) -> void:
 			_set_bar_one()
 		"save":
 			save()
+		"menu":
+			open_files()
+		"test":
+			test()
+		"auto":
+			toggle_autoplay()
 		"bpm", "offset", "name":
 			_begin_field(id)
 		"kind":
@@ -848,6 +936,275 @@ func _tap() -> void:
 	_update_info()
 
 
+# ---------- a test play ----------
+
+## P / TEST PLAY: the chart as it is now (unsaved edits too) in the real player, from the bar under
+## the cursor, at the maker's playback speed. The maker writes a copy of the chart (never the chart
+## itself) and main.gd plays that; Esc in the player comes back here, the chart and its undo
+## history untouched, the playhead on the bar that was tried.
+func test() -> void:
+	if session == null or mode != "edit":
+		return
+	_end_nudge()
+	_close_field()
+	var bar_n := canvas.hover_bar()
+	if bar_n <= 0:  # not over a row: the bar the playhead is in
+		bar_n = maxi(1, grid.bar_beat_of_t(audio.now()).x)
+	var why := session.write_test()
+	if why != "":
+		_say("test play: " + why)
+		return
+	audio.pause()  # the maker's sound stops; its playhead stays where it was
+	test_play.emit(session.dir, session.test_path, bar_n, audio.speed, autoplay)
+
+
+## A / AUTOPLAY: a test play hits every note itself, to hear a passage as the game plays it.
+func toggle_autoplay() -> void:
+	autoplay = not autoplay
+	_say("autoplay on: a test play hits every note" if autoplay else "autoplay off: you play the test")
+	_update_info()
+
+
+## Back from the player (main.gd): the maker as it was (scroll, tool, brush, selection), the
+## playhead on the bar that was tried, the test play's copy gone.
+func back_from_test(bar_n := 1) -> void:
+	if session == null:
+		return
+	session.drop_test()
+	audio.pause()
+	var at := clampi(bar_n, 1, TkcPos.BAR_CAP - 1)
+	_seek(maxf(0.0, session.doc.time_of(Vector4i(at, 0, 0, 1))))
+	_follow_row = -1
+	_say("back from the test play, at bar %d" % at)
+	_update_info()
+
+
+## For main.gd: a test play that could not start says why, here (the screen is still on).
+func say(text: String) -> void:
+	_say(text)
+
+
+# ---------- the chart's files: the menu ----------
+
+## G / MENU: exporting and importing, as a list in the browser's menu style. Every way out needs a
+## path: the folder to write into (editor/exports/ for an export, the song's folder for an import),
+## and for an import the file to read. The file dialog asks for it; every function below also takes
+## it as an argument, so a probe can run them without a dialog.
+func open_files() -> void:
+	if session == null or mode != "edit" or menu.visible:
+		return
+	var rows: Array = []
+	for m in MENU:
+		rows.append({"id": m[0], "label": m[1], "sub": m[2], "on": false})
+	_menu_what = "main"
+	menu.open_list(_menu_anchor(), "CHART FILES", rows, hero)
+
+
+## where the menu drops from: the bar's own MENU chip
+func _menu_anchor() -> Rect2:
+	var r := bar.rect_of("menu")
+	return r if r.size.x > 1.0 else Rect2(MakerBar.SLAB_W + 30.0, 0.0, 60.0, MakerBar.LINE3 + 24.0)
+
+
+## The song's folder: where an import goes (a chart lives beside its audio) and where the dialog
+## looks first.
+func _song_dir() -> String:
+	if session == null:
+		return ""
+	return MakerSession.song_folder(session.dir) if session.dir != "" else session.audio_path.get_base_dir()
+
+
+func _on_menu_pick(id: String) -> void:
+	match _menu_what:
+		"main":
+			_run_menu(id)
+		"course":
+			_ask_branch(int(id))
+		"branch":
+			_do_import_tja(id)
+		"osu":
+			_do_import_osu(int(id))
+
+
+func _run_menu(id: String) -> void:
+	match id:
+		"tja_one":
+			_pick_dir("EXPORT TJA — WHERE", MakerIo.exports_dir(), func(d): _do_export_tja(d, true))
+		"tja_song":
+			_pick_dir("EXPORT TJA — WHERE", MakerIo.exports_dir(), func(d): _do_export_tja(d, false))
+		"osu_one":
+			_pick_dir("EXPORT .OSU — WHERE", MakerIo.exports_dir(), func(d): _do_export_osu(d))
+		"osz":
+			_pick_dir("EXPORT .OSZ — WHERE", MakerIo.exports_dir(), func(d): _do_export_osz(d))
+		"imp_tja":
+			_pick_file("IMPORT TJA", PackedStringArray(["*.tja ; TJA charts"]), _song_dir(), _on_tja_file)
+		"imp_osu":
+			_pick_file("IMPORT .OSU / .OSZ", PackedStringArray(["*.osu, *.osz ; osu! beatmaps"]),
+				_song_dir(), _on_osu_file)
+
+
+## The name an export is written under: the song's title (a .tja, a .osz: one song), and for one
+## chart also the difficulty's name.
+func _file_base(one: bool) -> String:
+	var t := session.doc.title
+	return ("%s (%s)" % [t, session.doc.name]) if one else t
+
+
+func _do_export_tja(folder: String, one: bool) -> void:
+	var docs: Array = [session.doc]
+	var warnings: Array = []
+	if not one:
+		var r := MakerIo.song_docs(session.dir, session.doc, session.path)
+		if not r.ok:
+			_report("EXPORT TJA", ["NOT WRITTEN  " + str(r.why)])
+			return
+		docs = r.docs
+		warnings = r.warnings
+	_report_io("EXPORT TJA", MakerIo.export_tja(docs, folder, _file_base(one)), warnings)
+
+
+func _do_export_osu(folder: String) -> void:
+	_report_io("EXPORT .OSU", MakerIo.export_osu(session.doc, folder, _file_base(true)), [])
+
+
+func _do_export_osz(folder: String) -> void:
+	var r := MakerIo.song_docs(session.dir, session.doc, session.path)
+	if not r.ok:
+		_report("EXPORT .OSZ", ["NOT WRITTEN  " + str(r.why)])
+		return
+	_report_io("EXPORT .OSZ", MakerIo.export_osz(r.docs, session.audio_path, folder, _file_base(false)),
+		r.warnings)
+
+
+func _on_tja_file(path: String) -> void:
+	var r := MakerIo.tja_pick_list(path)
+	if not r.ok:
+		_report("IMPORT TJA", ["NOT READ  " + str(r.why)])
+		return
+	_imp = {"path": path, "courses": r.courses}
+	var rows: Array = []
+	for i in r.courses.size():
+		var c: Dictionary = r.courses[i]
+		var sub := "LV %s" % str(c.level)
+		if not c.branches.is_empty():
+			sub += "  ·  " + " ".join(c.branches)
+		rows.append({"id": str(i), "label": "%s  ·  %s" % [str(c.name), str(c.kind)], "sub": sub, "on": false})
+	_menu_what = "course"
+	menu.open_list(_menu_anchor(), "IMPORT TJA — WHICH COURSE", rows, hero)
+
+
+## A course was picked: a chart with branches asks which of them, as the importer does.
+func _ask_branch(i: int) -> void:
+	var courses: Array = _imp.get("courses", [])
+	if i < 0 or i >= courses.size():
+		return
+	_imp["course"] = i
+	var br: Array = courses[i].branches
+	if br.size() <= 1:
+		_do_import_tja(str(br[0]) if br.size() == 1 else "M")
+		return
+	var rows: Array = []
+	for b in br:
+		rows.append({"id": str(b), "label": str(MakerScreen.BRANCH_WORD.get(b, b)), "sub": "the " + str(b) + " branch", "on": false})
+	_menu_what = "branch"
+	menu.open_list(_menu_anchor(), "IMPORT TJA — WHICH BRANCH", rows, hero)
+
+
+## The branch picked: where the chart goes (the song's folder unless another is picked), then it is
+## made there.
+func _do_import_tja(branch: String) -> void:
+	_imp["branch"] = branch
+	_pick_dir("IMPORT TJA — WHERE", _song_dir(), func(folder): _import_tja(folder))
+
+
+func _import_tja(folder: String) -> void:
+	var courses: Array = _imp.get("courses", [])
+	var i: int = int(_imp.get("course", 0))
+	if i < 0 or i >= courses.size():
+		return
+	var res := MakerIo.import_tja(str(_imp.path), str(courses[i].name), str(_imp.get("branch", "M")), folder)
+	_report_io("IMPORT TJA", res, [])
+	if res.ok:
+		saved.emit(session.dir)  # the folder has a chart the song list has not seen
+
+
+func _on_osu_file(path: String) -> void:
+	var r := MakerIo.osu_pick_list(path)
+	if not r.ok:
+		_report("IMPORT .OSU / .OSZ", ["NOT READ  " + str(r.why)])
+		return
+	_imp = {"path": path, "items": r.items}
+	var rows: Array = []
+	for i in r.items.size():
+		var it: Dictionary = r.items[i]
+		var sub: String = str(it.by)
+		if str(it.song) != "":
+			sub = str(it.song) if sub == "" else "%s  ·  %s" % [it.song, sub]
+		rows.append({"id": str(i), "label": str(it.name), "sub": sub, "on": false})
+	_menu_what = "osu"
+	menu.open_list(_menu_anchor(), "IMPORT .OSU / .OSZ — WHICH DIFFICULTY", rows, hero)
+
+
+## The difficulty picked: where the chart goes (the song's folder unless another is picked), then it
+## is made there.
+func _do_import_osu(i: int) -> void:
+	_imp["pick"] = i
+	_pick_dir("IMPORT .OSU / .OSZ — WHERE", _song_dir(), func(folder): _import_osu(folder))
+
+
+func _import_osu(folder: String) -> void:
+	var res := MakerIo.import_osu(str(_imp.get("path", "")), int(_imp.get("pick", 0)), folder)
+	_report_io("IMPORT .OSU / .OSZ", res, [])
+	if res.ok:
+		saved.emit(session.dir)
+
+
+## What an export or an import did, and every warning the converters gave: a list to read, so
+## nothing is lost on the way out.
+func _report_io(title: String, res: Dictionary, extra: Array) -> void:
+	var lines: Array = []
+	lines.append(("WROTE  " + str(res.path)) if res.ok else ("NOT WRITTEN  " + str(res.why)))
+	lines.append_array(extra)
+	lines.append_array(res.get("warnings", []))
+	_report(title, lines)
+
+
+func _report(title: String, lines: Array) -> void:
+	var warns := maxi(0, lines.size() - 1)
+	var tail := "NO WARNINGS" if warns == 0 else "%d WARNING%s" % [warns, "" if warns == 1 else "S"]
+	menu.open_read(_menu_anchor(), "%s  ·  %s" % [title, tail], lines, hero)
+
+
+# ---------- the file dialog ----------
+
+## The file dialog, for a file: `cb` gets the path picked. `start` is the folder it opens in.
+func _pick_file(what: String, filters: PackedStringArray, start: String, cb: Callable) -> void:
+	_pick_cb = cb
+	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_file_dialog.filters = filters
+	_file_dialog.title = what
+	if start != "" and DirAccess.dir_exists_absolute(start):
+		_file_dialog.current_dir = start
+	_file_dialog.popup_centered_ratio(0.7)
+
+
+## The file dialog, for a folder: `cb` gets the folder picked.
+func _pick_dir(what: String, start: String, cb: Callable) -> void:
+	_pick_cb = cb
+	_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	_file_dialog.title = what
+	if start != "" and DirAccess.dir_exists_absolute(start):
+		_file_dialog.current_dir = start
+	_file_dialog.popup_centered_ratio(0.7)
+
+
+func _on_picked(path: String) -> void:
+	var cb := _pick_cb
+	_pick_cb = Callable()
+	if cb.is_valid():
+		cb.call(path)
+
+
 # ---------- the keys ----------
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -864,6 +1221,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if dialog.visible:
 		dialog.key(event)
+		accept_event()
+		return
+	if menu.visible:
+		menu.key(event)
 		accept_event()
 		return
 	if mode == "choose":
@@ -910,6 +1271,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			if not event.echo and not ctrl:
 				audio.set_metronome(not audio.metronome)
 				_update_info()
+		KEY_G:
+			if not event.echo and not ctrl:
+				open_files()
+		KEY_P:
+			if not event.echo and not ctrl:
+				test()
+		KEY_A:
+			if not event.echo and not ctrl:
+				toggle_autoplay()
+			else:
+				used = false
 		KEY_B:
 			if not event.echo and not ctrl:
 				if event.shift_pressed:
@@ -1021,3 +1393,26 @@ func _on_dialog(id: String) -> void:
 				_leave()
 		"discard":
 			_leave()
+		"autosave_restore":
+			_take_autosave(true, false)
+		"autosave_drop":
+			_take_autosave(false, true)
+		"autosave_keep":
+			_take_autosave(false, false)
+
+
+## The autosave question's answer: `restore` puts its edits in (before the maker builds itself
+## around the chart), `drop` deletes the file. Either way the session begins on the chart file.
+func _take_autosave(restore: bool, drop: bool) -> void:
+	var s: MakerSession = _ask.get("session", null)
+	var a: Dictionary = _ask.get("auto", {})
+	_ask = {}
+	if s == null:
+		return
+	if restore and a.has("doc"):
+		s.restore_autosave(a.doc)
+	if drop:
+		MakerIo.drop_autosave(s.doc.id)
+	begin(s)
+	if restore:
+		_say("restored the autosave: Ctrl+S writes it into the chart")

@@ -2,17 +2,20 @@ class_name MakerBar
 extends Control
 ## The top bar: a paper slab with the song and the chart (name, kind, level), then the controls
 ## a mapper reaches for: BPM, offset, the snap, play / pause, playback speed, the clock, the
-## metronome, tap tempo, "set bar 1 here", and the save state. It only draws what the screen tells
-## it (`set_info`) and says what was clicked (`act`); the screen decides what that does.
+## metronome, tap tempo, "set bar 1 here", the save state, and on a third line the chart's files
+## (the menu), a test play in the real player from the bar under the cursor, and its autoplay
+## switch. It only draws what the screen tells it (`set_info`) and says what was clicked (`act`);
+## the screen decides what that does.
 ## Retained: drawn when the info changes; the clock text is on its own layer, because it changes
 ## every frame while the song plays.
 
 signal act(id: String, arg: int)  ## arg: +1 a left click or a step up, -1 a right click or a step down
 
-const H := 80.0
+const H := 110.0
 const SLAB_W := 420.0
 const SNAPS := TkcPos.SNAPS
 const SPEEDS := [0.25, 0.5, 0.75, 1.0]
+const LINE3 := 84.0  ## the third line's chips: the chart's files and a test play
 
 var info := {}
 var hover := ""
@@ -127,6 +130,13 @@ func _draw() -> void:
 	px = _toggle("metro", "METRO", px, y2, info.metro, hero)
 	px = _toggle("tap", "TAP", px, y2, info.tap_count > 0, hero)
 	px = _toggle("bar1", "SET BAR 1 HERE", px, y2, false, hero)
+	# 5. third line: the chart's files (the menu), a test play, and whether it plays itself
+	var mx := SLAB_W + 30.0
+	mx = _toggle("menu", "MENU", mx, LINE3, false, hero)
+	mx = _toggle("test", "TEST PLAY", mx, LINE3, false, hero)
+	mx = _toggle("auto", "AUTOPLAY", mx, LINE3, info.get("auto", false), hero)
+	UI.text(self, UI.fit(str(info.get("test_hint", "")), size.x - mx - 18.0, 10, UI.CAPS),
+		Vector2(mx + 4.0, LINE3 + 16.0), 10, grey, UI.CAPS)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hover != "" else Control.CURSOR_ARROW
 
 

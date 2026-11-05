@@ -8,6 +8,7 @@ const KEYS := [
 	["Q", "RADIAL"], ["F", "SWAP D/K"], ["/", "TYPE"], ["R", "ROLL"], ["B", "BALLOON"],
 	["SHIFT", "BIG"], ["S-DRAG", "SELECT"], ["R-CLICK", "DELETE"],
 	["CTRL C V", "COPY"], ["DEL", "REMOVE"], ["ALT WHEEL", "ZOOM"],
+	["P", "TEST PLAY"], ["A", "AUTOPLAY"], ["G", "FILES"],
 ]
 
 var info := {}  ## {cells, big, snap, tool, zoom_i, zoom_text, picked, clip, hero}

@@ -21,6 +21,7 @@ var path := ""  ## the chart file (absolute)
 var audio_path := ""  ## the audio file (absolute)
 var warning := ""  ## e.g. "audio changed since this chart was made"
 var saved_once := false  ## the file is on disk
+var test_path := ""  ## the .tkc a test play opens (<song>/.testplay/<file>.tkc): never the chart
 var _made_dir := ""  ## a song folder this session made (absolute), emptied again if nothing is saved
 var _made_audio := ""  ## the audio copied into it
 var _clean: TkcDoc  ## the doc as last read or saved
@@ -166,6 +167,7 @@ func save() -> String:
 ## Leaving without saving: what this session made on disk and never saved is removed (a song
 ## folder holding only the audio copied into it). Charts and folders that were there are not touched.
 func discard() -> void:
+	drop_test()
 	if saved_once or _made_dir == "":
 		return
 	if _made_audio != "" and FileAccess.file_exists(_made_audio):
@@ -173,6 +175,66 @@ func discard() -> void:
 	if DirAccess.get_files_at(_made_dir).is_empty() and DirAccess.get_directories_at(_made_dir).is_empty():
 		DirAccess.remove_absolute(_made_dir)
 	_made_dir = ""
+
+
+# ---------- a test play's copy of the chart ----------
+
+## The chart as it is now (unsaved edits too) in a file a test play opens:
+## <song>/.testplay/<chart file>.tkc. Never the chart itself, and in a folder of its own, so the
+## song list never shows it. "" or why it could not be written (a chart with an error in it).
+func write_test() -> String:
+	if doc == null:
+		return "no chart to play"
+	var folder := song_folder(dir) if dir != "" else audio_path.get_base_dir()
+	if folder == "":
+		return "this chart is in no song folder"
+	var sub := folder.path_join(".testplay")
+	if DirAccess.make_dir_recursive_absolute(sub) != OK:
+		return "cannot make %s" % sub
+	var base := path.get_file().get_basename() if path != "" else doc.name
+	test_path = sub.path_join(clean_name(base) + ".tkc")
+	var why := TkcWrite.save(doc, test_path)
+	if why != "":
+		drop_test()
+		return why
+	return ""
+
+
+## The test play is over: its copy goes, and the folder with it when it is the only thing in there.
+func drop_test() -> void:
+	if test_path == "":
+		return
+	if FileAccess.file_exists(test_path):
+		DirAccess.remove_absolute(test_path)
+	var sub := test_path.get_base_dir()
+	if DirAccess.dir_exists_absolute(sub) and DirAccess.get_files_at(sub).is_empty():
+		DirAccess.remove_absolute(sub)
+	test_path = ""
+
+
+# ---------- an autosave ----------
+
+## Whether `editor/autosave/<id>.tkc` is newer than this session's chart file: its edits may be
+## ones the chart never got (the maker saves it every minute: see MakerScreen.AUTOSAVE_S).
+func autosave_newer() -> Dictionary:
+	var a := MakerIo.autosave_of(doc.id)
+	if a.is_empty() or not saved_once:
+		return {}
+	if int(a.mtime) > FileAccess.get_modified_time(path):
+		return a
+	return {}
+
+
+## Takes an autosave's chart in place of the file's: the edits are back, and the session is dirty
+## (the file on disk still holds the last save), so Ctrl+S writes it.
+func restore_autosave(saved: TkcDoc) -> void:
+	var before := doc  # the chart as it was read: what dirty() compares against
+	doc = saved
+	doc.revision += 1
+	edit = TkcEdit.new(doc)
+	_clean = before
+	_clean_rev = -1  # so dirty() works it out again
+	_dirty = true
 
 
 # ---------- names ----------
