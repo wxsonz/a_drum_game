@@ -64,7 +64,7 @@ game/CHART_FORMAT.md) and the chart maker, in phases:
   - tkc-io: DONE (tools/run and the bridge pass chart.tkc)
   - tkc-library + tkc-play: DONE. Phase A complete: .tkc charts are found, checked, listed, played and their runs saved by chart id.
     line, checks metadata + audio SHA-256, lists each as a difficulty
-- B. The maker: model, canvas, brush (+zoom, section rows), converters DONE. Running: maker-blocks (worker-4), chart-blocks (worker-5 + qa-2) [claude-b limited until 20:10], maker-play (worker-1: test play, import/export menu, autosave). Then: converters learn `end`; maker-blueprints (shelves UI). (scripts/maker/, street-print, osu!lazer-like frame, the
+- B. The maker: model, canvas, brush (+zoom, section rows), converters DONE. Running: maker-blocks (worker-4), chart-blocks (worker-5 + qa-2) [claude-b limited until 20:10], maker-play DONE. Then: converters learn `end`; maker-blueprints (shelves UI). (scripts/maker/, street-print, osu!lazer-like frame, the
   human's method): maker-entry (worker-1, started: special button +
   right-click menu on a song + library/ link in settings), then canvas,
   brush (radial on hold Q), structure (sections, linked patterns), test
