@@ -97,7 +97,8 @@ Work on bytes. Godot's text rules, as measured:
   balloon: its start) and each measure the speed worked out by section
   4b's bisection, in its order of operations, so the maker and the core
   agree bit for bit; a step `scroll` is unchanged. Refusals (with the line,
-  as B9): an eased `scroll` with no later `scroll` line, X1/X2/Y1/Y2
+  as B9): an eased `scroll` with no later `scroll` line (named at the
+  eased line), X1/X2/Y1/Y2
   outside 0..1, words after `ease` that aren't four decimals.
 
 ## Rules here

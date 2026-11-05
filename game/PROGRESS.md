@@ -71,14 +71,12 @@ the poster's source stamp, V1 rubber stamp (stamp-01); the blueprint UI
 (maker-blueprints: shelves, drag both ways, linked/Alt copy, bands, tapes,
 spill bubbles, right-click edit in place). Waiting: the human tries it.
 A .tkc with a bad body lists as not playable with its reason (tkc-body).
+The core plays speed curves (chart-curves, B12, 57 chart tests).
 Running (worktrees ../taiko_game@<task>):
 - conv-end (worker-1): converters learn `end` (TJA import keeps trailing
   bars, exports write them), exports expand blocks; round trips vs core.
   Then maker-preview (queued): live preview of the real game lane in the
   maker (at the cursor / while playing), debounced, one run alive.
-- chart-curves (qa-2 tests, then worker-5): core/chart B12, speed curves
-  (G-007: eased `scroll`, CHART_FORMAT 4b, per-note speed, bit-exact
-  bisection).
 - maker-timing (worker-4): the model learns curves + timing edit commands;
   the timing strip under each row (go-go band, tempo/meter/barline flags,
   sections, speed graph with keyframes + Bézier handles, live per-note
