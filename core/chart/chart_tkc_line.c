@@ -79,7 +79,57 @@ static bool	tkc_bar(t_tkc *t, t_chart_span word, uint32_t *bar)
 	return (true);
 }
 
-/* 2. `tempo POS BPM`, `scroll POS X`, `barline BAR off|on` */
+/* a speed curve's X1, Y1, X2 or Y2: a plain decimal from 0 to 1 */
+static bool	tkc_unit(t_tkc *t, t_chart_scan *scan, double *out)
+{
+	t_tkc_word	word;
+
+	if (!tkc_need(t, scan, &word, "missing a curve number (ease takes four)"))
+		return (false);
+	if (!tkc_decimal(word.span, out))
+	{
+		tkc_fail(t, t->line, "curve number is not a decimal", &word.span);
+		return (false);
+	}
+	if (*out > 1.0)
+	{
+		tkc_fail(t, t->line, "curve number is out of range (0 to 1)",
+			&word.span);
+		return (false);
+	}
+	return (true);
+}
+
+/* what follows a scroll's X: nothing (a step), `linear`, or `ease X1 Y1
+   X2 Y2` (section 4b); then the line ends */
+static bool	tkc_curve(t_tkc *t, t_chart_scan *scan, t_tkc_event *e)
+{
+	t_tkc_word	word;
+	uint32_t	i;
+
+	if (!tkc_word(scan, &word))
+		return (true);
+	if (tkc_is(word.span, "linear"))
+	{
+		e->ease = 1;
+		e->bez[2] = 1.0;
+		e->bez[3] = 1.0;
+		return (tkc_last(t, scan));
+	}
+	if (!tkc_is(word.span, "ease"))
+	{
+		tkc_fail(t, t->line, "scroll takes ease or linear, not", &word.span);
+		return (false);
+	}
+	for (i = 0; i < 4; i++)
+		if (!tkc_unit(t, scan, &e->bez[i]))
+			return (false);
+	e->ease = 1;
+	return (tkc_last(t, scan));
+}
+
+/* 2. `tempo POS BPM`, `scroll POS X [ease X1 Y1 X2 Y2 | linear]`,
+   `barline BAR off|on` */
 static void	tkc_event(t_tkc *t, t_chart_scan *scan, t_tkc_event *list,
 				uint32_t *count)
 {
@@ -110,7 +160,7 @@ static void	tkc_event(t_tkc *t, t_chart_scan *scan, t_tkc_event *list,
 		|| !tkc_value(t, word.span, list == t->tempos
 			? "BPM is not a decimal" : "scroll is not a decimal", &e->value))
 		return ;
-	if (tkc_last(t, scan))
+	if (list == t->scrolls ? tkc_curve(t, scan, e) : tkc_last(t, scan))
 		(*count)++;
 }
 

@@ -110,12 +110,18 @@ static void	tkc_events_sort(t_tkc *t, t_tkc_event *list, uint32_t count,
 
 static void	tkc_events_check(t_tkc *t)
 {
-	const t_tkc_pos	start = {1, 0, 0, 1};
+	const t_tkc_pos		start = {1, 0, 0, 1};
+	const t_tkc_event	*last = &t->scrolls[0];
 
 	tkc_events_sort(t, t->tempos, t->tempo_count, "two tempo lines at");
 	tkc_events_sort(t, t->scrolls, t->scroll_count, "two scroll lines at");
 	tkc_events_sort(t, t->barlines, t->barline_count,
 		"two barline lines at");
+	if (t->scroll_count > 0)
+		last = &t->scrolls[t->scroll_count - 1];
+	if (t->scroll_count > 0 && last->ease)
+		tkc_fail(t, last->line, "an eased scroll needs a later scroll line",
+			NULL);
 	if (t->tempo_count == 0 || tkc_pos_cmp(&t->tempos[0].pos, &start) != 0)
 		tkc_fail(t, t->last_line, "no tempo at 1:0", NULL);
 	if (t->block_open)

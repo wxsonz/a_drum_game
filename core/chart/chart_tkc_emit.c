@@ -28,7 +28,7 @@ static const t_tkc_event	*tkc_at(const t_tkc_event *list, uint32_t count,
 
 /* 2. a position in quarter notes from bar 1: its bar's start, then its
    beats of 4/DEN quarter notes each */
-static double	tkc_quarters(const t_tkc *t, const t_tkc_pos *pos)
+double	tkc_quarters(const t_tkc *t, const t_tkc_pos *pos)
 {
 	const t_tkc_bar	*bar = &t->bars[pos->bar];
 	double			beats;
@@ -81,6 +81,8 @@ static double	tkc_scroll_at(const t_tkc *t, const t_tkc_pos *pos)
 
 	if (scroll == NULL)
 		return (1.0);
+	if (scroll->ease)
+		return (tkc_curve_speed(t, scroll, pos));
 	return (scroll->value);
 }
 

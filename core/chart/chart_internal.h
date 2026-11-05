@@ -164,15 +164,20 @@ typedef struct s_tkc_note
 }	t_tkc_note;
 
 /* tempo, scroll and barline lines. For a tempo, q and t are its place in
-   quarter notes and seconds, worked out once the meters are known */
+   quarter notes and seconds, worked out once the meters are known. A
+   scroll with `ease` 1 runs to the next scroll line's value along the
+   Bezier through (0,0), (bez[0],bez[1]), (bez[2],bez[3]), (1,1): X1 Y1 X2
+   Y2 as written (`linear` is 0 0 1 1) */
 typedef struct s_tkc_event
 {
 	t_tkc_pos	pos;
 	double		value;
 	double		q;
 	double		t;
+	double		bez[4];
 	uint32_t	line;
 	uint8_t		on;
+	uint8_t		ease;
 }	t_tkc_event;
 
 typedef struct s_tkc_range
@@ -332,7 +337,12 @@ void	tkc_line(t_tkc *t, t_chart_span line);
 bool	tkc_fix(t_tkc *t);
 
 /* chart_tkc_emit.c: the times, and the chart.* arrays */
+double	tkc_quarters(const t_tkc *t, const t_tkc_pos *pos);
 double	tkc_time(const t_tkc *t, const t_tkc_pos *pos);
 void	tkc_emit(t_tkc *t, const t_tkc_out *out);
+
+/* chart_tkc_curve.c: the speed inside an eased scroll span (section 4b) */
+double	tkc_curve_speed(const t_tkc *t, const t_tkc_event *from,
+			const t_tkc_pos *pos);
 
 #endif
