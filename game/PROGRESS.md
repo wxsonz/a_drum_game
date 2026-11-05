@@ -76,9 +76,10 @@ maker's timing strip + speed curves + middle-drag pan (maker-timing; 400
 random charts' speeds bit-equal to the core). Waiting: the human tries it
 (graph is ~32 px high; 720p shows 3 rows now).
 Running (worktrees ../taiko_game@<task>):
-- conv-end (worker-1): converters learn `end` (TJA import keeps trailing
-  bars, exports write them), exports expand blocks; round trips vs core.
-  Then maker-preview (queued): live preview of the real game lane in the
+- conv-end (worker-2 fumika, finishing worker-1's lost session: its diff +
+  reports/conv_end/ probes, core check was 9101/9101 equal). Also a test of
+  fumika staying in its worktree: check main's git status after.
+- maker-preview (worker-1): live preview of the real game lane in the
   maker (at the cursor / while playing), debounced, one run alive.
 Next, in order:
 1. conv-curves (after conv-end merges; worker-1 or worker-4): exports use
@@ -88,8 +89,15 @@ Next, in order:
 3. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
 Team notes:
-- worker-2 (fumika, Hermes) works in the MAIN checkout whatever folder it
-  starts in: no code cards until fixed (look at its Hermes config).
+- 2026-11-06: claude-b's WEEKLY limit is nearly out (the human): no new
+  cards to worker-4/5, qa-1/2 until it resets. Reasoning -> worker-1
+  (fuka), worker-2 (fumika); QA -> qa-3 (agy, gemini-4-argon-high, added).
+  Cards ask for proportionate proof (fewer random docs/screenshots).
+- Hermes can hang on a model call (worker-1: 3h "waiting for model
+  response"): the human presses Ctrl+C in its pane (the manager may not).
+  A fresh start for a queued card loses the old session: report first.
+- worker-2 (fumika, Hermes) once worked in the MAIN checkout; its config
+  matches fuka's (cwd .), the fresh message names the worktree: on trial.
 - claude-b (worker-4, worker-5, qa-1, qa-2) hits its 5-hour limit; the
   postman holds cards for limited agents; they continue by themselves.
 - A stray "report" can mark an agent done and get it cleared: if an agent
