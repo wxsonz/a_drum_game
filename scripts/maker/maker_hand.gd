@@ -29,21 +29,13 @@ func _init(e: TkcEdit) -> void:
 
 # ---------- what is in the way ----------
 
-## "" when a note may start at `p`, else why not (a note there, a pattern's note there, or p is
-## inside a roll or a balloon)
+## "" when a note may start at `p`, else why not: the model's own answer (a note there, a
+## pattern's note there, p inside a roll or balloon of the chart or of a pattern's use)
 func why_blocked(p: Vector4i) -> String:
 	var i := TkcPos.lower_bound(doc.notes, "pos", p)
 	if i < doc.notes.size() and TkcPos.cmp(doc.notes[i].pos, p) == 0:
 		return "there is already a note at %s" % TkcPos.text(p)
-	var px := doc.pattern_notes()
-	var j := TkcPos.lower_bound(px, "pos", p)
-	if j < px.size() and TkcPos.cmp(px[j].pos, p) == 0:
-		return "pattern %s already has a note at %s" % [px[j].src, TkcPos.text(p)]
-	if i > 0:
-		var prev: Dictionary = doc.notes[i - 1]
-		if prev.kind >= 4 and TkcPos.cmp(prev.end, p) > 0:
-			return "%s is inside the roll or balloon at %s" % [TkcPos.text(p), TkcPos.text(prev.pos)]
-	return ""
+	return TkcOps.note_why(doc, TkcDoc.note(p, TkcCheck.KIND_DON), false, i)
 
 
 ## The brush's cells laid from `at`: [{i, pos, kind, why}] for each note cell (rests are left out;
@@ -80,17 +72,10 @@ func place(at: Vector4i, snap: int, cells: String) -> String:
 func span_why(a: Vector4i, b: Vector4i) -> String:
 	if TkcPos.cmp(b, a) <= 0:
 		return "drag to the right (or down) to make it longer than nothing"
-	var why := why_blocked(a)
-	if why != "":
-		return why
-	var i := TkcPos.upper_bound(doc.notes, "pos", a)
-	if i < doc.notes.size() and TkcPos.cmp(doc.notes[i].pos, b) < 0:
-		return "it would cover the note at %s" % TkcPos.text(doc.notes[i].pos)
-	var px := doc.pattern_notes()
-	var j := TkcPos.upper_bound(px, "pos", a)
-	if j < px.size() and TkcPos.cmp(px[j].pos, b) < 0:
-		return "it would cover a note of pattern %s at %s" % [px[j].src, TkcPos.text(px[j].pos)]
-	return ""
+	var i := TkcPos.lower_bound(doc.notes, "pos", a)
+	if i < doc.notes.size() and TkcPos.cmp(doc.notes[i].pos, a) == 0:
+		return "there is already a note at %s" % TkcPos.text(a)
+	return TkcOps.note_why(doc, TkcDoc.note(a, TkcCheck.KIND_ROLL, b), false, i)
 
 
 func add_roll(a: Vector4i, b: Vector4i, big := false) -> String:

@@ -92,6 +92,10 @@ func _draw() -> void:
 		draw_rect(Rect2(from_x, top, w - from_x, cv.rh), Color(ink, 0.6))
 		if xe > 0.0:
 			draw_line(Vector2(xe, top), Vector2(xe, bot), Color(paper, 0.5), 1.0)
+	# 4b. blueprints: the rest of the chart dims while one is edited; each use is a tinted band
+	if cv.editing != "":
+		draw_rect(Rect2(-mg, lane_top, w + mg, bot - lane_top), Color(ink, 0.5))
+	MakerUses.bands(self, cv, r, q0, px, w, lane_top, bot)
 	# 5. the ruler: bar numbers and the timing marks
 	var tint := Color(paper, 0.78)
 	for bar in range(first, last + 1):
@@ -120,9 +124,10 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 	var rr: float = cv.note_r
 	var cy := (lane_top + bot) * 0.5
 	var in_row: Array = cv.row_notes[r] if r < cv.row_notes.size() else []
-	var heads: Array = []  # [note, x] for every hit in this row, in order
+	var heads: Array = []  # [note, x, alpha] for every hit in this row, in order
 	for n in in_row:
 		var qs: float = g.q_of_pos(n.pos)
+		var a := 0.3 if (cv.editing != "" and n.get("src", "") != cv.editing) else 1.0  # dimmed while a blueprint is edited
 		if n.kind >= TkcCheck.KIND_ROLL:
 			var qt: float = g.q_of_pos(n.end)
 			var xa := clampf((qs - q0) * px, 0.0, w)
@@ -130,18 +135,18 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 			var body := MakerLook.BALLOON if n.kind == TkcCheck.KIND_BALLOON else MakerLook.ROLL
 			var half := rr * (1.25 if n.kind == TkcCheck.KIND_ROLL_BIG else 0.85)
 			if xb > xa:
-				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(body, 0.85))
-				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(ink, 0.9), false, 1.5)
+				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(body, 0.85 * a))
+				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(ink, 0.9 * a), false, 1.5)
 			if qs >= q0 and (qs - q0) * px <= w:
 				var xs := (qs - q0) * px
-				draw_circle(Vector2(xs, cy), half + 2.0, body, true, -1.0, true)
-				draw_arc(Vector2(xs, cy), half + 2.0, 0.0, TAU, 28, paper, 2.0, true)
+				draw_circle(Vector2(xs, cy), half + 2.0, Color(body, a), true, -1.0, true)
+				draw_arc(Vector2(xs, cy), half + 2.0, 0.0, TAU, 28, Color(paper, a), 2.0, true)
 				if n.kind == TkcCheck.KIND_BALLOON:
-					UI.text(self, str(n.hits), Vector2(xs, cy + 5.0), 13, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+					UI.text(self, str(n.hits), Vector2(xs, cy + 5.0), 13, Color(ink, a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 			continue
 		if qs < q0 - 1e-9 or (qs - q0) * px > w + 1.0:
 			continue
-		heads.append([n, (qs - q0) * px])
+		heads.append([n, (qs - q0) * px, a])
 	for k in heads.size():
 		var n: Dictionary = heads[k][0]
 		var xs: float = heads[k][1]
@@ -150,13 +155,14 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 			gap = xs - float(heads[k - 1][1])
 		if k + 1 < heads.size():
 			gap = minf(gap, float(heads[k + 1][1]) - xs)
+		var na: float = heads[k][2]
 		var big: bool = n.kind == TkcCheck.KIND_DON_BIG or n.kind == TkcCheck.KIND_KA_BIG
 		var rad := minf(rr * (1.45 if big else 1.0), maxf(gap * 0.5 - 0.6, 1.8))
 		var col := MakerLook.DON if (n.kind == TkcCheck.KIND_DON or n.kind == TkcCheck.KIND_DON_BIG) else MakerLook.KA
-		draw_circle(Vector2(xs, cy), rad, col, true, -1.0, true)
-		draw_arc(Vector2(xs, cy), rad, 0.0, TAU, 28, paper, 1.6 if rad >= 6.0 else 1.0, true)
+		draw_circle(Vector2(xs, cy), rad, Color(col, na), true, -1.0, true)
+		draw_arc(Vector2(xs, cy), rad, 0.0, TAU, 28, Color(paper, na), 1.6 if rad >= 6.0 else 1.0, true)
 		if n.has("src"):  # a pattern's note: marked underneath
-			draw_line(Vector2(xs - rr * 0.6, cy + rad + 4.0), Vector2(xs + rr * 0.6, cy + rad + 4.0), Palette.PRINT_GREY, 2.0)
+			draw_line(Vector2(xs - rr * 0.6, cy + rad + 4.0), Vector2(xs + rr * 0.6, cy + rad + 4.0), Color(Palette.PRINT_GREY, na), 2.0)
 
 
 ## timing changes at one x are gathered under one key
