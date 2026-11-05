@@ -69,6 +69,16 @@ game/CHART_FORMAT.md) and the chart maker, in phases:
   right-click menu on a song + library/ link in settings), then canvas,
   brush (radial on hold Q), structure (sections, linked patterns), test
   play, export TJA / .osu / .osz, import TJA / .osz.
+- Blueprints (the human, 2026-11-05): two shelves (this song's = .tkc
+  patterns; global = editor/blueprints/*.tkb), drag both ways, a snapped
+  translucent preview, uses spill past rows/sections with a manga-bubble
+  label, drop = linked (Alt = plain copy), each use a tinted band + name
+  tape on the lane, right-click: edit blueprint in place (all uses
+  follow), unlink here, remove, select all uses, rename. Format: pattern
+  blocks (9ad2943). chart-blocks: qa-2 tests + worker-5 core reader,
+  started; then the maker model learns blocks + maker-blueprints (UI).
+- LATER (written down, not now): layering, blueprint over blueprint.
+- editor/ -> ../taiko_editor (blueprints/, radial.json, autosave/).
 - Keys agreed: wheel scroll, Ctrl+wheel + 1-8 snap, hold Q radial (wheel
   switches rings), F swaps don/ka, right click deletes.
 - library/ -> ../taiko_library is linked in (git-ignored, team/shared).
