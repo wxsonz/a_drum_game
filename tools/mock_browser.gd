@@ -7,8 +7,9 @@ extends SceneTree
 ## course colour (Browser.level_color). Everything else on screen is ink, paper or grey.
 ##   MOCK_OUT=DIR godot --path . --display-driver x11 --rendering-driver opengl3 --script res://tools/mock_browser.gd
 ## (under xvfb-run: it needs a renderer to take the pictures; see the task card for the memory limit and
-## XDG_DATA_HOME). Writes DIR/mock_A_1.png, mock_A_2.png, mock_B_1.png ... mock_E_3.png, mock_D_1_1080.png, mock_E_1_1080.png (DIR defaults to user://).
-## MOCK_ONLY=E (or A,B ...) draws only those variations.
+## XDG_DATA_HOME). Writes DIR/mock_A_1.png, mock_A_2.png, mock_B_1.png ... mock_E_3.png, mock_D_1_1080.png, mock_E_1_1080.png,
+## and source stamp mockups DIR/mock_stamp_V1_made.png ... mock_stamp_V3_osu.png plus 3x crops (DIR defaults to user://).
+## MOCK_ONLY=E (or A,B ... or stamp) draws only those variations.
 ## MOCK_BENCH=N: afterwards draws E's first frame N times (one per rendered frame) and prints the time its _draw took
 ## (recording the draw commands, which is what the kit costs; the first draw, which bakes the halftones, and the average of the rest).
 
@@ -53,6 +54,46 @@ func _initialize() -> void:
 			var path := out.path_join("mock_%s_%d.png" % [v, i + 1])
 			vp.get_texture().get_image().save_png(path)
 			print("saved ", path)
+	# source stamp mockups on E (three variants x three sources, plus 3x crops)
+	var stamp_sources := [
+		["made", "MADE HERE"],
+		["tja", "TJA"],
+		["osu", "OSU!"],
+	]
+	var draw_stamps: bool = only == "" or only.split(",").has("stamp") or only.split(",").has("stamps")
+	if not draw_stamps:
+		for v in ["V1", "V2", "V3"]:
+			if only.split(",").has(v):
+				draw_stamps = true
+				break
+	if draw_stamps:
+		for v in ["V1", "V2", "V3"]:
+			if only != "" and only != "stamp" and only != "stamps" and not only.split(",").has(v):
+				continue
+			for src in stamp_sources:
+				sheet.show_frame("E", frames[0], v, src[0])
+				await process_frame
+				await process_frame
+				var img: Image = vp.get_texture().get_image()
+				var p := out.path_join("mock_stamp_%s_%s.png" % [v, src[0]])
+				img.save_png(p)
+				print("saved ", p)
+				if src[0] == "made":
+					# 3x crop around the stamp on the poster top-right
+					var p_centre := Vector2(862.0, 366.0)
+					var p_size := Vector2(730.0, 664.0)
+					var p_rot := deg_to_rad(-2.0)
+					var p_origin := p_centre - (p_size / 2.0).rotated(p_rot)
+					var stamp_pos := p_origin + Vector2(688.0, 56.0).rotated(p_rot)
+					var cw := 160
+					var ch := 120
+					var cx := int(clampf(stamp_pos.x - cw / 2.0, 0.0, OUT_W - cw))
+					var cy := int(clampf(stamp_pos.y - ch / 2.0, 0.0, OUT_H - ch))
+					var crop := img.get_region(Rect2i(cx, cy, cw, ch))
+					crop.resize(cw * 3, ch * 3, Image.INTERPOLATE_NEAREST)
+					var crop_path := out.path_join("mock_stamp_%s_crop.png" % v)
+					crop.save_png(crop_path)
+					print("saved ", crop_path)
 	var bench := int(OS.get_environment("MOCK_BENCH"))
 	if bench > 0:
 		sheet.draw_us = []
@@ -183,13 +224,17 @@ class Sheet extends Control:
 	var pal: Array = []  ## the cover's palette [[colour, share]]
 	var draw_us = null  ## MOCK_BENCH: the µs each _draw took
 	var pan_cut := false  ## E: a line that does not fit is drawn as the game draws it at rest (its end fading out where the pan starts), not cut with …
+	var stamp_variant := ""
+	var stamp_source := ""
 
 	func _init() -> void:
 		size = Vector2(1280, 720)
 
-	func show_frame(v: String, data: Dictionary) -> void:
+	func show_frame(v: String, data: Dictionary, s_var := "", s_src := "") -> void:
 		variant = v
 		d = data
+		stamp_variant = s_var
+		stamp_source = s_src
 		queue_redraw()
 
 	func _draw() -> void:
@@ -868,4 +913,158 @@ class Sheet extends Control:
 		play_row(mx, bt + band_h - 14.0 - 44.0, paper, ink, paper)
 		radar(Vector2(436, bt + band_h / 2.0), 30.0, paper, mist, tint)
 		runs(548, bt + 22.0, 150.0, paper, mist, tint.lightened(0.2))
+		if stamp_variant != "":
+			draw_stamp(stamp_variant, stamp_source, pi)
 		UI.poster_end(self)
+
+	# ---------- source stamp mockups (V1 rubber stamp, V2 circular seal, V3 slanted tag) ----------
+
+	static func rounded_rect_pts(r: Rect2, radius: float, pts_per_corner := 5) -> PackedVector2Array:
+		var pts := PackedVector2Array()
+		var cr := minf(radius, minf(r.size.x, r.size.y) * 0.5)
+		var corners := [
+			Vector2(r.position.x + cr, r.position.y + cr),
+			Vector2(r.end.x - cr, r.position.y + cr),
+			Vector2(r.end.x - cr, r.end.y - cr),
+			Vector2(r.position.x + cr, r.end.y - cr)
+		]
+		var start_angles := [PI, 1.5 * PI, 0.0, 0.5 * PI]
+		for i in 4:
+			for j in pts_per_corner:
+				var ang: float = start_angles[i] + (0.5 * PI * j / float(pts_per_corner - 1))
+				pts.append(corners[i] + Vector2(cos(ang), sin(ang)) * cr)
+		return pts
+
+	func source_word(src: String) -> String:
+		match src.to_lower():
+			"made":
+				return "MADE HERE"
+			"tja":
+				return "TJA"
+			"osu":
+				return "OSU!"
+		return src.to_upper()
+
+	func draw_stamp(v: String, src: String, pi: Color) -> void:
+		match v:
+			"V1":
+				_stamp_v1(src, pi)
+			"V2":
+				_stamp_v2(src, pi)
+			"V3":
+				_stamp_v3(src, pi)
+
+	func _stamp_v1(src: String, pi: Color) -> void:
+		var p_centre := Vector2(862.0, 366.0)
+		var p_size := Vector2(730.0, 664.0)
+		var p_rot := deg_to_rad(-2.0)
+		var p_origin := p_centre - (p_size / 2.0).rotated(p_rot)
+		var cx := 691.0
+		var cy := 56.0
+		var s_rot := deg_to_rad(-5.5)
+		var s_origin := p_origin + Vector2(cx, cy).rotated(p_rot)
+		draw_set_transform(s_origin, p_rot + s_rot)
+		var word := source_word(src)
+		var tw := UI.tw(word, 10, UI.CAPS)
+		var w := maxf(50.0, tw + 14.0)
+		var h := 24.0
+		var cr := 4.0
+		var col := Color(pi, 0.88)
+		var stock: Color = theme_colours.PRINT_STOCK
+		var r := Rect2(-w / 2.0, -h / 2.0, w, h)
+		var pts := rounded_rect_pts(r, cr)
+		var loop := pts.duplicate()
+		loop.append(pts[0])
+		draw_polyline(loop, col, 1.8, true)
+		for i in pts.size():
+			var p0 := pts[i]
+			var p1 := pts[(i + 1) % pts.size()]
+			var seg_len := p0.distance_to(p1)
+			var steps := maxi(1, int(round(seg_len / 2.2)))
+			var normal := (p1 - p0).normalized().orthogonal()
+			for k in steps:
+				var t := float(k + 0.5) / float(steps)
+				var pt := p0.lerp(p1, t)
+				var hsh := (int(absf(pt.x * 47.0 + pt.y * 89.0 + i * 17.0)) ^ 0x6b9d) & 0xffff
+				if hsh % 4 != 0:
+					var dist := ((float(hsh % 100) / 100.0) - 0.5) * 2.5
+					var dot_r := 0.55 + 0.45 * (float((hsh >> 4) % 100) / 100.0)
+					var dot_a := 0.35 + 0.45 * (float((hsh >> 8) % 100) / 100.0)
+					draw_circle(pt + normal * dist, dot_r, Color(col, col.a * dot_a), true, -1, true)
+		UI.text(self, word, Vector2(0.0, 3.0), 10, col, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		var specks := [
+			Vector2(-w * 0.36, -h * 0.48),
+			Vector2(w * 0.22, -h * 0.49),
+			Vector2(w * 0.48, h * 0.12),
+			Vector2(-w * 0.48, h * 0.22),
+			Vector2(w * 0.08, h * 0.48),
+			Vector2(-w * 0.18, h * 0.49),
+			Vector2(-tw * 0.22, 1.0),
+			Vector2(tw * 0.28, -1.0),
+		]
+		for sp in specks:
+			draw_circle(sp, 0.85, stock, true, -1, true)
+		draw_set_transform(p_origin, p_rot)
+
+	func _stamp_v2(src: String, pi: Color) -> void:
+		var p_centre := Vector2(862.0, 366.0)
+		var p_size := Vector2(730.0, 664.0)
+		var p_rot := deg_to_rad(-2.0)
+		var p_origin := p_centre - (p_size / 2.0).rotated(p_rot)
+		var cx := 690.0
+		var cy := 56.0
+		var s_rot := deg_to_rad(6.5)
+		var s_origin := p_origin + Vector2(cx, cy).rotated(p_rot)
+		var col := Color(pi, 0.80)
+		var stock: Color = theme_colours.PRINT_STOCK
+		var r_out := 24.5
+		var r_in := 15.0
+		var r_mid := (r_out + r_in) * 0.5
+		draw_set_transform(s_origin, p_rot + s_rot)
+		draw_arc(Vector2.ZERO, r_out, 0.0, TAU, 36, col, 1.4, true)
+		draw_arc(Vector2.ZERO, r_in, 0.0, TAU, 28, col, 1.0, true)
+		var word := source_word(src)
+		var n := word.length()
+		var span := 2.30 if n >= 8 else (1.15 if n >= 4 else 0.85)
+		var start_ang := -PI / 2.0 - span / 2.0
+		var step := span / float(maxi(1, n - 1))
+		for i in n:
+			var ang := start_ang + i * step
+			var cp := Vector2(cos(ang), sin(ang)) * r_mid
+			var char_rot := ang + PI / 2.0
+			var c_screen := s_origin + cp.rotated(p_rot + s_rot)
+			draw_set_transform(c_screen, p_rot + s_rot + char_rot)
+			UI.text(self, word.substr(i, 1), Vector2(0.0, 2.5), 8, col, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		draw_set_transform(s_origin, p_rot + s_rot)
+		for k in 5:
+			var a := PI / 2.0 + (k - 2) * 0.22
+			draw_circle(Vector2(cos(a), sin(a)) * r_mid, 1.1, col, true, -1, true)
+		if n < 8:
+			var flank_l := start_ang - 0.22
+			var flank_r := start_ang + span + 0.22
+			draw_circle(Vector2(cos(flank_l), sin(flank_l)) * r_mid, 1.1, col, true, -1, true)
+			draw_circle(Vector2(cos(flank_r), sin(flank_r)) * r_mid, 1.1, col, true, -1, true)
+		# taiko drum course mark in center
+		draw_arc(Vector2.ZERO, 7.5, 0.0, TAU, 24, col, 1.3, true)
+		draw_circle(Vector2.ZERO, 3.2, col, true, -1, true)
+		draw_circle(Vector2(-9.5, 0.0), 0.9, col, true, -1, true)
+		draw_circle(Vector2(9.5, 0.0), 0.9, col, true, -1, true)
+		draw_circle(Vector2(r_out * cos(1.1), r_out * sin(1.1)), 0.85, stock, true, -1, true)
+		draw_circle(Vector2(r_in * cos(-2.2), r_in * sin(-2.2)), 0.75, stock, true, -1, true)
+		draw_circle(Vector2(r_out * cos(-0.4), r_out * sin(-0.4)), 0.8, stock, true, -1, true)
+		draw_set_transform(p_origin, p_rot)
+
+	func _stamp_v3(src: String, pi: Color) -> void:
+		var y0 := 46.0
+		var y1 := 66.0
+		var lean := UI.SLANT * (y1 - y0)
+		var w := 70.0
+		var x0 := 656.0
+		var x1 := x0 + w
+		var tag_pts := PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1 - lean, y1), Vector2(x0 - lean, y1)])
+		UI.fill(self, tag_pts, Color(pi, 0.94))
+		var word := source_word(src)
+		var mid_y := (y0 + y1) * 0.5
+		var lean_mid := UI.SLANT * (mid_y - y0)
+		var text_pos := Vector2(x0 + w * 0.5 - lean_mid, y0 + 13.5)
+		UI.text(self, word, text_pos, 10, theme_colours.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
