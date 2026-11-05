@@ -28,6 +28,9 @@ var unknown_dirs := {}  ## folders that turned out not to be songs: not parsed a
 var fresh: Array = []  ## new songs not yet acknowledged, newest last
 var _scan_task := -1
 var _list_task := -1  ## the folder and cover listing (see _watch)
+var _tkc_task := -1  ## the library's own charts, read on a worker (see _build_tkc_scan)
+var _tkc_result := {}
+var _tkc_timer: Timer
 var _list_result := {}
 var _last_dirs := PackedStringArray()
 var _scan_result: Array = []
@@ -101,6 +104,7 @@ func _ready() -> void:
 	add_child(timer)
 	timer.start()
 	_watch()  # songs added since the catalog was built
+	_build_tkc_scan()  # and every folder's own .tkc charts (G-006)
 	_build_settings()
 	stats = Stats.new()
 	stats.extra = player.stats_lines
@@ -194,6 +198,46 @@ func _diff_library(dirs: PackedStringArray) -> void:
 			_scan_mutex.lock()
 			_scan_result = out
 			_scan_mutex.unlock())
+
+
+## Every song folder's own charts (.tkc, G-006) are read on a worker: 2,475 folders, most with
+## none, and Library caches each read by path and mtime. A fast timer attaches them to the
+## entries and stops itself, so each song shows its charts a moment after the list is up.
+func _build_tkc_scan() -> void:
+	var dirs: Array = []
+	for s in catalog:  # a copy: the worker must not walk the list the main thread adds to
+		dirs.append(str(s.dir))
+	_tkc_task = WorkerThreadPool.add_task(func():
+		var out := {}
+		for d in dirs:
+			out[d] = Library.charts_in(d)
+		_scan_mutex.lock()
+		_tkc_result = out
+		_scan_mutex.unlock())
+	_tkc_timer = Timer.new()
+	_tkc_timer.wait_time = 0.1
+	_tkc_timer.timeout.connect(_take_tkc)
+	add_child(_tkc_timer)
+	_tkc_timer.start()
+
+
+func _take_tkc() -> void:
+	if _tkc_task == -1:
+		_tkc_timer.stop()
+		return
+	if not WorkerThreadPool.is_task_completed(_tkc_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_tkc_task)  # done; this releases it
+	_tkc_task = -1
+	_scan_mutex.lock()
+	var charts := _tkc_result
+	_tkc_result = {}
+	_scan_mutex.unlock()
+	var n := 0
+	for d in charts:
+		n += charts[d].size()
+	browser.set_tkc(charts)
+	print("library: %d charts of their own found in %d song folders" % [n, charts.size()])
 
 
 func _take(built: Array) -> void:
@@ -299,7 +343,7 @@ func _open_maker(_song) -> void:
 
 
 func _exit_tree() -> void:
-	for t in [_scan_task, _list_task]:  # quitting mid-scan: let it finish so it can be released
+	for t in [_scan_task, _list_task, _tkc_task]:  # quitting mid-scan: let it finish so it can be released
 		if t != -1:
 			WorkerThreadPool.wait_for_task_completion(t)
 
@@ -481,6 +525,10 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 			res = box[0]
 		else:
 			res = _load_song(entry, stream)
+		if res.get("tkc_path", "") != "":  # a .tkc chart: the player opens chart.tkc (tkc-io; see _load_song)
+			print("tkc: %s (%s) is listed and checked; the player takes .tkc with tkc-io" % [entry.get("dir", ""), course_name])
+			browser.hold_preview = false
+			return
 		if res.chart.courses.is_empty() or res.audio == null:
 			push_error("could not load %s" % entry.dir)
 			browser.hold_preview = false
@@ -507,10 +555,16 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 		begin.call()
 
 
-## runs on a worker
+## runs on a worker. A .tkc chart (entry.tkc_path: the chart's path, set by the browser's _play)
+## is not parsed here — the core reads it — so the caller gets its path and the song's audio, and
+## the player opens `chart.tkc` with it (tkc-io). Until that lands the chart is listed and checked.
 static func _load_song(entry: Dictionary, stream: AudioStream) -> Dictionary:
-	return {"chart": Tja.parse(Tja.read_file(Settings.library.path_join(entry.tja))),
-		"audio": stream if stream else Browser.load_audio(Settings.library.path_join(entry.audio))}
+	var audio: AudioStream = stream
+	if audio == null and str(entry.get("audio", "")) != "":
+		audio = Browser.load_audio(Settings.library.path_join(entry.audio))
+	if str(entry.get("tkc_path", "")) != "":
+		return {"chart": {}, "tkc_path": str(entry.tkc_path), "audio": audio}
+	return {"chart": Tja.parse(Tja.read_file(Settings.library.path_join(entry.tja))), "audio": audio}
 
 
 func _is_loaded(dir: String, course_name: String) -> bool:

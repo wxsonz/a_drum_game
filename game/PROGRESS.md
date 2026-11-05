@@ -62,7 +62,7 @@ game/CHART_FORMAT.md) and the chart maker, in phases:
 - A. Reading .tkc
   - chart-tkc: DONE (reader + 30 tests merged)
   - tkc-io: DONE (tools/run and the bridge pass chart.tkc)
-  - tkc-library (worker-1, started): the browser finds charts by their first
+  - tkc-library: DONE (found by first line, header + audio hash checked, listed); play seam not wired yet: tkc-play
     line, checks metadata + audio SHA-256, lists each as a difficulty
 - B. The maker (scripts/maker/, street-print, osu!lazer-like frame, the
   human's method): maker-entry (worker-1, started: special button +

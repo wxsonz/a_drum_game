@@ -31,6 +31,12 @@ signal diagnose(song: Dictionary, course: String)
 signal open_maker(song)
 
 const COURSES := ["Easy", "Normal", "Hard", "Oni", "Ura"]
+## A .tkc chart's kind (CHART_FORMAT.md section 2), at the colour its level band takes:
+## Easy is the blue of a level 1..2 chart, Ura the pink of the highest ones.
+const KIND_COLOUR := {"easy": Color("#4aa3ff"), "normal": Color("#3ed1a0"), "hard": Color("#ffcf3d"),
+	"oni": Color("#ff3a4f"), "ura": Color("#ff4fd8")}
+const KIND_GREY := Color("#8d8fa8")  ## a chart whose header could not be read: no kind to colour it
+const TKC_H := 22.0  ## the row of a song's own charts, under its course columns
 const SORTS := ["stars", "rating", "peak speed", "BPM", "notes", "title"]
 const FACTOR_NAMES := ["Speed", "Stamina", "Rhythm", "Colour", "Reading", "Special"]  # Rating.FACTORS, as shown
 const RADAR_LABELS := ["SPD", "STM", "RHY", "CLR", "RDG", "SPL"]  # FACTOR_NAMES, short
@@ -90,6 +96,8 @@ var _norm_cache := {}
 var sel := 0
 var scroll := 0.0  ## eases toward sel
 var course := "Oni"
+var slot := ""  ## the .tkc chart the poster shows on the selected song (its key); "" = the course column
+var _tkc_v := 0  ## goes up when the songs' own charts arrive (see set_tkc): the layers draw again
 var stars := {}  ## level -> true; empty = all
 var cat := ""
 var cats: Array = []
@@ -387,7 +395,59 @@ func focus_song(dir: String) -> void:
 
 ## the catalog course for the current course name, or null
 func _course_of(s: Dictionary):
-	return s.courses.get(course)
+	var c = s.courses.get(course)
+	if c != null or not s.courses.is_empty():
+		return c
+	var own: Array = s.get("tkc", [])
+	return own[0] if own.size() else null  # a .tkc-only song: its first chart is what the list shows of it
+
+
+## the .tkc chart `slot` names, when this song has it (else null)
+func _extra_of(s: Dictionary):
+	if slot == "" or s == null:
+		return null
+	for c in s.get("tkc", []):
+		if str(c.key) == slot:
+			return c
+	return null
+
+
+## the difficulty the poster shows and PLAY would start: the chosen .tkc chart of this song,
+## else the course column
+func _active(s: Dictionary):
+	var e = _extra_of(s)
+	return e if e != null else _course_of(s)
+
+
+## what the poster shows, as a key for the layers and the runs: a course name, or a chart's key
+func _active_key(s) -> String:
+	var e = _extra_of(s)
+	if e != null:
+		return str(e.key)
+	var c = _course_of(s)
+	if c != null and c.get("tkc", false):
+		return str(c.key)  # a .tkc-only song: its first chart is what the list and the poster show
+	return course
+
+
+## a difficulty's key in the list the ← → keys step through: a course's name, or a chart's key
+static func _step_key(v) -> String:
+	return str(v) if v is String else str(v.key)
+
+
+## the runs and lamps of what the poster shows: .tkc charts have their own record
+func _hist_key(s: Dictionary) -> String:
+	return "%s|%s" % [s.dir, _active_key(s)]
+
+
+## The library's own charts arrived (main.gd reads every folder on a worker): attach them to
+## their songs, so a song's .tkc files are listed as difficulties after its TJA courses.
+func set_tkc(by_dir: Dictionary) -> void:
+	for s in songs:
+		if by_dir.has(s.dir):
+			s["tkc"] = by_dir[s.dir]
+	_tkc_v += 1
+	_refilter()
 
 
 func _refilter(keep_id := -2, jump := false) -> void:
@@ -698,10 +758,15 @@ func _gui_input(event: InputEvent) -> void:
 							thumps.k.play()
 							_selected_changed()
 					"chip":
-						if h[2] != course:
+						var now_key := _active_key(_selected())
+						if str(h[2]) != now_key:
 							var cur = _selected()
 							var keep := int(cur.id) if cur else -2
-							course = h[2]
+							if h[2] is String and h[2] in COURSES:
+								slot = ""
+								course = h[2]
+							else:
+								slot = str(h[2])  # a .tkc chart of this song
 							thumps.d.play()
 							_refilter(keep)
 					"play":
@@ -790,22 +855,51 @@ func _move(d: int) -> void:
 
 func _course_step(d: int) -> void:
 	var s = _selected()
-	var keep := int(s.id) if s else -1
-	course = COURSES[posmod(COURSES.find(course) + d, COURSES.size())]
+	# this song's difficulties, in the order the poster shows them: its TJA courses, then its
+	# own .tkc charts. A song with no TJA course (a .tkc-only folder) steps through its charts.
+	var steps: Array = []
+	if s == null or not s.courses.is_empty():
+		steps = COURSES.duplicate()
+	if s:
+		steps.append_array(s.get("tkc", []))
+	if steps.is_empty():  # a bookkeeping accident, not a song: still step the courses
+		steps = COURSES.duplicate()
+	var at := 0
+	var now_key := _active_key(s)
+	for i in steps.size():
+		if _step_key(steps[i]) == now_key:
+			at = i
+	var take = steps[posmod(at + d, steps.size())]
+	if take is String:
+		slot = ""
+		course = take
+	else:
+		slot = str(take.key)
 	thumps.d.play()
-	_refilter(keep)
+	_refilter(int(s.id) if s else -1)
 
 
 func _play() -> void:
 	var s = _selected()
 	if s == null:
 		return
+	var c = _active(s)
+	if c == null:
+		return
 	thumps.d.play()
-	Settings.set_v("course", _course_of(s).name)
+	if not c.get("ok", true):
+		return  # a chart that failed its check is listed with its reason and cannot be played
+	if not c.get("tkc", false):
+		Settings.set_v("course", c.name)  # a course column: remembered for the next session
 	Settings.set_v("last_song", int(s.id))
 	hold_preview = true
 	_stop_preview()
-	play.emit(s, _course_of(s).name, cache.get(int(s.id)))
+	var e: Dictionary = s
+	if c.get("tkc", false):  # the player opens THIS chart (its path in `tkc_path`), not the song's TJA
+		e = s.duplicate()
+		e["tkc_path"] = str(s.dir).path_join(str(c.file))
+		e["tkc_course"] = str(c.name)
+	play.emit(e, str(c.name), cache.get(int(s.id)))
 
 
 # ---------- layout, easing and the layers' state ----------
@@ -873,7 +967,7 @@ func _process(delta: float) -> void:
 	var target := _tint
 	if s:
 		var cv = _cover_tex.get(s.dir)
-		target = cv[2] if cv else level_color(_course_of(s).lv).darkened(0.1)
+		target = cv[2] if cv else level_color(_active(s).lv).darkened(0.1)
 	_tint = _tint.lerp(target, 1.0 - exp(-dt * 7.0))
 	if s and (now < _busy_until or _d.is_empty()):
 		if _ease_stage(dt, s):
@@ -948,7 +1042,7 @@ func _live() -> bool:
 
 ## where in the chart the preview is, 0..1, or -1 when it isn't this song's preview
 func _progress(s: Dictionary) -> float:
-	var c = _course_of(s)
+	var c = _active(s)
 	if c != null and preview_id == int(s.id) and preview.stream != null and c.len > 0:
 		return clampf(preview.get_playback_position() / float(c.len), 0.0, 1.0)
 	return -1.0
@@ -969,12 +1063,12 @@ func _layer_keys(now: float) -> void:
 	var mouse := _mouse
 	_refresh_layer("ch", hash([_vp, course, stars.hash(), cat, sort, practice_only, search.text, search.has_focus(), shown.size(),
 		sel if heads.size() > 1 else -1, _shown_v if heads.size() > 1 else -1, _hover_in("ch"), _menu.get("id", ""), lv]), _ch)
-	_refresh_layer("wv", hash([_vp, scroll, sel, _shown_v, _cover_v, _hist_v, _hist_layout, course, _hover_in("wv"), _bar_drag, search.text]), _wv)
+	_refresh_layer("wv", hash([_vp, scroll, sel, _shown_v, _cover_v, _hist_v, _hist_layout, course, _hover_in("wv"), _bar_drag, search.text, _tkc_v]), _wv)
 	_refresh_layer("dk", hash([_vp, sid, paused, live, beat, _pan_sig("dk"), int(_preview_time(s)) if s else 0, _hover_in("dk"),
 		_tint.to_rgba32()]), _dk)
-	_refresh_layer("pf", hash([_vp, sid, course, speed, _hist_v, _hist_layout, _cover_v, _tint.to_rgba32(), _hover_in("pf"), tick]), _pf)
+	_refresh_layer("pf", hash([_vp, sid, course, slot, _tkc_v, speed, _hist_v, _hist_layout, _cover_v, _tint.to_rgba32(), _hover_in("pf"), tick]), _pf)
 	var seek := _hover_in("pd")
-	_refresh_layer("pd", hash([_vp, sid, course, _cover_v, prog, live, beat, _pan_sig("pd"), seek, mouse.x if seek != "" else 0.0, tick]), _pd)
+	_refresh_layer("pd", hash([_vp, sid, course, slot, _tkc_v, _cover_v, prog, live, beat, _pan_sig("pd"), seek, mouse.x if seek != "" else 0.0, tick]), _pd)
 	var tip := _tip_on()
 	_refresh_layer("ov", hash([_vp, _help, _menu.get("id", ""), _menu.get("items", []), _menu_i, _menu_t, _hover, tip, mouse if tip else Vector2.ZERO, _bar_drag]), self)
 
@@ -1264,6 +1358,8 @@ func _beat() -> float:
 	var s = _selected()
 	if paused or not preview.playing or s == null or preview_id != int(s.id):
 		return 0.0
+	if _extra_of(s) != null or str(s.get("tja", "")) == "":
+		return 0.0  # a .tkc chart: its timing lives in the chart's own header map, not in a TJA file
 	var g := _grid(s)
 	if g.starts.is_empty():
 		return 0.0
@@ -1711,8 +1807,8 @@ func _draw_tooltip() -> void:
 	var tip: Array = TIPS.get(_hover, [])
 	if _hover.begins_with("seek"):  # the density bar: its numbers, and that a click jumps the preview
 		var ss = _selected()
-		var sc = _course_of(ss) if ss else null
-		if sc:
+		var sc = _active(ss) if ss else null
+		if sc and int(sc.len) > 0:
 			tip = ["Average %.1f/s  ·  peak %d/s  ·  longest 1/4 %d  ·  click to jump" % [sc.avg, roundi(sc.pk), roundi(sc.st)], ""]
 	if tip.is_empty():
 		return
@@ -1980,8 +2076,11 @@ func _xf_text(ci: CanvasItem, id: String, value: String, pos: Vector2, size: int
 ## How the poster sets a title: it steps down from 52 px until it sits in two lines (a title that can't is 52 and its
 ## second line pans), the lines, and where everything under it falls: the paper's blocks (title, then courses and facts)
 ## are spread with equal gaps whether the title takes one line or two. Worked out once per title.
-func _title_geometry(title: String) -> Dictionary:
-	var hit = _title_geo.get(title)
+## `charts`: this song has .tkc charts of its own, whose row sits under the course columns and
+## takes the height it needs from the space the title block was going to use
+func _title_geometry(title: String, charts := false) -> Dictionary:
+	var key := title + ("|t" if charts else "|f")
+	var hit = _title_geo.get(key)
 	if hit != null:
 		return hit
 	if _title_geo.size() > 300:
@@ -2005,11 +2104,12 @@ func _title_geometry(title: String) -> Dictionary:
 	var n := lines.size()
 	var bt := POSTER_SIZE.y - UI.POSTER_RIM - BAND_H
 	var group_h := 90.0 + 54.0 * (n - 1)  # the tag line's top to the artist line's foot
-	var gap := (bt - UI.BAND_LEAD - COVER_H - group_h - STATS_H) / 3.0
+	var row := (TKC_H + 4.0) if charts else 0.0  # the song's own charts, under the course columns
+	var gap := (bt - UI.BAND_LEAD - COVER_H - group_h - STATS_H - row) / 3.0
 	var c0 := COVER_H + gap + 14.0  # the category line's baseline
 	var last := c0 + 46.0 + 54.0 * (n - 1)  # the last title line's baseline
 	var geo := {"sz": sz, "lines": lines, "n": n, "c0": c0, "last": last, "ty": last + 30.0 + gap}
-	_title_geo[title] = geo
+	_title_geo[key] = geo
 	return geo
 
 
@@ -2039,13 +2139,47 @@ func _cover_art(info: Array, pts: PackedVector2Array, a: float) -> void:
 		UI.text(_pf, info[1], Vector2(COVER_W / 2.0 - 14.0, COVER_H / 2.0 + 34.0), 100, Color(paper, 0.3 * a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 
 
+## A song's own charts (its .tkc files, G-006): one slip per chart, under its course columns or,
+## for a song of charts only, in their place. Named as the chart's header says, in its kind's
+## colour, with its level. A chart that failed its check is struck out (it is listed, and cannot
+## be played); the one the poster shows is filled solid. Clicking one shows it, like a course.
+func _draw_own_charts(s: Dictionary, y: float, x0: float, x1: float) -> void:
+	var own: Array = s.get("tkc", [])
+	var x := x0
+	var drawn := 0
+	for c in own:
+		var label := str(c.name)
+		var lv := str(roundi(c.lv)) if float(c.lv) >= 1.0 else "–"
+		var w := UI.tw(label, 11, UI.CAPS) + UI.tw(lv, UI.SMALL, UI.NUM) + (30.0 if c.get("ok", true) else 38.0)
+		if x + w > x1:
+			UI.text(_pf, "+%d" % (own.size() - drawn), Vector2(x, y + 15.0), UI.LABEL, Color(ink, 0.6), UI.CAPS)
+			return
+		var ok: bool = c.get("ok", true)
+		var col: Color = KIND_COLOUR.get(str(c.kind), KIND_GREY) if ok else KIND_GREY
+		var on: bool = str(c.key) == _active_key(s)
+		var hot: bool = _hover == "chip:" + str(c.key) and not on
+		var pts := UI.slab_pts(x, y, x + w, y + TKC_H, 6.0)
+		UI.fill(_pf, pts, (col if ok else KIND_GREY) if on else Color(col, (0.15 if ok else 0.08) + (0.08 if hot else 0.0)))
+		UI.outline(_pf, pts, Color(col, 0.75 if ok else 0.45), 1.0)
+		var tx := x + 9.0
+		if not ok:  # a small cross: listed, and it cannot be played
+			_pf.draw_line(Vector2(tx - 2.0, y + 7.0), Vector2(tx + 4.0, y + 15.0), Color(ink, 0.8), 1.5)
+			_pf.draw_line(Vector2(tx + 4.0, y + 7.0), Vector2(tx - 2.0, y + 15.0), Color(ink, 0.8), 1.5)
+			tx += 8.0
+		UI.text(_pf, label, Vector2(tx, y + 15.0), 11, Color(ink, 1.0 if on else 0.85), UI.CAPS)
+		UI.text(_pf, lv, Vector2(x + w - 9.0, y + 15.0), UI.SMALL, Color(ink, 1.0 if on else 0.8), UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+		_hits_pf.append([Rect2(x, y, w, TKC_H), "chip", str(c.key)])
+		x += w + 6.0
+		drawn += 1
+
+
 ## The poster's face, in the paper's own px (the node turns it): the cover cut on the shared slant, the level on its slab,
 ## the courses and facts, and the dark band along its foot with the radar, your runs and PLAY. What moves (the title,
 ## the density) is the live part's; the numbers ease, see _ease_stage.
 func _draw_poster_face() -> void:
 	_hits_pf.clear()
 	var s = _selected()
-	var c = _course_of(s) if s else null
+	var c = _active(s) if s else null
 	if c == null:
 		return
 	if _d.is_empty():
@@ -2063,25 +2197,41 @@ func _draw_poster_face() -> void:
 	if ck < 1.0:
 		_cover_art(cst.prev, cvp, 1.0)
 	_cover_art(info, cvp, ck)
-	# 2. the slab: the level on the course colour; its dots (ink-tinted course colour, smooth, regular) clipped by its edges
+	var mine: bool = c.get("tkc", false)  # a .tkc chart this song holds, not a TJA course column
+	var ok: bool = c.get("ok", true)
+	# 2. the slab: the difficulty's name and its level on its colour; its dots (ink-tinted course
+	# colour, smooth, regular) clipped by its edges. A chart that failed its check says why where
+	# its level would be: it keeps its place in the list, and cannot be played.
 	var slab := UI.slant_pts(SLAB_X0, SLAB_X1, 0.0, COVER_H)
-	UI.fill(_pf, slab, cc)
+	UI.fill(_pf, slab, cc if ok else Color(KIND_GREY, 0.5))
 	var sw := SLAB_X1 - SLAB_X0
-	UI.halftone_in(_pf, slab, 14.0, 6.2, Vector3(-(SLAB_X0 - slant * COVER_H) / sw * 0.5 - 0.38, 0.5 / sw, 0.8 / COVER_H), Palette.ink_tinted(cc))
-	_xf_text(_pf, "level", str(int(c.lv)), Vector2(528.0, 216.0), UI.HERO, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER, 0.0)
-	_xf_text(_pf, "course", course.to_upper(), Vector2(442.0, 34.0), UI.LABEL, ink, UI.CAPS)
+	UI.halftone_in(_pf, slab, 14.0, 6.2, Vector3(-(SLAB_X0 - slant * COVER_H) / sw * 0.5 - 0.38, 0.5 / sw, 0.8 / COVER_H), Palette.ink_tinted(cc if ok else KIND_GREY))
+	if ok:
+		_xf_text(_pf, "level", str(int(c.lv)), Vector2(528.0, 216.0), UI.HERO, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER, 0.0)
+	else:
+		UI.text(_pf, "CANNOT PLAY", Vector2(436.0, 96.0), UI.LABEL, Color(ink, 0.85), UI.CAPS)
+		var why := UI.wrap(str(c.why), 200.0, UI.SMALL)
+		for i in mini(why.size(), 5):
+			UI.text(_pf, why[i], Vector2(436.0, 120.0 + i * 19.0), UI.SMALL, ink)
+	if mine:
+		_xf_text(_pf, "course", UI.fit(str(c.name), SLAB_X1 - SLAB_X0 - 26.0, UI.LABEL), Vector2(442.0, 34.0), UI.LABEL, ink)
+	else:
+		_xf_text(_pf, "course", course.to_upper(), Vector2(442.0, 34.0), UI.LABEL, ink, UI.CAPS)
 	if c.has("rt"):  # the diamond is drawn: a new string with that glyph in the numbers' face takes ~3 ms to set, and this one changes as it eases
 		var rt := "%.1f" % _d.rt0
 		_diamond(_pf, Vector2(444.0, 52.5), 4.0, ink)
 		UI.text(_pf, rt, Vector2(454.0, 58.0), UI.SMALL, ink, UI.NUM)
 		UI.text(_pf, "OUR RATING", Vector2(454.0 + UI.tw("0.0", UI.SMALL, UI.NUM) + 8.0, 58.0), UI.LABEL, Color(ink, 0.7), UI.CAPS)
 	# 3. the courses and the facts, one row of columns under the title (which the live part sets)
-	var geo := _title_geometry(str(s.title))
+	var mine_row: bool = not s.get("tkc", []).is_empty()
+	var geo := _title_geometry(str(s.title), mine_row)
 	var ty: float = geo.ty
 	var idx := _ladder_index()
 	var hx := MX + idx * COURSE_P  # the highlight slides to the course
-	UI.fill(_pf, UI.slab_pts(hx - 6.0, ty, hx + COURSE_P - 14.0, ty + STATS_H, 8.0), cc)
-	for j in COURSES.size():
+	var cols: bool = not s.courses.is_empty()  # a .tkc-only song has no course columns
+	if cols and _extra_of(s) == null:
+		UI.fill(_pf, UI.slab_pts(hx - 6.0, ty, hx + COURSE_P - 14.0, ty + STATS_H, 8.0), cc)
+	for j in (COURSES.size() if cols else 0):
 		var name: String = COURSES[j]
 		var cd = s.courses.get(name)
 		var dl: Dictionary = _dl.get(name, {"lv": 1.0, "rt": 0.0, "avail": 0.0})
@@ -2102,19 +2252,24 @@ func _draw_poster_face() -> void:
 			UI.text(_pf, "◆ %.1f" % dl.rt, Vector2(cx + 4.0, ty + 54.0), UI.LABEL, Color(ink, 0.6 * av), UI.CAPS)
 	var fx0 := pw - MX - 3.0 * FACT_P + 8.0
 	_pf.draw_line(Vector2(fx0 - 16.0, ty), Vector2(fx0 - 22.0, ty + STATS_H), Color(ink, 0.25), 1.0)
+	# a .tkc chart is read for its header alone: what only its notes could say is drawn as —,
+	# not as a zero (the core reads the notes when it plays it)
+	var unknown: bool = int(c.get("n", 1)) < 0
 	var len_s := roundi(_d.len)
 	var bpm_text: String = str(roundi(_d.b0)) if roundi(_d.b0) == roundi(_d.b1) else "%d–%d" % [roundi(_d.b0), roundi(_d.b1)]
-	var facts := [["LENGTH", "%d:%02d" % [len_s / 60, len_s % 60]], ["BPM", bpm_text], ["NOTES", str(roundi(_d.n))]]
+	var facts := [["LENGTH", "—" if unknown else "%d:%02d" % [len_s / 60, len_s % 60]],
+		["BPM", "—" if unknown else bpm_text], ["NOTES", "—" if unknown else str(roundi(_d.n))]]
 	for j in facts.size():
 		var fx := fx0 + j * FACT_P
 		UI.text(_pf, facts[j][0], Vector2(fx, ty + 16.0), UI.LABEL, Color(ink, 0.6), UI.CAPS)
 		UI.text(_pf, facts[j][1], Vector2(fx, ty + 38.0), UI.SMALL, ink, UI.NUM)
+	_draw_own_charts(s, (ty + STATS_H + 4.0) if cols else (ty + (STATS_H - TKC_H) / 2.0), MX, pw - MX)
 	# 4. the band: ink dots grow into it, then the density and PLAY on the left (the density is live), the radar, your runs
 	var bt := ph - UI.POSTER_RIM - BAND_H
 	UI.ink_band(_pf, Rect2(UI.POSTER_RIM, bt, pw - 2.0 * UI.POSTER_RIM, BAND_H), ink)
-	_radar(_pf, Vector2(436.0, bt + BAND_H / 2.0), 30.0)
+	_radar(_pf, Vector2(436.0, bt + BAND_H / 2.0), 30.0, not c.get("tkc", false))
 	_draw_runs(Vector2(548.0, bt + 22.0), 150.0, s)
-	_draw_play(Vector2(MX, bt + BAND_H - 14.0 - 44.0), cc)
+	_draw_play(Vector2(MX, bt + BAND_H - 14.0 - 44.0), cc, ok)
 	UI.poster_end(_pf)
 
 
@@ -2131,7 +2286,7 @@ func _tri(ci: CanvasItem, c: Vector2, dir: float, col: Color) -> void:
 
 ## the difficulty radar: rings, spokes, the shape (the eased ratings, so it turns as the course changes), a label and
 ## its value at each corner
-func _radar(ci: CanvasItem, c: Vector2, rad: float) -> void:
+func _radar(ci: CanvasItem, c: Vector2, rad: float, known := true) -> void:
 	var n := 6
 	var vals := [_d.rt1, _d.rt2, _d.rt3, _d.rt4, _d.rt5, _d.rt6]
 	for k in [0.5, 1.0]:
@@ -2140,6 +2295,12 @@ func _radar(ci: CanvasItem, c: Vector2, rad: float) -> void:
 			var ang := -PI / 2.0 + TAU * i / n
 			ring.append(c + Vector2(cos(ang), sin(ang)) * rad * k)
 		UI.outline(ci, ring, Color(grey, 0.5 if k == 1.0 else 0.25), 1.0)
+	if not known:  # a .tkc chart: our rating is not made from a header, so there is none to draw
+		for i in n:
+			var ang := -PI / 2.0 + TAU * i / n
+			ci.draw_line(c, c + Vector2(cos(ang), sin(ang)) * rad, Color(grey, 0.25), 1.0)
+		UI.text(ci, "NO RATING", c + Vector2(0.0, 3.0), UI.LABEL, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		return
 	var shp := PackedVector2Array()
 	for i in n:
 		var ang := -PI / 2.0 + TAU * i / n
@@ -2163,7 +2324,7 @@ func _radar(ci: CanvasItem, c: Vector2, rad: float) -> void:
 ## your runs on this chart, `w` wide: the lamp, best, GOOD, runs and last, the sparkline and the H key; a click (or H)
 ## opens Progress
 func _draw_runs(at: Vector2, w: float, s: Dictionary) -> void:
-	var hs: Dictionary = _hist.get("%s|%s" % [s.dir, course], {})
+	var hs: Dictionary = _hist.get(_hist_key(s), {})
 	var hot: bool = _hover == "history:0"
 	var area := Rect2(at.x - 14.0, at.y - 20.0, w + 22.0, 112.0)
 	_hits_pf.append([area, "history", 0])
@@ -2185,13 +2346,16 @@ func _draw_runs(at: Vector2, w: float, s: Dictionary) -> void:
 	_key_cap(_pf, "H", at.x + w - 24.0, at.y + 84.0, paper)
 
 
-## PLAY (a slanted button with the F J keys) and the practice speed beside it: - value +
-func _draw_play(at: Vector2, cc: Color) -> void:
+## PLAY (a slanted button with the F J keys) and the practice speed beside it: - value +.
+## `on` false is a chart that failed its check: the button is drawn flat and takes no click.
+func _draw_play(at: Vector2, cc: Color, on := true) -> void:
 	var pw := 146.0
-	var hot: bool = _hover == "play:0"
-	UI.fill(_pf, UI.slab_pts(at.x, at.y, at.x + pw, at.y + 44.0, 12.0), cc if hot else paper)
-	UI.icon(_pf, "play", at + Vector2(28.0, 22.0), 15.0, ink)
-	UI.text(_pf, "PLAY", at + Vector2(44.0, 27.0), UI.SMALL, ink, UI.CAPS)
+	var hot: bool = _hover == "play:0" and on
+	UI.fill(_pf, UI.slab_pts(at.x, at.y, at.x + pw, at.y + 44.0, 12.0), (cc if hot else paper) if on else Color(paper, 0.22))
+	UI.icon(_pf, "play", at + Vector2(28.0, 22.0), 15.0, Color(ink, 1.0 if on else 0.45))
+	UI.text(_pf, "PLAY", at + Vector2(44.0, 27.0), UI.SMALL, Color(ink, 1.0 if on else 0.45), UI.CAPS)
+	if not on:
+		return
 	var kx := _key_cap(_pf, "F", at.x + 94.0, at.y + 29.0, ink)
 	_key_cap(_pf, "J", kx - 4.0, at.y + 29.0, ink)
 	_hits_pf.append([Rect2(at.x - 2.0, at.y - 2.0, pw + 8.0, 48.0), "play", 0])
@@ -2215,18 +2379,20 @@ func _draw_poster_live() -> void:
 	_hits_pd.clear()
 	_pan_specs["pd"] = []
 	var s = _selected()
-	var c = _course_of(s) if s else null
+	var c = _active(s) if s else null
 	if c == null:
 		return
 	if _d.is_empty():
 		_ease_stage(0.0, s)
 	var cc := _course_colour()
+	var ok: bool = c.get("ok", true)
+	var mine_row: bool = not s.get("tkc", []).is_empty()  # the poster gives its charts a row: the title sits higher
 	# the title block: the old song's fades out as the new one comes in
 	var tb := _xf_touch("title", [str(s.title), str(s.get("cat", "")), str(s.get("sub", ""))])
 	var tk := _ease_out(tb.t)
 	if tk < 1.0:
-		_title_block(tb.prev, 1.0 - tk, 0.0)
-	_title_block(tb.cur, tk, _d.prac)
+		_title_block(tb.prev, 1.0 - tk, 0.0, mine_row)
+	_title_block(tb.cur, tk, _d.prac, mine_row)
 	# the density over the song: bars as tall as the notes a second (0..14), played part in the course colour
 	var bt := POSTER_SIZE.y - UI.POSTER_RIM - BAND_H
 	var dr := Rect2(MX, bt + 14.0, DENS_W, DENS_H)
@@ -2244,22 +2410,22 @@ func _draw_poster_live() -> void:
 		var px := dr.position.x + dr.size.x * prog
 		_pd.draw_line(Vector2(px, dr.position.y - 4.0), Vector2(px, dr.end.y + 4.0), paper, 2.0)
 	_hits_pd.append([dr.grow_individual(0.0, 8.0, 0.0, 8.0), "seek", 0])
-	if _hover == "seek:0":  # where a click would land
+	if _hover == "seek:0" and int(c.len) > 0:  # where a click would land (a .tkc chart: nowhere yet)
 		var hx: float = clampf((_poster_xf.affine_inverse() * _mouse).x, dr.position.x, dr.end.x)
 		_pd.draw_line(Vector2(hx, dr.position.y - 2.0), Vector2(hx, dr.end.y), Color(paper, 0.6), 1.0)
 		var hs_t := int((hx - dr.position.x) / dr.size.x * float(c.len))
 		UI.text(_pd, "%d:%02d" % [hs_t / 60, hs_t % 60], Vector2(hx, dr.position.y - 8.0), UI.LABEL, paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 	# PLAY pulses on the beat
 	var beat := _beat()
-	if beat > 0.03 and _live():
+	if beat > 0.03 and _live() and ok:
 		var g := 4.0 * beat
 		var py := bt + BAND_H - 14.0 - 44.0
 		UI.outline(_pd, UI.slab_pts(MX - g, py - g, MX + 146.0 + g, py + 44.0 + g, 12.0), Color(paper, 0.55 * beat), 1.5)
 
 
 ## the category line (and the IN PRACTICE tag), the title in one or two lines at the size it was fitted to, the artist
-func _title_block(info: Array, a: float, prac: float) -> void:
-	var geo := _title_geometry(info[0])
+func _title_block(info: Array, a: float, prac: float, charts := false) -> void:
+	var geo := _title_geometry(info[0], charts)
 	var wrap_w := POSTER_SIZE.x - 2.0 * MX
 	var c0: float = geo.c0
 	var cat_s := UI.fit(str(info[1]).to_upper(), 400.0, UI.LABEL, UI.CAPS)
@@ -2280,7 +2446,9 @@ func _seek(x: float) -> void:
 	var s = _selected()
 	if s == null or not preview.playing or preview_id != int(s.id):
 		return
-	var c = _course_of(s)
+	var c = _active(s)
+	if c == null or c.len <= 0:
+		return  # a .tkc chart: the engine side does not know where its notes end
 	var pos := clampf((x - MX) / DENS_W, 0.0, 1.0) * float(c.len)
 	var top: float = maxf(0.0, preview.stream.get_length() - 2.0)
 	preview_start = minf(pos, top)
@@ -2294,13 +2462,13 @@ func _seek(x: float) -> void:
 func _ease_stage(delta: float, s) -> bool:
 	if s == null:
 		return false
-	var c = _course_of(s)
+	var c = _active(s)
 	if c == null:
 		return false
 	var moved := false
 	var snap := _d.is_empty()  # the first time only: every later change (song or course) glides
 	var k := 1.0 if snap else 1.0 - exp(-delta * 10.0)
-	var hs: Dictionary = _hist.get("%s|%s" % [s.dir, course], {})
+	var hs: Dictionary = _hist.get(_hist_key(s), {})
 	var target := {"n": float(c.n), "b0": float(c.bpm[0]), "b1": float(c.bpm[1]), "avg": float(c.avg), "pk": float(c.pk), "st": float(c.st),
 		"len": float(c.len), "lv": float(c.lv), "best": float(hs.get("best", 0)), "acc": float(hs.get("acc", 0.0)),
 		"prac": 1.0 if practice.has(s.dir) else 0.0}
@@ -2328,7 +2496,7 @@ func _ease_stage(delta: float, s) -> bool:
 			moved = true
 		_d_sky[i] = nv
 	for name in COURSES:
-		var on := 1.0 if name == course else 0.0
+		var on := 1.0 if name == course and not c.get("tkc", false) else 0.0
 		var lit: float = on if snap or not _ladder_on.has(name) else lerpf(_ladder_on[name], on, k)
 		if absf(lit - on) <= 0.005:
 			lit = on
