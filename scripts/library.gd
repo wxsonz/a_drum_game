@@ -177,7 +177,7 @@ static func _chart(folder: String, file: String) -> Dictionary:
 		"key": "tkc:" + file, "file": file, "tkc": true, "ok": false, "why": "",
 		"name": file.get_basename(), "kind": "", "lv": 0.0,
 		"n": -1, "bpm": [0, 0], "avg": 0.0, "pk": 0, "st": 0, "kat": 0, "len": -1, "sky": "",
-		"title": "", "artist": "", "audio": "", "pv": 0.0,
+		"title": "", "artist": "", "audio": "", "pv": 0.0, "source": "",
 	}
 	if not head.ok:
 		c.why = head.why
@@ -189,6 +189,7 @@ static func _chart(folder: String, file: String) -> Dictionary:
 	c.artist = str(head.get("artist", ""))
 	c.audio = str(head.audio)
 	c.pv = float(head.get("preview", head.offset)) / float(head.rate)
+	c.source = str(head.get("source", ""))
 	var st := chart_stats(path)
 	if not st.is_empty():
 		c.n = st.n

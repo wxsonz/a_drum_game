@@ -68,6 +68,8 @@ const POSTER_SIZE := Vector2(730.0, 664.0)
 const POSTER_CX := 862.0  ## the poster's centre: x, and y from the window's middle
 const POSTER_DY := 6.0
 const POSTER_TURN := -0.0349066  ## -2 degrees
+const STAMP_POS := Vector2(691.0, 56.0)
+const STAMP_TURN := -0.0959931  ## -5.5 degrees
 const DRIFT_TURN := 0.0055  ## the poster wanders this far (0.3 degrees) round its turn and ...
 const DRIFT_PX := 1.6  ## ... this many px, over cycles of a minute and more: seen only by someone who stares
 const COVER_W := 290.0  ## the cover in the poster's corner
@@ -438,6 +440,20 @@ static func _step_key(v) -> String:
 ## the runs and lamps of what the poster shows: .tkc charts have their own record
 func _hist_key(s: Dictionary) -> String:
 	return "%s|%s" % [s.dir, _active_key(s)]
+
+
+## the lettering on the poster's rubber source stamp (mockup V1)
+func _stamp_word(c: Dictionary) -> String:
+	if not c.get("tkc", false):
+		return "TJA"
+	var src: String = str(c.get("source", "")).strip_edges().to_lower()
+	if src.begins_with("made"):
+		return "MADE HERE"
+	elif src.begins_with("tja"):
+		return "TJA"
+	elif src.begins_with("osu"):
+		return "OSU!"
+	return ""
 
 
 ## The library's own charts arrived (main.gd reads every folder on a worker): attach them to
@@ -2213,10 +2229,11 @@ func _draw_poster_face() -> void:
 		var why := UI.wrap(str(c.why), 200.0, UI.SMALL)
 		for i in mini(why.size(), 5):
 			UI.text(_pf, why[i], Vector2(436.0, 120.0 + i * 19.0), UI.SMALL, ink)
+	var kind_str: String = str(c.get("kind", course)).to_upper()
+	_xf_text(_pf, "course", kind_str, Vector2(442.0, 34.0), UI.LABEL, ink, UI.CAPS)
 	if mine:
-		_xf_text(_pf, "course", UI.fit(str(c.name), SLAB_X1 - SLAB_X0 - 26.0, UI.LABEL), Vector2(442.0, 34.0), UI.LABEL, ink)
-	else:
-		_xf_text(_pf, "course", course.to_upper(), Vector2(442.0, 34.0), UI.LABEL, ink, UI.CAPS)
+		var name_y: float = 78.0 if c.has("rt") else 58.0
+		_xf_text(_pf, "chart_name", UI.fit(str(c.name), SLAB_X1 - SLAB_X0 - 26.0, UI.LABEL), Vector2(442.0, name_y), UI.LABEL, ink)
 	if c.has("rt"):  # the diamond is drawn: a new string with that glyph in the numbers' face takes ~3 ms to set, and this one changes as it eases
 		var rt := "%.1f" % _d.rt0
 		_diamond(_pf, Vector2(444.0, 52.5), 4.0, ink)
@@ -2272,6 +2289,9 @@ func _draw_poster_face() -> void:
 	_radar(_pf, Vector2(436.0, bt + BAND_H / 2.0), 30.0, not c.get("tkc", false) or c.has("rt"))
 	_draw_runs(Vector2(548.0, bt + 22.0), 150.0, s)
 	_draw_play(Vector2(MX, bt + BAND_H - 14.0 - 44.0), cc, ok)
+	var stamp := _stamp_word(c)
+	if stamp != "":
+		UI.source_stamp(_pf, STAMP_POS, STAMP_TURN, stamp, ink)
 	UI.poster_end(_pf)
 
 
