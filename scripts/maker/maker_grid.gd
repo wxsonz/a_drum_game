@@ -3,22 +3,29 @@ extends RefCounted
 ## Where things are on the maker's canvas: rows of 8 bars, and the time <-> place maths behind them.
 ## Pure numbers, no drawing, so a probe can check them.
 ##
-## A row is 8 bars left to right. Bar widths follow the meter (a 6/8 bar is 3 quarter notes long, a
-## 4/4 bar 4): a row spans `row_span(r)` quarter notes, at least 32 (eight 4/4 bars), so a row of
-## shorter bars ends early and a row of longer bars is squeezed to fit. Places are floats of
-## quarter notes counted from the start of bar 1 (`q`); `frac` is a place inside a row, 0..1.
+## A row is up to 8 bars left to right, and a section always starts a new row: inside a section the
+## rows are 8 bars and a section that is not a multiple of 8 ends with a short row; bars outside
+## sections group by 8 from the end of the last section. Bar widths follow the meter (a 6/8 bar is 3
+## quarter notes long, a 4/4 bar 4), and every row has the same scale, so a short row is drawn as
+## long as its bars and the bar columns line up from row to row. Places are floats of quarter notes
+## counted from the start of bar 1 (`q`); a `col` is a place inside a row, quarter notes from its
+## first bar.
 ##
 ## These are display numbers (doubles). What a click *means* stays exact: `snap_at` hands the time to
 ## TkcDoc.snap_pos, which answers an exact position.
 
-const ROW_BARS := 8
-const MIN_SPAN := 32.0  ## quarter notes: a row of eight 4/4 bars
+const ROW_BARS := 8  ## the most bars a row holds
+const MIN_SPAN := 32.0  ## quarter notes: eight 4/4 bars, what the screen's width is at least
 
 var doc: TkcDoc
 var audio_len := 0.0  ## seconds of audio: the canvas has rows up to the one that holds its end
 var nrows := 1
+var fit_q := MIN_SPAN  ## the widest row in quarter notes (at least MIN_SPAN): what one screen is at zoom 1
 var bar_q := PackedFloat64Array()  ## [bar] quarter notes from bar 1's start, bars 1 .. BAR_CAP
 var bar_den := PackedInt32Array()  ## [bar] the bar's beat is a 1/den note
+var _row_first := PackedInt32Array()  ## [row] its first bar
+var _row_n := PackedInt32Array()  ## [row] how many bars it holds
+var _bar_row := PackedInt32Array()  ## [bar] the row that holds it
 var _beats := PackedInt32Array()
 var _seg_q := PackedFloat64Array()  ## each tempo line's place in quarter notes
 var _seg_t := PackedFloat64Array()  ## and its time in chart seconds (from bar 1)
@@ -62,7 +69,7 @@ func sync() -> bool:
 		_seg_q.append(qi)
 		_seg_t.append(0.0 if i == 0 else _seg_t[i - 1] + (qi - _seg_q[i - 1]) * 60.0 / doc.tempos[i - 1].bpm)
 	var last := maxi(doc.last_bar(), bar_of_q(q_of_t(audio_len)))
-	nrows = clampi((last + ROW_BARS - 1) / ROW_BARS, 1, (TkcPos.BAR_CAP - 1 + ROW_BARS - 1) / ROW_BARS)
+	_build_rows(last)
 	return true
 
 
@@ -136,50 +143,89 @@ func bar_beat_of_t(t: float) -> Vector2i:
 
 # ---------- rows ----------
 
-static func row_first_bar(r: int) -> int:
-	return r * ROW_BARS + 1
+## The rows that hold bars 1..last: a section's first bar and the bar after its last each start a row.
+func _build_rows(last: int) -> void:
+	var breaks := {}
+	for sec in doc.sections:
+		breaks[sec.from] = true
+		breaks[sec.to + 1] = true
+	_row_first.clear()
+	_row_n.clear()
+	_bar_row.resize(TkcPos.BAR_CAP + 1)
+	var cur := 1
+	last = clampi(last, 1, TkcPos.BAR_CAP - 1)
+	while cur <= last:
+		var n := ROW_BARS
+		for k in range(1, ROW_BARS):
+			if breaks.has(cur + k):
+				n = k
+				break
+		n = mini(n, TkcPos.BAR_CAP - cur)
+		_row_first.append(cur)
+		_row_n.append(n)
+		cur += n
+	nrows = _row_first.size()
+	_bar_row.fill(nrows - 1)
+	fit_q = MIN_SPAN
+	for r in nrows:
+		for b in range(_row_first[r], _row_first[r] + _row_n[r]):
+			_bar_row[b] = r
+		fit_q = maxf(fit_q, row_span(r))
 
 
-static func row_of_bar(bar: int) -> int:
-	return maxi(bar - 1, 0) / ROW_BARS
+func row_first_bar(r: int) -> int:
+	return _row_first[clampi(r, 0, nrows - 1)]
+
+
+func row_bars(r: int) -> int:
+	return _row_n[clampi(r, 0, nrows - 1)]
+
+
+func row_last_bar(r: int) -> int:
+	return row_first_bar(r) + row_bars(r) - 1
+
+
+## the row that holds a bar (the last row for a bar past them)
+func row_of_bar(bar: int) -> int:
+	return _bar_row[clampi(bar, 1, TkcPos.BAR_CAP)]
 
 
 func row_q0(r: int) -> float:
-	return bar_q[mini(row_first_bar(r), TkcPos.BAR_CAP)]
+	return bar_q[row_first_bar(r)]
 
 
-## the quarter notes the row's width stands for
+## the quarter notes the row's bars are long
 func row_span(r: int) -> float:
-	var end_q := bar_q[mini(row_first_bar(r) + ROW_BARS, TkcPos.BAR_CAP)]
-	return maxf(MIN_SPAN, end_q - row_q0(r))
+	return bar_q[row_first_bar(r) + row_bars(r)] - bar_q[row_first_bar(r)]
 
 
-func frac_of_q(q: float, r: int) -> float:
-	return (q - row_q0(r)) / row_span(r)
+## a place in quarter notes from the row's first bar
+func col_of_q(q: float, r: int) -> float:
+	return q - row_q0(r)
 
 
-func q_at_frac(r: int, f: float) -> float:
-	return row_q0(r) + f * row_span(r)
+func col_of_pos(p: Vector4i, r: int) -> float:
+	return q_of_pos(p) - row_q0(r)
 
 
-## where a time is drawn: x = the row (an int, clamped to the canvas), y = how far along it, 0..1.
-## Before bar 1 it is the start of row 0.
+## where a time is drawn: x = the row (an int, clamped to the canvas), y = its column (quarter notes
+## from the row's first bar). Before bar 1 it is the start of row 0.
 func locate(t: float) -> Vector2:
 	var q := q_of_t(t)
 	if q <= 0.0:
 		return Vector2(0.0, 0.0)
 	var r := clampi(row_of_bar(bar_of_q(q)), 0, nrows - 1)
-	return Vector2(float(r), clampf(frac_of_q(q, r), 0.0, 1.0))
+	return Vector2(float(r), clampf(col_of_q(q, r), 0.0, row_span(r)))
 
 
-## The exact position nearest to a place in a row, at a snap (1/n of a beat). The row's right
-## end (the next row's first bar) is the furthest it goes.
-func snap_at(r: int, f: float, snap: int) -> Vector4i:
-	var t := t_of_q(q_at_frac(r, clampf(f, 0.0, 1.0)))
-	var p := doc.snap_pos(t, snap)
-	if TkcPos.is_none(p):
-		return Vector4i(row_first_bar(r) + ROW_BARS, 0, 0, 1)
-	var last := row_first_bar(r) + ROW_BARS - 1
-	if p.x > last:
+## The exact position nearest to a place in a row (col: quarter notes from its first bar). The row's
+## right end (the next row's first bar) is the furthest it goes.
+func snap_at(r: int, col: float, snap: int) -> Vector4i:
+	var q := row_q0(r) + clampf(col, 0.0, row_span(r))
+	var p := doc.snap_pos(t_of_q(q), snap)
+	var last := row_last_bar(r)
+	if TkcPos.is_none(p) or p.x > last:
 		return Vector4i(last + 1, 0, 0, 1)
+	if p.x < row_first_bar(r):
+		return Vector4i(row_first_bar(r), 0, 0, 1)
 	return p

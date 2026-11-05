@@ -1,20 +1,26 @@
 class_name MakerScreen
 extends Control
-## The chart maker, first step: open a chart, set its timing by ear, see it on the canvas of 8-bar
-## rows, play the song with a moving playhead, save. (Placing notes is the brush, the next card.)
+## The chart maker: open a chart, set its timing by ear, see it on the canvas of 8-bar rows, place
+## notes with the pattern brush, play the song with a moving playhead, save.
 ##
 ##   open(song or null)      the chooser: the song's charts and "new chart", or "from an audio file"
 ##   begin(session)          straight into a chart (what a pick does; the probes use it)
 ##
 ## Frame: the top bar (MakerBar), the canvas (MakerCanvas, rows of 8 bars), the whole-song strip at
-## the foot (MakerStrip), a side panel left empty for the next cards. Every change to the chart is a
-## TkcEdit command (so Ctrl+Z / Ctrl+Y); the screen only reads the doc and tells the model what to do.
+## the foot (MakerStrip), the side panel (MakerSide: the brush, the tool, the keys). Every change to
+## the chart is a TkcEdit command (so Ctrl+Z / Ctrl+Y); the screen only reads the doc and tells the
+## model what to do (MakerHand does the notes).
 ##
 ## Keys: Space play from the bar under the mouse / pause (Shift+Space: carry on from the pause)
 ## 1-8 snap (1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16) · wheel scrolls rows, Ctrl+wheel the snap
 ## T tap tempo, Enter applies it at 1:0 · M metronome · Left/Right nudge the offset 1 ms (Shift 10 ms)
-## B set bar 1 at the playhead · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · Esc leave
+## Shift+B set bar 1 at the playhead · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save · Esc leave
 ## Up/Down/PageUp/PageDown/Home/End scroll the rows.
+## The brush: click places it (Shift: every note big) · hold Q the radial (wheel: rings, P pins, Esc
+## cancels) · / type a brush · F swaps don and ka · R then drag a roll (Shift: big) · B then drag a
+## balloon (then type its hits) · right click deletes · Shift+drag selects, Delete removes, Ctrl+C
+## and Ctrl+V copy and paste at the cursor · Alt+wheel (or - and =) the zoom of every row at once
+## (1x .. 8x), Shift+wheel or a drag on a ruler pans all rows together; it follows the playhead.
 
 signal done  ## leave the maker (main.gd shows the song list again)
 signal saved(dir: String)  ## a chart was written into this song folder (the browser can look again)
@@ -32,6 +38,10 @@ var hero := Color.WHITE
 var audio: MakerAudio
 var grid: MakerGrid
 var tap := MakerTap.new()
+var brush := MakerBrush.new()
+var hand: MakerHand  ## the notes' commands, for the chart in hand
+var radial: MakerRadial
+var side: MakerSide
 var chooser: MakerChooser
 var bar: MakerBar
 var canvas: MakerCanvas
@@ -56,6 +66,7 @@ var _follow_row := -1
 var _shown_t := -1e9
 var _clock_ms := 0
 var _card_on := false
+var _hits_at := TkcPos.NONE  ## the balloon whose hits are being typed
 
 
 func _ready() -> void:
@@ -70,13 +81,23 @@ func _ready() -> void:
 	canvas = MakerCanvas.new()
 	canvas.seek.connect(_seek)
 	canvas.snap_step.connect(func(d): _set_snap_index(TkcPos.SNAPS.find(snap) + d))
+	canvas.zoom_step.connect(func(d, x): _set_zoom(canvas.zoom_i + d, x))
+	canvas.place.connect(_on_place)
+	canvas.span_done.connect(_on_span)
+	canvas.erase.connect(_on_erase)
+	canvas.selected.connect(_on_selected)
+	canvas.brush = brush
 	add_child(canvas)
+	side = MakerSide.new()
+	add_child(side)
 	strip = MakerStrip.new()
 	strip.seek.connect(_seek)
 	add_child(strip)
 	toasts = MakerLayer.new()
 	toasts.painter = _paint_toast
 	add_child(toasts)
+	radial = MakerRadial.new()
+	add_child(radial)
 	field = LineEdit.new()
 	field.visible = false
 	field.add_theme_font_size_override("font_size", 18)
@@ -111,6 +132,7 @@ func _ready() -> void:
 	vp.size_changed.connect(func(): size = vp.get_visible_rect().size)
 	resized.connect(_layout)
 	visibility_changed.connect(_on_visibility)
+	get_window().focus_exited.connect(func(): _close_radial(false))  # Q was let go in another window
 	_layout()
 	_show_parts()
 
@@ -164,6 +186,9 @@ func begin(s: MakerSession) -> void:
 	audio.setup(s.doc, grid, s.stream)
 	snap = 4
 	hero = MakerLook.hero(s.doc.level)
+	hand = MakerHand.new(s.edit)
+	canvas.hand = hand
+	canvas.tool = "brush"
 	canvas.snap = snap
 	canvas.hero = hero
 	canvas.setup(grid)
@@ -192,9 +217,12 @@ func _drop_session() -> void:
 		return
 	audio.stop()
 	_close_field()
+	_close_radial(false)
 	session.discard()
 	session = null
 	grid = null
+	hand = null
+	canvas.hand = null
 
 
 func _leave() -> void:
@@ -208,6 +236,7 @@ func _show_parts() -> void:
 	bar.visible = edit
 	canvas.visible = edit
 	strip.visible = edit
+	side.visible = edit
 	toasts.visible = edit
 	chooser.visible = mode == "choose"
 	queue_redraw()
@@ -226,6 +255,11 @@ func _layout() -> void:
 	canvas.size = Vector2(w - SIDE_W, h - MakerBar.H - MakerStrip.H - 8.0)
 	toasts.position = Vector2.ZERO
 	toasts.size = size
+	radial.position = Vector2.ZERO
+	radial.size = size
+	var pr := _panel_rect()
+	side.position = pr.position
+	side.size = pr.size
 	chooser.position = Vector2.ZERO
 	chooser.size = size
 	dialog.position = Vector2.ZERO
@@ -235,10 +269,14 @@ func _layout() -> void:
 	queue_redraw()
 
 
+func _panel_rect() -> Rect2:
+	return Rect2(14.0, MakerBar.H + 14.0, SIDE_W - 28.0, maxf(size.y - MakerBar.H - MakerStrip.H - 28.0, 0.0))
+
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Palette.PRINT_INK)
-	var r := Rect2(14.0, MakerBar.H + 14.0, SIDE_W - 28.0, size.y - MakerBar.H - MakerStrip.H - 28.0)
-	if mode == "edit" and r.size.y > 40.0:  # the side panel, empty until the brush and the structure tools come
+	var r := _panel_rect()
+	if mode == "edit" and r.size.y > 40.0:  # the side panel: its card is the MakerSide over it
 		var lean := minf(UI.SLANT * r.size.y, r.size.x * 0.3)  # the shared slant, but never more than the panel can take
 		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), Vector2(r.end.x - lean, r.end.y), Vector2(r.position.x, r.end.y)])
 		UI.fill(self, pts, Color(Palette.PRINT_PLATE, 0.6))
@@ -296,7 +334,9 @@ func _tick_timers(delta: float) -> void:
 ## the chart changed (an edit, an undo, a nudge): everything that is drawn from it
 func _changed() -> void:
 	_seen_rev = session.doc.revision
+	hand.refresh_selection()
 	canvas.refresh()
+	_update_side()
 	strip.refresh()
 	strip.set_view(canvas.scroll, canvas.view_rows)
 	_update_info()
@@ -378,7 +418,9 @@ func _paint_toast(ci: MakerLayer) -> void:
 ## the view follows the playhead: when it moves into a row below the ones on screen (or the last
 ## of them), the rows scroll so it is at the second row from the top
 func _follow(t: float) -> void:
-	var r := int(grid.locate(t).x)
+	var at := grid.locate(t)
+	canvas.reveal_col(at.y)  # zoomed in, the rows pan to keep the playhead on screen
+	var r := int(at.x)
 	if r == _follow_row:
 		return
 	_follow_row = r
@@ -427,6 +469,7 @@ func _seek(t: float) -> void:
 		audio.rest_t = t
 	_follow_row = int(grid.locate(t).x)
 	_reveal_row(_follow_row)
+	canvas.reveal_col(grid.locate(t).y)
 	canvas.set_playhead(t)
 	strip.set_playhead(t)
 	bar.set_clock(_time_text(t), _bar_text(t))
@@ -439,6 +482,16 @@ func _set_snap_index(i: int) -> void:
 	snap = TkcPos.SNAPS[i]
 	canvas.set_snap(snap)
 	_update_info()
+	_update_side()
+
+
+## the zoom: every row stretched along the time axis (MakerCanvas.ZOOMS), about screen x
+func _set_zoom(i: int, anchor_x := -1.0) -> void:
+	if anchor_x < 0.0:
+		anchor_x = canvas.get_local_mouse_position().x
+	if canvas.set_zoom(i, anchor_x):
+		_say("zoom %s" % canvas.zoom_text() + ("" if canvas.zoom_i == 0 else ": the rows pan together (Shift+wheel, or drag a ruler)"))
+		_update_side()
 
 
 # ---------- commands on the chart ----------
@@ -489,6 +542,7 @@ func _apply_tap() -> void:
 
 func _undo() -> void:
 	_end_nudge()
+	_close_field()
 	var step := session.edit.undo_name()
 	if _cmd(session.edit.undo()):
 		_say("undo: %s" % step)
@@ -496,6 +550,7 @@ func _undo() -> void:
 
 func _redo() -> void:
 	_end_nudge()
+	_close_field()
 	var step := session.edit.redo_name()
 	if _cmd(session.edit.redo()):
 		_say("redo: %s" % step)
@@ -516,15 +571,168 @@ func save() -> bool:
 	_update_info()
 	return true
 
+# ---------- the brush and the tools ----------
+
+func _update_side() -> void:
+	if side == null or session == null:
+		return
+	side.info = {
+		"cells": brush.cells, "big": brush.cells_for(true), "snap": snap, "tool": canvas.tool,
+		"zoom_i": canvas.zoom_i, "zoom_text": canvas.zoom_text(), "picked": hand.picked.size(), "clip": hand.clip.size(), "hero": hero,
+	}
+	side.refresh()
+
+
+## a left click with the brush
+func _on_place(pos: Vector4i, big: bool) -> void:
+	if session == null:
+		return
+	_end_nudge()
+	var cells := brush.cells_for(big)
+	var laid := hand.laid(pos, snap, cells)
+	if _cmd(hand.place(pos, snap, cells)) and not laid.is_empty():
+		canvas.reveal_pos(laid[laid.size() - 1].pos)  # zoomed in, the end of the pattern may be off screen
+
+
+## a roll or balloon dragged out
+func _on_span(tool: String, a: Vector4i, b: Vector4i, big: bool) -> void:
+	if session == null:
+		return
+	_end_nudge()
+	match tool:
+		"roll":
+			if _cmd(hand.add_roll(a, b, big)):
+				_set_tool("brush")
+				canvas.reveal_pos(b)
+		"balloon":
+			session.edit.begin_group("add balloon")
+			if hand.span_why(a, b) != "":
+				session.edit.end_group()
+				_cmd(hand.span_why(a, b))
+				return
+			var hits := hand.default_hits(a, b)
+			if _cmd(hand.add_balloon(a, b, hits)):
+				_set_tool("brush")
+				_hits_at = a
+				_begin_field("hits")
+				_say("balloon of %d hits: type its hits and Enter (Esc keeps %d)" % [hits, hits])
+			else:
+				session.edit.end_group()
+
+
+## a right click on a note
+func _on_erase(note: Dictionary) -> void:
+	if session == null:
+		return
+	_end_nudge()
+	_cmd(hand.erase(note))
+
+
+## a range dragged with Shift
+func _on_selected(a: Vector4i, b: Vector4i) -> void:
+	if session == null:
+		return
+	var n := hand.select(a, b)
+	if n == 0:
+		hand.clear_selection()
+		_say("no notes in that range")
+	else:
+		_say("%d note%s selected: Delete removes, Ctrl+C copies" % [n, "" if n == 1 else "s"])
+	_update_side()
+	canvas.layer.queue_redraw()
+
+
+func _set_tool(t: String) -> void:
+	canvas.tool = t
+	canvas.cancel_drag()
+	canvas.layer.queue_redraw()
+	_update_side()
+
+
+## R and B: pick the tool, or put it down again (back to the brush)
+func _toggle_tool(t: String) -> void:
+	_set_tool("brush" if canvas.tool == t else t)
+	if canvas.tool == "roll":
+		_say("roll: drag from where it starts to where it ends (Shift: a big roll)")
+	elif canvas.tool == "balloon":
+		_say("balloon: drag from where it starts to where it ends")
+
+
+func _swap_brush() -> void:
+	brush.swap()
+	_update_side()
+	canvas.layer.queue_redraw()
+
+
+func _brush_changed() -> void:
+	_update_side()
+	canvas.layer.queue_redraw()
+
+
+func _delete_selection() -> void:
+	_end_nudge()
+	if _cmd(hand.delete_selection()):
+		_update_side()
+
+
+func _copy() -> void:
+	if _cmd(hand.copy()):
+		_say("copied %d note%s: Ctrl+V pastes at the cursor" % [hand.clip.size(), "" if hand.clip.size() == 1 else "s"])
+		_update_side()
+
+
+func _paste() -> void:
+	if hand.clip.is_empty():
+		_say("nothing to paste: select notes (Shift+drag) and Ctrl+C first")
+		return
+	if canvas.cur_row < 0:
+		_say("point at where the first note should go, then Ctrl+V")
+		return
+	_end_nudge()
+	if _cmd(hand.paste(canvas.cur_pos)):
+		canvas.reveal_pos(hand.picked[hand.picked.size() - 1])
+		_update_side()
+
+
+# ---------- the radial ----------
+
+func _open_radial() -> void:
+	if radial.visible or session == null:
+		return
+	_end_nudge()
+	canvas.cancel_drag()
+	radial.size = size
+	radial.open(get_local_mouse_position(), brush.cells, hero)
+	canvas.ghost_on = false
+	canvas.layer.queue_redraw()
+
+
+## Q let go (`take`: the slice flicked toward is the brush) or the radial cancelled
+func _close_radial(take: bool) -> void:
+	if radial == null or not radial.visible:
+		return
+	var cells := radial.pick() if take else ""
+	radial.close()
+	canvas.ghost_on = true
+	if cells != "":
+		brush.set_cells(cells)
+		_update_side()
+	if canvas.grid != null:
+		canvas._update_cursor(canvas.get_local_mouse_position())
+	canvas.layer.queue_redraw()
+
+
+## P while the radial is open: the brush in hand goes on the pin slice under the mouse
+func _pin_here() -> void:
+	var why := radial.pin_here(brush.cells)
+	_say("pinned %s" % brush.cells if why == "" else why)
+
 
 # ---------- typing a value ----------
 
 func _begin_field(id: String) -> void:
 	var r := bar.rect_of(id)
-	if r.size == Vector2.ZERO:
-		return
 	var d := session.doc
-	_field_id = id
 	match id:
 		"bpm":
 			field.text = TkcDoc.fmt_decimal(d.tempos[0].bpm)
@@ -532,27 +740,53 @@ func _begin_field(id: String) -> void:
 			field.text = _offset_ms_text(d)
 		"name":
 			field.text = d.name
+		"brush":  # over the brush's card in the side panel
+			field.text = brush.cells
+			r = Rect2(_panel_rect().position + Vector2(0.0, 28.0) - bar.position, Vector2(SIDE_W - 40.0, 0.0))
+		"hits":  # beside the end of the balloon
+			var xy := canvas.xy_of(canvas.hand.edit.note_at(_hits_at).end)
+			field.text = str(canvas.hand.edit.note_at(_hits_at).hits)
+			if is_nan(xy.x):
+				xy = Vector2(canvas.size.x * 0.5, canvas.size.y * 0.5)
+			r = Rect2(canvas.position + xy + Vector2(14.0, -14.0) - bar.position, Vector2(60.0, 0.0))
+	if r.size == Vector2.ZERO and not id in ["brush", "hits"]:
+		return
+	_field_id = id
 	field.position = bar.position + r.position + Vector2(-6.0, -8.0)
 	field.size = Vector2(maxf(r.size.x + 40.0, 110.0), 34.0)
+	field.placeholder_text = "d k D K .  (. = rest)" if id == "brush" else ""
 	field.visible = true
 	field.grab_focus()
 	field.select_all()
 
 
 func _close_field() -> void:
+	var id := _field_id
+	_field_id = ""  # first: hiding the field loses its focus, which comes back here
 	if field != null and field.visible:
 		field.visible = false
-	_field_id = ""
+	if id == "hits" and session != null:
+		session.edit.end_group()  # the balloon and its hits are one step
 
 
 func _apply_field(text: String) -> void:
 	var id := _field_id
+	if id == "hits" and session != null:  # inside the step the balloon opened
+		if text.strip_edges().is_valid_int() and text.strip_edges().to_int() >= 1:
+			_cmd(hand.set_hits(_hits_at, text.strip_edges().to_int()))
+		else:
+			_say("hits are a whole number, 1 or more")
 	_close_field()
-	if session == null or id == "":
+	if session == null or id == "" or id == "hits":
 		return
 	_end_nudge()
 	var d := session.doc
 	match id:
+		"brush":
+			if brush.set_cells(text) != "":
+				_say(MakerBrush.parse(text).why)
+			else:
+				_brush_changed()
 		"bpm":
 			if not text.is_valid_float():
 				_say("a tempo is a number")
@@ -617,7 +851,16 @@ func _tap() -> void:
 # ---------- the keys ----------
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not event is InputEventKey or not event.pressed:
+	if not visible or not event is InputEventKey:
+		return
+	if not event.pressed:  # what happens when a key is let go: Q takes the radial's slice
+		if event.keycode == KEY_Q and mode == "edit":
+			_close_radial(true)
+		elif event.keycode == KEY_SHIFT:
+			canvas.set_shift(false)
+		return
+	if event.keycode == KEY_SHIFT:
+		canvas.set_shift(true)  # the ghost goes big while it is held
 		return
 	if dialog.visible:
 		dialog.key(event)
@@ -636,9 +879,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var ctrl: bool = event.ctrl_pressed or event.meta_pressed
 	var used := true
+	if radial.visible:  # while the radial is open it has the keys
+		match event.keycode:
+			KEY_ESCAPE:
+				_close_radial(false)
+			KEY_P:
+				_pin_here()
+		accept_event()
+		return
 	match event.keycode:
 		KEY_ESCAPE:
-			_try_leave()
+			_escape()
 		KEY_SPACE:
 			if not event.echo:
 				_toggle_play(event.shift_pressed)
@@ -661,7 +912,45 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_update_info()
 		KEY_B:
 			if not event.echo and not ctrl:
-				_set_bar_one()
+				if event.shift_pressed:
+					_set_bar_one()
+				else:
+					_toggle_tool("balloon")
+		KEY_R:
+			if not event.echo and not ctrl:
+				_toggle_tool("roll")
+			else:
+				used = false
+		KEY_Q:
+			if not event.echo and not ctrl:
+				_open_radial()
+			else:
+				used = false
+		KEY_F:
+			if not event.echo and not ctrl:
+				_swap_brush()
+			else:
+				used = false
+		KEY_SLASH:
+			if not event.echo and not ctrl:
+				_begin_field("brush")
+		KEY_DELETE, KEY_BACKSPACE:
+			if not event.echo:
+				_delete_selection()
+		KEY_C:
+			if ctrl:
+				_copy()
+			else:
+				used = false
+		KEY_V:
+			if ctrl:
+				_paste()
+			else:
+				used = false
+		KEY_MINUS, KEY_KP_SUBTRACT:
+			_set_zoom(canvas.zoom_i - 1)
+		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
+			_set_zoom(canvas.zoom_i + 1)
 		KEY_LEFT:
 			_nudge(-10 if event.shift_pressed else -1)
 		KEY_RIGHT:
@@ -702,6 +991,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 # ---------- leaving ----------
+
+## Esc puts down what is in hand, one thing at a time: a drag, the tool, the selection; then it leaves
+func _escape() -> void:
+	if not canvas.drag.is_empty():
+		canvas.cancel_drag()
+	elif canvas.tool != "brush":
+		_set_tool("brush")
+	elif hand.has_selection():
+		hand.clear_selection()
+		_update_side()
+		canvas.layer.queue_redraw()
+	else:
+		_try_leave()
+
 
 func _try_leave() -> void:
 	if session != null and session.dirty():

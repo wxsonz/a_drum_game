@@ -13,6 +13,7 @@ const DEFAULTS := {
 	"fps_cap": 0, "loop_hz": -1, "stats": false,  # render rate (0 = screen refresh, -1 = unlimited, else Hz); input loop rate (-1 = auto, 0 = unlimited); F3 stats
 	"fx_explosion": true, "fx_judge": true, "fx_rings": false, "fx_fly": true,  # hit effects, for any skin: which are drawn
 	"theme": "Night purple", "theme_bg": "120e26", "theme_accent": "ffcf3d",
+	"maker_pins": ["D", "K", "d.k.", "d.dd", "", ""],  # the chart maker's pinned brushes, on its radial (MakerBrush.PIN_AT): ring 1's last two slices, ring 3's last four
 }
 
 var values := {}

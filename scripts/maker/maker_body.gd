@@ -1,0 +1,170 @@
+class_name MakerBody
+extends Control
+## The rest of one row of the canvas: the paper with its bars, beats and snap lines, the bar numbers
+## and timing marks in the ruler band, go-go time, and the notes (a roll or balloon is a bar that
+## runs on into the next row if it does). Its left edge is the row's first bar and it is as wide as
+## the row's bars at the canvas's zoom, so at zoom it is wider than the screen: the canvas moves it
+## under a clip to pan every row together, and redraws it only when the chart, the snap, the zoom or
+## the row it shows changes. Notes are as big as the room to their neighbours lets them be.
+## Metrics and data come from the MakerCanvas that owns it.
+
+var cv: MakerCanvas
+var idx := -1  ## the row it shows (a row number from 0), -1 for none
+var draws := 0  ## how many times it has been drawn (the probe counts them: panning must add none)
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func show_row(i: int) -> void:
+	if i != idx:
+		idx = i
+		queue_redraw()
+
+
+func _draw() -> void:
+	if cv == null or cv.grid == null or idx < 0 or idx >= cv.grid.nrows:
+		return
+	draws += 1
+	var g := cv.grid
+	var doc := g.doc
+	var r := idx
+	var top := cv.row_gap * 0.5
+	var bot := top + cv.rh
+	var lane_top := top + cv.ruler_h
+	var q0 := g.row_q0(r)
+	var px := cv.px_q  # px per quarter note: the same for every row
+	var w := g.row_span(r) * px
+	var first := g.row_first_bar(r)
+	var last := g.row_last_bar(r)
+	var lean := UI.SLANT * cv.rh
+	var paper := Palette.PRINT_PAPER
+	var ink := Palette.PRINT_INK
+	var hero := cv.hero
+	# 1. the paper strip on the wall, its right end cut on the shared slant
+	var mg := MakerCanvas.MARGIN
+	var strip := PackedVector2Array([Vector2(-mg, top), Vector2(w + cv.pad_r + lean, top),
+			Vector2(w + cv.pad_r, bot), Vector2(-mg, bot)])
+	UI.fill(self, strip, Palette.PRINT_PLATE)
+	draw_rect(Rect2(-mg, lane_top, w + mg, bot - lane_top), Color(0, 0, 0, 0.22))
+	# 2. go-go time
+	for gg in doc.gogos:
+		var a: float = g.q_of_pos(gg.from)
+		var b: float = g.q_of_pos(gg.to)
+		var xa := clampf((a - q0) * px, 0.0, w)
+		var xb := clampf((b - q0) * px, 0.0, w)
+		if xb > xa:
+			draw_rect(Rect2(xa, top, xb - xa, cv.rh), Color(MakerLook.GOGO, 0.16))
+	# 3. the lines: bars, beats, snap
+	var bars := PackedVector2Array()
+	var beat_l := PackedVector2Array()
+	var snap_l := PackedVector2Array()
+	var snap: int = cv.snap
+	for bar in range(first, last + 1):
+		var bq: float = g.bar_q[bar]
+		var bl := 4.0 / float(g.bar_den[bar])
+		for i in g.beats(bar):
+			var qb := bq + float(i) * bl
+			var x := (qb - q0) * px
+			if i == 0:
+				bars.append(Vector2(x, top))
+				bars.append(Vector2(x, bot))
+			else:
+				beat_l.append(Vector2(x, top + cv.ruler_h * 0.55))
+				beat_l.append(Vector2(x, bot))
+			if snap > 1:
+				for j in range(1, snap):
+					var xs := x + float(j) / float(snap) * bl * px
+					snap_l.append(Vector2(xs, lane_top))
+					snap_l.append(Vector2(xs, bot))
+	bars.append(Vector2(w, top))
+	bars.append(Vector2(w, bot))
+	draw_line(Vector2(-mg, (lane_top + bot) * 0.5), Vector2(w, (lane_top + bot) * 0.5), Color(paper, 0.07), 1.0)
+	if not snap_l.is_empty():
+		draw_multiline(snap_l, Color(paper, 0.13), 1.0)
+	draw_multiline(beat_l, Color(paper, 0.42), 1.0)
+	draw_multiline(bars, Color(paper, 0.95), 2.0)
+	# 4. past the end of the audio
+	var xe := (g.q_of_t(g.audio_len) - q0) * px
+	if xe < w:
+		var from_x := maxf(xe, 0.0)
+		draw_rect(Rect2(from_x, top, w - from_x, cv.rh), Color(ink, 0.6))
+		if xe > 0.0:
+			draw_line(Vector2(xe, top), Vector2(xe, bot), Color(paper, 0.5), 1.0)
+	# 5. the ruler: bar numbers and the timing marks
+	var tint := Color(paper, 0.78)
+	for bar in range(first, last + 1):
+		UI.text(self, str(bar), Vector2((g.bar_q[bar] - q0) * px + 5.0, top + cv.ruler_h - 6.0), UI.LABEL, tint, UI.CAPS)
+	var marks := {}  ## x (rounded) -> [x, text pieces]: timing changes that fall at one place read as one mark
+	for t in doc.tempos:
+		_mark(marks, g.q_of_pos(t.pos), q0, px, w, "%s bpm" % TkcDoc.fmt_decimal(t.bpm))
+	for m in doc.meters:
+		_mark(marks, g.bar_q[clampi(m.bar, 1, TkcPos.BAR_CAP)], q0, px, w, "%d/%d" % [m.num, m.den])
+	for s in doc.scrolls:
+		_mark(marks, g.q_of_pos(s.pos), q0, px, w, "x%s" % TkcDoc.fmt_decimal(s.x))
+	for key in marks:
+		var m: Array = marks[key]
+		UI.text(self, " · ".join(m[1]), Vector2(m[0] + 5.0, bot - 6.0), UI.LABEL, Color(paper, 0.7), UI.CAPS)
+		draw_line(Vector2(m[0], bot - 18.0), Vector2(m[0], bot), hero, 2.0)
+	# 6. the notes
+	_notes(r, q0, px, w, lane_top, bot)
+
+
+## the notes of the row: rolls and balloons first, then the hits, each hit as big as the room to
+## its neighbours allows
+func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float) -> void:
+	var g := cv.grid
+	var paper := Palette.PRINT_PAPER
+	var ink := Palette.PRINT_INK
+	var rr: float = cv.note_r
+	var cy := (lane_top + bot) * 0.5
+	var in_row: Array = cv.row_notes[r] if r < cv.row_notes.size() else []
+	var heads: Array = []  # [note, x] for every hit in this row, in order
+	for n in in_row:
+		var qs: float = g.q_of_pos(n.pos)
+		if n.kind >= TkcCheck.KIND_ROLL:
+			var qt: float = g.q_of_pos(n.end)
+			var xa := clampf((qs - q0) * px, 0.0, w)
+			var xb := clampf((qt - q0) * px, 0.0, w)
+			var body := MakerLook.BALLOON if n.kind == TkcCheck.KIND_BALLOON else MakerLook.ROLL
+			var half := rr * (1.25 if n.kind == TkcCheck.KIND_ROLL_BIG else 0.85)
+			if xb > xa:
+				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(body, 0.85))
+				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(ink, 0.9), false, 1.5)
+			if qs >= q0 and (qs - q0) * px <= w:
+				var xs := (qs - q0) * px
+				draw_circle(Vector2(xs, cy), half + 2.0, body, true, -1.0, true)
+				draw_arc(Vector2(xs, cy), half + 2.0, 0.0, TAU, 28, paper, 2.0, true)
+				if n.kind == TkcCheck.KIND_BALLOON:
+					UI.text(self, str(n.hits), Vector2(xs, cy + 5.0), 13, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+			continue
+		if qs < q0 - 1e-9 or (qs - q0) * px > w + 1.0:
+			continue
+		heads.append([n, (qs - q0) * px])
+	for k in heads.size():
+		var n: Dictionary = heads[k][0]
+		var xs: float = heads[k][1]
+		var gap := INF
+		if k > 0:
+			gap = xs - float(heads[k - 1][1])
+		if k + 1 < heads.size():
+			gap = minf(gap, float(heads[k + 1][1]) - xs)
+		var big: bool = n.kind == TkcCheck.KIND_DON_BIG or n.kind == TkcCheck.KIND_KA_BIG
+		var rad := minf(rr * (1.45 if big else 1.0), maxf(gap * 0.5 - 0.6, 1.8))
+		var col := MakerLook.DON if (n.kind == TkcCheck.KIND_DON or n.kind == TkcCheck.KIND_DON_BIG) else MakerLook.KA
+		draw_circle(Vector2(xs, cy), rad, col, true, -1.0, true)
+		draw_arc(Vector2(xs, cy), rad, 0.0, TAU, 28, paper, 1.6 if rad >= 6.0 else 1.0, true)
+		if n.has("src"):  # a pattern's note: marked underneath
+			draw_line(Vector2(xs - rr * 0.6, cy + rad + 4.0), Vector2(xs + rr * 0.6, cy + rad + 4.0), Palette.PRINT_GREY, 2.0)
+
+
+## timing changes at one x are gathered under one key
+func _mark(marks: Dictionary, q: float, q0: float, px: float, w: float, text: String) -> void:
+	var off := (q - q0) * px
+	if off < -0.5 or off > w - 0.5:  # a row's right end is the next row's start
+		return
+	var key := int(round(off))
+	if not marks.has(key):
+		marks[key] = [off, []]
+	marks[key][1].append(text)

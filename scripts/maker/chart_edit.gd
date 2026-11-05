@@ -317,6 +317,78 @@ func paste_bars(clip: Dictionary, at_bar: int, replace := false) -> String:
 	return run("paste bars", ops)
 
 
+# ---------- copy and paste of single notes ----------
+
+## beats from bar 1 to the start of each bar, exact (bar b starts at `pre[b]`)
+func _bar_beats() -> PackedInt64Array:
+	var beats := doc.beats_table()
+	var pre := PackedInt64Array()
+	pre.resize(TkcPos.BAR_CAP + 1)
+	for b in range(1, TkcPos.BAR_CAP):
+		pre[b + 1] = pre[b] + beats[b]
+	return pre
+
+
+## a position as exact beats from bar 1: Vector2i(num, den)
+static func _beats_at(pre: PackedInt64Array, p: Vector4i) -> Vector2i:
+	return Vector2i(int((pre[p.x] + p.y) * p.w + p.z), p.w)
+
+
+## a - b in beats (a not before b), in lowest terms
+static func _beats_between(a: Vector2i, b: Vector2i) -> Vector2i:
+	var n := a.x * b.y - b.x * a.y
+	var d := a.y * b.y
+	if n == 0:
+		return Vector2i(0, 1)
+	var g := TkcPos.gcd(n, d)
+	return Vector2i(n / g, d / g)
+
+
+## The written notes at `positions` as a clip to paste anywhere: [{off, kind, end_off, hits}], in
+## time order; `off` is how many beats after the first note it starts (a Vector2i fraction) and
+## `end_off` the same for a roll's end. Not an edit.
+func copy_notes(positions: Array) -> Array:
+	var pre := _bar_beats()
+	var got: Array = []
+	for p in positions:
+		var i := TkcPos.lower_bound(doc.notes, "pos", p)
+		if i < doc.notes.size() and TkcPos.cmp(doc.notes[i].pos, p) == 0:
+			got.append(doc.notes[i])
+	TkcPos.sort_by(got, "pos")
+	var clip: Array = []
+	if got.is_empty():
+		return clip
+	var first := _beats_at(pre, got[0].pos)
+	for n in got:
+		var e := Vector2i(0, 1)
+		if n.kind >= 4:
+			e = _beats_between(_beats_at(pre, n.end), first)
+		clip.append({"off": _beats_between(_beats_at(pre, n.pos), first), "kind": n.kind, "end_off": e, "hits": n.hits})
+	return clip
+
+
+## The clip with its first note at `at` (one step). Nothing is pasted unless every note fits.
+func paste_notes(clip: Array, at: Vector4i) -> String:
+	if clip.is_empty():
+		return "nothing to paste: copy some notes first"
+	var beats := doc.beats_table()
+	var ops: Array = []
+	for c in clip:
+		var q := TkcPos.add(at, c.off.x, c.off.y, beats)
+		if TkcPos.is_none(q):
+			return "the notes would run past bar %d" % (TkcPos.BAR_CAP - 1)
+		var e := TkcPos.NONE
+		if c.kind >= 4:
+			e = TkcPos.add(at, c.end_off.x, c.end_off.y, beats)
+			if TkcPos.is_none(e):
+				return "the roll would run past bar %d" % (TkcPos.BAR_CAP - 1)
+		ops.append({"k": "note", "pos": q, "note": TkcDoc.note(q, c.kind, e, c.hits)})
+	for op in ops:  # a spot taken is refused with its position, not by the change's wording
+		if note_at(op.pos) != null:
+			return "there is already a note at %s" % TkcPos.text(op.pos)
+	return run("paste notes", ops)
+
+
 # ---------- the header ----------
 
 func set_header(key: String, value: Variant) -> String:
