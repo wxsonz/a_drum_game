@@ -1,16 +1,19 @@
 class_name SkinPage
 extends Control
-## The skin page: a live lane with the current skin, and every part of it clickable (lane,
-## notes, drum, hit effects, sounds). Pick a part, then a skin for it from the list; hovering
-## a choice previews it on the lane. Parts left on "Same as base skin" follow the base skin,
-## so any mix is a hybrid skin.
+## The skin page, in the street-print style: a workbench. The live lane lies on a full-width
+## sheet of paper as the hero, and every part of it that can wear another skin (lane, notes,
+## drum, hit effects, sounds) is a small label pinned beside it, like a parts diagram. Pick a
+## part, then a skin for it from the list; hovering a choice previews it on the lane. Parts left
+## on "Same as base skin" follow the base skin, so any mix is a hybrid skin.
 
 signal done
 signal base_picked(value: String)
 signal part_picked(part: String, value: String)  ## value "" = same as the base skin
 signal load_requested(dir: bool)
 
-const Y := 214.0  ## the preview lane's height on this page
+const Y := 250.0  ## the preview lane's centre on this page
+const PAPER_TOP := 90.0  ## the bench: a full-width sheet of paper on the ink wall
+const PAPER_FOOT := 474.0
 const CYCLE := 5.0  ## s, the demo pattern
 const SPEED := 500.0  ## px/s, as a 120 BPM song at scroll 1
 const PATTERN := [[0.6, "d"], [0.85, "d"], [1.1, "k"], [1.6, "d"], [1.85, "k"], [2.1, "D"], [2.6, "K"], [3.1, "d"], [3.35, "d"]]
@@ -24,7 +27,8 @@ const INFO := {
 	"sounds": ["Sounds", "Hit sounds: don, ka, big notes and combo."],
 }
 const ORDER := ["base", "lane", "notes", "drum", "effects", "sounds"]
-const ROW_H := 40.0
+const SHORT := {"base": "BASE", "lane": "LANE", "notes": "NOTES", "drum": "DRUM", "effects": "EFFECTS", "sounds": "SOUNDS"}
+const ROW_H := 30.0
 const NONE := "<none>"  ## _hover_opt when no option is hovered ("" is a real value: same as base)
 
 var base_value := "builtin"  ## set by main
@@ -226,28 +230,28 @@ func _draw() -> void:
 	if _view == null:
 		return
 	var W := size.x
-	var H := size.y
-	draw_rect(Rect2(0, 0, W, H), Palette.bg)
+	draw_rect(Rect2(0, 0, W, size.y), Palette.PRINT_INK)
 	_hits.clear()
-	draw_string(font, Vector2(40, 52), "Skin", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, Palette.paper)
-	draw_string(font, Vector2(40, 78), "Click a part of the lane, or pick one below. Hover a choice to preview it.", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Palette.mist)
-	var back := Rect2(W - 130, 28, 100, 36)
-	draw_style_box(_box(Palette.plate, Palette.rim, 1), back)
-	draw_string(font, Vector2(back.position.x + 24, back.position.y + 24), "Back", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Palette.paper)
-	_hits.append([back, "back", ""])
+	UI.text(self, "SKINS", Vector2(40, 40), UI.LABEL, Color(Palette.PRINT_PAPER, 0.8), UI.CAPS)
+	UI.text(self, "Click a part of the lane, or pick one below. Hover a choice to preview it.", Vector2(40, 64), UI.SMALL, Color(Palette.PRINT_GREY, 0.85))
+	_back_chip(W)
 	_draw_lane(W)
 	_draw_parts_list()
 	_draw_options(W)
 
 
-func _box(bg: Color, border: Color, width := 0, radius := 12) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(width)
-	sb.set_corner_radius_all(radius)
-	sb.anti_aliasing = true
-	return sb
+## an interactive chip: paper on the ink wall, ink text; hover lights it up
+func _chip(r: Rect2, label: String, hot: bool) -> void:
+	var pts := UI.cut_panel_pts(r)
+	UI.fill(self, pts, Palette.PRINT_STOCK if hot else Color(Palette.PRINT_STOCK, 0.22))
+	UI.outline(self, pts, Color(Palette.PRINT_PAPER, 0.55 if hot else 0.3))
+	UI.text(self, label, Vector2(r.position.x + 22.0, r.position.y + 25.0), UI.SMALL, Palette.PRINT_INK if hot else Palette.PRINT_PAPER, UI.CAPS)
+
+
+func _back_chip(W: float) -> void:
+	var r := Rect2(W - 150.0, 20.0, 116.0, 38.0)
+	_chip(r, "BACK", _hover == "back:")
+	_hits.append([r, "back", ""])
 
 
 func _part_rect(part: String, W: float) -> Rect2:
@@ -256,8 +260,43 @@ func _part_rect(part: String, W: float) -> Rect2:
 		"effects": return Rect2(Player.JUDGE_X - 64, Y - 128, 128, 74)
 		"notes": return Rect2(Player.JUDGE_X + 66, Y - 52, W - Player.JUDGE_X - 100, 104)
 		"lane": return Rect2(0, Y - Player.LANE_H / 2.0 - 6, W, Player.LANE_H + 12)
-		"sounds": return Rect2(W - 190, Y - 128, 160, 36)
-	return Rect2()
+	return Rect2()  # "sounds" has no region on the lane: its pinned label is its hit zone
+
+
+## the parts-diagram feedback on the lane itself: a thin ink outline with a paper halo under it,
+## so it reads on any skin's lane band (dark or light); a touch heavier when the part is the
+## selection. Two polylines a frame at most, and only for the hovered or selected part.
+func _part_outline(part: String, _W: float) -> void:
+	var on: bool = sel == part
+	if not on and _hover != "part:" + part:
+		return
+	var pts := UI.cut_panel_pts(_part_rect(part, _W))
+	UI.outline(self, pts, Color(Palette.PRINT_STOCK, 0.9), 3.0 if on else 2.4)
+	UI.outline(self, pts, Color(Palette.PRINT_INK, 0.95 if on else 0.6), 1.8 if on else 1.2)
+
+
+## one pinned label of the parts diagram: small capitals, a leader line from the label's edge to
+## a dot on the part itself (dot = ZERO for a part with nothing drawn: no line)
+func _diagram_label(part: String, tp: Vector2, dot: Vector2) -> void:
+	var ink := Palette.PRINT_INK
+	var label: String = SHORT[part]
+	var on := sel == part
+	var hov := _hover == "part:" + part
+	var tw := UI.tw(label, UI.LABEL, UI.CAPS)
+	if dot != Vector2.ZERO:
+		var start := Vector2(tp.x + tw / 2.0, tp.y + (8.0 if dot.y > tp.y else -14.0))
+		draw_line(start, dot, Color(ink, 0.5 if on or hov else 0.28), 1.2, true)
+		draw_circle(dot, 4.2, Palette.PRINT_STOCK)  # a paper halo: the dot reads on the dark lane too
+		draw_circle(dot, 2.6, Color(ink, 0.9))
+	var r := Rect2(tp.x - 10.0, tp.y - 14.0, tw + 20.0, 22.0)
+	if on:
+		UI.fill(self, UI.cut_panel_pts(r), ink)
+		UI.text(self, label, tp, UI.LABEL, Palette.PRINT_STOCK, UI.CAPS)
+	else:
+		if hov:
+			UI.outline(self, UI.cut_panel_pts(r), Color(ink, 0.65))
+		UI.text(self, label, tp, UI.LABEL, Color(ink, 0.95 if hov else 0.62), UI.CAPS)
+	_hits.append([r, "part", part])
 
 
 func _draw_lane(W: float) -> void:
@@ -267,6 +306,18 @@ func _draw_lane(W: float) -> void:
 	var T := fposmod(now_s, CYCLE)
 	_demo_hits(T, now_s, now_ms)
 	var top := Y - Player.LANE_H / 2.0
+	var foot := Y + Player.LANE_H / 2.0
+	# the bench: paper across the wall, its top edge on the shared slant, its shadow under it
+	var pts := UI.slab_pts(0.0, PAPER_TOP, W, PAPER_FOOT, UI.SLANT * (PAPER_FOOT - PAPER_TOP))
+	UI.fill(self, UI.moved(pts, UI.POSTER_SHADOW), Color(0, 0, 0, 0.5))
+	UI.fill(self, pts, Palette.PRINT_STOCK)
+	# printed dots bleeding from the sheet's cut corner, fading along the top edge: the band's
+	# left edge lies on the sheet's own slanted cut. Constant shape = one baked texture, one
+	# textured polygon a frame (the ink band below is the same: one baked screen + one fill).
+	var lean := UI.SLANT * (PAPER_FOOT - PAPER_TOP)
+	UI.halftone_in(self, UI.slant_pts(lean, lean + 280.0, PAPER_TOP, PAPER_TOP + 48.0), 10.0, 4.5,
+		Vector3(0.9 + 0.0032 * lean + 0.004 * PAPER_TOP, -0.0032, -0.004), Color(Palette.PRINT_INK, 0.9))
+	UI.text(self, "SKIN", Vector2(92.0, 410.0), 28, Palette.PRINT_INK, UI.BOLD)
 	if not v.lane(self, W, Y, false):
 		Look.lane(self, W, Y, false)
 	if not v.target(self, Player.JUDGE_X, Y, false):
@@ -299,28 +350,18 @@ func _draw_lane(W: float) -> void:
 			Look.burst(self, Y, _judge, now_ms)
 		if Settings.get_v("fx_judge") and not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
 			Look.judge(self, Y, _judge, now_ms, font, cjk)
-	# the clickable parts: hover shows which, the selected one stays outlined
-	for part in ["lane", "notes", "effects", "drum", "sounds"]:  # later = on top when they overlap
+	# the clickable parts: the regions over the drawing (outlined when hovered or selected),
+	# then the labels pinned beside them
+	for part in ["lane", "notes", "effects", "drum"]:  # later = on top when they overlap
 		_hits.append([_part_rect(part, W), "part", part])
-	var sr := _part_rect("sounds", W)
-	draw_style_box(_box(Color(Palette.plate, 0.9), Palette.accent if sel == "sounds" else Palette.rim, 2 if sel == "sounds" else 1, 18), sr)
-	draw_string(font, sr.position + Vector2(18, 24), "Sounds", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Palette.paper)
-	for part in ["lane", "notes", "drum", "effects", "sounds"]:
-		var on: bool = sel == part
-		var hov: bool = _hover == "part:" + part
-		if on or hov:
-			var r := _part_rect(part, W)
-			if part != "sounds":
-				draw_rect(r, Color(Palette.accent, 0.9 if on else 0.55), false, 2.0 if on else 1.5)
-			var tag: String = INFO[part][0]
-			if part != "sounds":
-				var tw := font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-				var tr := Rect2(r.position.x, r.position.y - 24, tw + 18, 22)
-				if part == "lane":
-					tr.position.y = top - 30.0
-					tr.position.x = 12
-				draw_style_box(_box(Palette.accent, Palette.accent, 0, 6), tr)
-				draw_string(font, tr.position + Vector2(9, 16), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Palette.bg)
+		_part_outline(part, W)
+	_diagram_label("drum", Vector2(Player.DRUM_X - 108.0, top - 22.0), Vector2(Player.DRUM_X - 33.0, Y - 38.0))
+	_diagram_label("effects", Vector2(Player.JUDGE_X + 88.0, top - 22.0), Vector2(Player.JUDGE_X, Y - 56.0))
+	_diagram_label("lane", Vector2(Player.DRUM_X + 176.0, foot + 44.0), Vector2(Player.DRUM_X + 140.0, foot + 6.0))
+	_diagram_label("notes", Vector2(W * 0.5, foot + 44.0), Vector2(W * 0.5 - 34.0, foot + 6.0))
+	_diagram_label("sounds", Vector2(W - 262.0, foot + 44.0), Vector2.ZERO)
+	# the ink band along the sheet's foot
+	UI.ink_band(self, Rect2(0.0, PAPER_FOOT - 24.0, W, 24.0), Palette.PRINT_INK)
 
 
 ## the demo plays itself: each note that reaches the judge mark is "hit" on alternating hands
@@ -341,27 +382,42 @@ func _demo_hits(T: float, now_s: float, now_ms: int) -> void:
 				_hear(_sound_value(), "bigd" if kind == "D" else "bigk" if kind == "K" else color)
 
 
+func _row(r: Rect2, on: bool, hov: bool) -> void:
+	# a cut paper strip on the wall: filled only when it is the selection (or hovered, faintly)
+	if not on and not hov:
+		return
+	var pts := UI.cut_panel_pts(r)
+	if on:
+		UI.fill(self, pts, Palette.PRINT_STOCK)
+	else:
+		UI.fill(self, pts, Color(Palette.PRINT_STOCK, 0.1))
+
+
 func _draw_parts_list() -> void:
 	var x := 40.0
-	var y := 346.0
-	draw_string(font, Vector2(x, y - 12), "PARTS", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Palette.mist)
+	var y := 512.0
+	var w := 360.0
+	UI.text(self, "PARTS", Vector2(x, y - 12.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
 	for id in ORDER:
-		var r := Rect2(x, y, 360, 52)
+		var r := Rect2(x, y, w, ROW_H - 2.0)
 		var on: bool = sel == id
 		var hov: bool = _hover == "part:" + id
-		draw_style_box(_box(Palette.plate_on if on else Palette.plate, Palette.accent if on else Palette.mist if hov else Palette.rim, 2 if on else 1, 12), r)
-		draw_string(font, Vector2(x + 16, y + 22), INFO[id][0], HORIZONTAL_ALIGNMENT_LEFT, 330, 16, Palette.paper)
-		var cur := _current_text(id)
+		_row(r, on, hov)
 		var mixed: bool = id != "base" and Settings.get_v("skin_parts").has(id)
-		draw_string(font, Vector2(x + 16, y + 43), cur, HORIZONTAL_ALIGNMENT_LEFT, 330, 14, Palette.accent if mixed or id == "base" else Palette.mist)
+		UI.text(self, UI.fit(INFO[id][0], 200.0, UI.SMALL), Vector2(x + 14.0, y + 19.0), UI.SMALL,
+			Palette.PRINT_INK if on else Color(Palette.PRINT_PAPER, 0.9 if hov else 0.75))
+		UI.text(self, UI.fit(_current_text(id), 136.0, UI.LABEL, UI.CAPS), Vector2(x + w - 14.0, y + 19.0), UI.LABEL,
+			Color(Palette.PRINT_INK, 0.7) if on else (Palette.PRINT_PAPER if mixed else Color(Palette.PRINT_GREY, 0.8)),
+			UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 		_hits.append([r, "part", id])
-		y += 58.0
+		y += ROW_H
 
 
 func _draw_options(W: float) -> void:
 	var x := 440.0
-	var y := 346.0
-	draw_string(font, Vector2(x, y - 12), "%s" % INFO[sel][0].to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Palette.mist)
+	var y := 512.0
+	var w := 380.0
+	UI.text(self, INFO[sel][0].to_upper(), Vector2(x, y - 12.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
 	var rows: Array = []  # [label, value, kind]
 	if sel != "base":
 		rows.append(["Same as base skin", "", "opt"])
@@ -370,29 +426,31 @@ func _draw_options(W: float) -> void:
 	if sel == "base":
 		rows.append(["Load skin file…", "file", "load"])
 		rows.append(["Load skin folder…", "dir", "load"])
-	var visible_rows := int((size.y - y - 20.0) / ROW_H)
+	var visible_rows := int((size.y - y - 16.0) / ROW_H)
 	_scroll = clampf(_scroll, 0.0, maxf(0.0, rows.size() - visible_rows))
 	var cur := _current_value(sel)
-	var w := 430.0
 	for i in range(int(_scroll), mini(rows.size(), int(_scroll) + visible_rows)):
 		var row: Array = rows[i]
-		var r := Rect2(x, y + (i - int(_scroll)) * ROW_H, w, ROW_H - 4.0)
+		var r := Rect2(x, y + (i - int(_scroll)) * ROW_H, w, ROW_H - 2.0)
 		var is_cur: bool = row[2] == "opt" and row[1] == cur
 		var hov: bool = _hover == "%s:%s" % [row[2], row[1]]
-		draw_style_box(_box(Palette.plate_on if is_cur else Palette.plate, Palette.accent if is_cur else Palette.mist if hov else Palette.rim, 2 if is_cur else 1, 10), r)
-		draw_string(font, Vector2(x + 16, r.position.y + 25), row[0], HORIZONTAL_ALIGNMENT_LEFT, w - 70, 16, Palette.paper)
+		_row(r, is_cur, hov)
+		var tcol := Palette.PRINT_INK if is_cur else (Color(Palette.PRINT_GREY, 0.9) if row[2] == "load" else Color(Palette.PRINT_PAPER, 0.9 if hov else 0.7))
+		UI.text(self, UI.fit(row[0], w - 60.0, UI.SMALL), Vector2(x + 14.0, r.position.y + 19.0), UI.SMALL, tcol)
 		if is_cur:
-			draw_string(font, Vector2(r.end.x - 34, r.position.y + 25), "✓", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Palette.accent)
+			UI.icon(self, "check", Vector2(r.end.x - 26.0, r.position.y + 13.0), 12.0, Palette.PRINT_INK)
 		_hits.append([r, row[2], row[1]])
 	if rows.size() > visible_rows:
-		draw_string(font, Vector2(x + w + 10, y + 16), "wheel: more", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Palette.mist)
+		UI.text(self, "WHEEL: MORE", Vector2(x, y + visible_rows * ROW_H + 12.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
 	# what the part covers, and the sounds test
 	var ix := x + w + 40.0
-	draw_string(font, Vector2(ix, y + 6), INFO[sel][0], HORIZONTAL_ALIGNMENT_LEFT, size.x - ix - 30, 20, Palette.paper)
-	draw_multiline_string(font, Vector2(ix, y + 34), INFO[sel][1], HORIZONTAL_ALIGNMENT_LEFT, size.x - ix - 30, 15, -1, Palette.mist)
+	var dw := W - ix - 40.0
+	UI.text(self, INFO[sel][0], Vector2(ix, y + 16.0), UI.SMALL, Palette.PRINT_PAPER)
+	var lines := UI.wrap(INFO[sel][1], dw, UI.SMALL)
+	for i in lines.size():
+		UI.text(self, lines[i], Vector2(ix, y + 42.0 + i * 20.0), UI.SMALL, Color(Palette.PRINT_GREY, 0.95))
 	if sel == "sounds":
-		var tr := Rect2(ix, y + 120, 180, 40)
-		draw_style_box(_box(Palette.plate_on, Palette.accent if _hover == "test:" else Palette.rim, 2, 12), tr)
-		draw_string(font, tr.position + Vector2(20, 26), "Test sounds", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Palette.paper)
+		var tr := Rect2(ix, y + 130.0, 190.0, 38.0)
+		_chip(tr, "TEST SOUNDS", _hover == "test:")
 		_hits.append([tr, "test", ""])
-		draw_multiline_string(font, Vector2(ix, y + 190), "The demo plays hit sounds while this part is open.", HORIZONTAL_ALIGNMENT_LEFT, size.x - ix - 30, 13, -1, Color(Palette.mist, 0.8))
+		UI.text(self, "The demo plays hit sounds while this part is open.", Vector2(ix, y + 196.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.8))

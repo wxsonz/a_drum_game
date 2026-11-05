@@ -3,17 +3,27 @@ extends Control
 ## One page for a run and for your progress (it replaces the old results screen and progress screen).
 ## You land here when a run ends, or with H in the song list.
 ##
-##   left   THIS RUN: the selected run. Cover and title, the clear lamp, the score counting up and how it
-##          compares with your best, an accuracy ring with the counts, a timing histogram, alternation,
-##          and a miss map of the run, measure by measure with its worst measures tagged
-##   right  PROGRESS: the runs you've played (this chart, or all songs). Five tiles (score, accuracy,
-##          alternation, timing, longest combo: the latest value, better or worse than before, a sparkline),
-##          the chosen one charted, and under it where in the song you miss, run by run
-##   linked the selected run is marked in the chart and its row lit in the miss map; ← → (or a click on a
-##          dot or a row) moves to another run and the left side follows
+## The shape is a scorecard poster (street print, the browser's look): paper on the dark wall, the run's
+## result as the hero on a course-colour slab (the GOOD share at HERO size, the grade small above it), the
+## run's other numbers small around it, and a dark ink band along the poster's foot with your progress:
+## five metric tabs, the history chart, and "where you miss" (Spots) as a strip.
 ##
-## Keys: ← → run · 1-5 measure · Tab scope (this chart / all songs) · W how many runs · P practice runs
-## · L left-early runs · G what the miss map counts · Space or ` play it again · C copy the log row · Esc back
+##   paper   THIS RUN: cover, title, the run's verdict and GOOD share on the slab, score and how it compares
+##           with your best, the accuracy ring with its counts, gauge / combo / drumroll / clean / slips,
+##           the timing histogram and the run's miss map (measure by measure, worst measures tagged)
+##   band    PROGRESS: the runs you've played (this chart, or all songs), five tabs (score, accuracy,
+##           alternation, timing, longest combo: latest value, better or worse, a sparkline), the chosen
+##           one charted, and beside it where in the song you miss, run by run
+##   linked  the selected run is marked in the chart and its row lit in the miss strip; <- -> (or a click
+##           on a dot or a row) moves to another run and the paper follows
+##
+## Keys: <- -> run · 1-5 measure · Tab scope (this chart / all songs) · W how many runs · P practice runs
+## · L left-early runs · G what the miss strip counts · Y keys · Space or ` play it again · C copy the log row
+## · D diagnose · Esc back
+##
+## Per frame this page draws ~120 shapes and text lines and two halftones that are baked into textures the
+## first time their shape is seen (UI.halftone_in caches by shape): no dot is tessellated or blitted in a
+## frame, so the cost is the text shaping (cached) and the draw calls, not the dots.
 
 signal done
 
@@ -24,15 +34,24 @@ const WINDOWS := [30, 100, 0]  ## runs shown (0 = all)
 const AVG := 5  ## runs in the moving average, and in the "last vs before" comparison
 const GOOD_COL := Color("#7cff9a")  ## status colours: same as the F3 overlay
 const BAD_COL := Color("#ff6b6b")
-const LEFT_X := 28.0
-const LEFT_W := 384.0
-const RIGHT_X := 444.0
-const FOOT_H := 30.0
+
+## the poster's shape, and where it sits: centred in the viewport, so the wall is even on every aspect
+## (the project's canvas_items/expand stretch gives at least 1280x720 units; the paper keeps that shape)
+const POSTER_SIZE := Vector2(1236, 672)
+const POSTER_MIN := Vector2(22, 8)
+const FOOT_H := 30.0  ## wall kept clear under the paper for the key-hint row
+var _poster_pos := POSTER_MIN
+const COVER := Rect2(0, 0, 240, 240)
+const SLAB := Rect2(644, 0, 592, 240)
+const BAND := Rect2(0, 412, 1236, 248)  ## the ink band along the foot; paper shows POSTER_RIM below it
+const CHART := Rect2(24, 504, 666, 152)  ## the history chart's frame in the band
+const TITLE_X := 260.0
+const TITLE_W := 360.0
 
 ## The measures. f = value drawn for a run (NAN = none), f2 = optional second line, err = optional bar
-## length (timing spread), tile / tile_fmt = what the tile shows when that isn't f (timing: the spread),
+## length (timing spread), tile / tile_fmt = what the tab shows when that isn't f (timing: the spread),
 ## pct = a percentage (axis tops out at 100), signed = centred on zero, lo = a value the axis must
-## include, better = +1 higher is better / -1 lower is better (of the tile's number), eps = a change
+## include, better = +1 higher is better / -1 lower is better (of the tab's number), eps = a change
 ## smaller than this is "steady".
 var METRICS := [
 	{"id": "score", "title": "Score", "sub": "", "f": func(r): return float(r.score),
@@ -59,20 +78,20 @@ var window_i := 0
 var show_partial := true  ## runs with a measure range or a speed other than 1
 var show_forfeit := false  ## runs left early
 var metric := 0  ## index into METRICS
-var miss_kind := 0  ## what the miss map counts (Spots.KINDS)
+var miss_kind := 0  ## what the miss strip counts (Spots.KINDS)
 var spots: Spots
-var _over: Control  ## drawn last: the chart's tooltip, above the miss map
+var _over: Control  ## drawn last: the chart's tooltip, above the miss strip
 var _fade := Fader.new()
-var _runs: Array = []  ## what the right side shows, oldest first
+var _runs: Array = []  ## what the band shows, oldest first
 var _count_all := 0  ## runs in the scope before the "last N" cut
 var _sel := -1  ## the selected run: an index into _runs
 var _sel_t := -1.0  ## and its time (a run is found again by it)
 var _transient := {}  ## a run that isn't saved (autoplay, or too short): shown here, never in the history
 var _info := {}  ## the finished-run info when the page was opened by a run
 var _hover := -1  ## the run whose dot is under the mouse
-var _hits: Array = []  ## [Rect2, action, arg] from the last draw: what a click does
-var _plot := Rect2()  ## the chart's plot area from the last draw
-var _d := {}  ## the left side's numbers as shown: they ease toward the selected run's
+var _hits: Array = []  ## [Rect2, action, arg] from the last draw, in page coordinates: what a click does
+var _plot := Rect2()  ## the chart's plot area from the last draw (poster coordinates)
+var _d := {}  ## the paper's numbers as shown: they ease toward the selected run's
 var _hist_d := PackedFloat32Array()
 var _miss_d := PackedFloat32Array()
 var _cmp_t := -1.0  ## the run _cmp_best was worked out for
@@ -165,6 +184,7 @@ func _refresh() -> void:
 	elif _runs.is_empty():
 		_sel_t = -1.0
 	_hover = -1
+	spots.tint = _run_colour(_cur())
 	spots.set_data(_runs, scope_chart and not entry.is_empty(), miss_kind)
 
 
@@ -227,13 +247,16 @@ func _input(event: InputEvent) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		for h in _hits:
-			if h[0].has_point(event.position):
+			var inside: bool = h[0].has_point(event.position)
+			if h.size() > 3:
+				inside = Geometry2D.is_point_in_polygon(event.position, h[3])
+			if inside:
 				_do(h[1], h[2])
 				accept_event()
 				return
 		if _hover >= 0:  # a dot in the chart selects that run
 			_select(_hover)
-		elif spots.visible:  # and so does a row of the miss map
+		elif spots.visible:  # and so does a row of the miss strip
 			var t := spots.run_at(event.position - spots.position)
 			if t >= 0.0:
 				_sel_t = t
@@ -292,7 +315,7 @@ func _process(delta: float) -> void:
 			spots.queue_redraw()
 
 
-## the left side's numbers glide to the selected run's (from zero when the page opens: they count up)
+## the paper's numbers glide to the selected run's (from zero when the page opens: they count up)
 func _ease_run(delta: float) -> void:
 	var r := _cur()
 	var k := 1.0 - exp(-delta * 9.0)
@@ -372,7 +395,7 @@ func _values(m: Dictionary, key: String) -> PackedFloat32Array:
 	return out
 
 
-## the number the tile shows (and trends): the spread for timing, else what is drawn
+## the number the tab shows (and trends): the spread for timing, else what is drawn
 func _tile_values(m: Dictionary) -> PackedFloat32Array:
 	return _values(m, "tile" if m.has("tile") else "f")
 
@@ -411,13 +434,13 @@ func _trend(v: PackedFloat32Array) -> Dictionary:
 	return {"d": (a - b) / k, "now": a / k, "k": k}
 
 
-## {"word", "arrow", "col"} for a tile's trend
+## {"word", "arrow", "col"} for a tab's trend
 func _verdict(m: Dictionary, tr: Dictionary) -> Dictionary:
 	if tr.is_empty():
-		return {"word": "a few more runs", "arrow": "", "col": Palette.mist}
+		return {"word": "few runs", "arrow": "", "col": Palette.PRINT_GREY}
 	var good: float = tr.d * m.better  # + = better
 	if absf(tr.d) < m.eps:
-		return {"word": "steady", "arrow": "■ ", "col": Palette.mist}
+		return {"word": "steady", "arrow": "■ ", "col": Palette.PRINT_GREY}
 	return {"word": "better" if good > 0.0 else "worse", "arrow": "▲ " if good > 0.0 else "▼ ", "col": GOOD_COL if good > 0.0 else BAD_COL}
 
 
@@ -425,59 +448,125 @@ func _tw(s: String, size: int, f := UI.REG) -> float:
 	return UI.tw(s, size, f)
 
 
+## the course colour of a run: the level's colour, as the song list and the player use it
+func _run_colour(r: Dictionary) -> Color:
+	return Browser.level_color(float(r.get("level", 7)) if not r.is_empty() else _entry_level())
+
+
+## the course colour when there is no run: the entry's level for this course
+func _entry_level() -> float:
+	var cs = entry.get("courses", {})
+	if cs is Dictionary and cs.has(course_name):
+		var c = cs[course_name]
+		if c is Dictionary:
+			return float(c.get("lv", 7))
+	return 7.0
+
+
+## the cover's tint, for the light on the wall (the course colour without a cover)
+func _tint() -> Color:
+	var r := _cur()
+	var dir := str(r.get("dir", entry.get("dir", "")))
+	var cv = browser.cover_for(dir) if browser and dir != "" else null
+	return cv[2] if cv else _run_colour(r)
+
+
+## poster coordinates -> page coordinates (the poster is not turned); from the viewport size
+func _pg(p: Vector2) -> Vector2:
+	return _poster_pos + p
+
+
+func _mouse_local() -> Vector2:
+	return get_local_mouse_position() - _poster_pos
+
+
+func _hot(r: Rect2) -> bool:
+	return r.has_point(_mouse_local())
+
+
+## is the mouse inside this shape (poster coordinates)? For a control whose drawn edge leans
+func _poly_hot(pts: PackedVector2Array) -> bool:
+	return Geometry2D.is_point_in_polygon(_mouse_local(), pts)
+
+
+## register a click target, given in poster coordinates; `poly` (a shape that leans, say) narrows it
+func _hit(r: Rect2, what: String, arg: int, poly := PackedVector2Array()) -> void:
+	var box := Rect2(r.position + _poster_pos, r.size)
+	if poly.size() > 2:
+		_hits.append([box, what, arg, UI.moved(poly, _poster_pos)])
+	else:
+		_hits.append([box, what, arg])
+
+
 # ---------- controls ----------
 
-## A row of choices, right-aligned at `right`; the chosen one is filled with the accent. Each choice is
-## a click target for `action` (arg = its index). Returns the row's left edge.
-func _seg(right: float, y: float, items: Array, sel: int, action: String) -> float:
-	var widths: Array = items.map(func(s): return _tw(s, 13) + 24.0)
+## A row of choices, right-aligned at `right`; the chosen one is a paper tab. Each choice is a click
+## target for `action` (arg = its index). Returns the row's left edge.
+func _seg(right: float, y: float, items: Array, sel: int, action: String, size := 11) -> float:
+	var widths: Array = items.map(func(s): return _tw(s, size, UI.CAPS) + 18.0)
 	var total := 0.0
 	for w in widths:
 		total += w
 	var x := right - total
 	var left := x
-	draw_rect(Rect2(left, y, total, 26), Palette.plate)
-	var mouse := get_local_mouse_position()
+	var paper := Palette.PRINT_PAPER
+	var grey := Palette.PRINT_GREY
 	for i in items.size():
-		var r := Rect2(x, y, widths[i], 26)
+		var r := Rect2(x, y, widths[i], 20.0)
+		var hot := i != sel and _hot(r)
 		if i == sel:
-			draw_rect(r.grow(-2), Palette.accent)
-		elif r.has_point(mouse):
-			draw_rect(r.grow(-2), Palette.plate_on)
-		UI.text(self, items[i], Vector2(x + 12, y + 18), 13, Palette.bg if i == sel else Palette.paper)
-		_hits.append([r, action, i])
+			UI.fill(self, UI.cut_rect(r, [0.0, 3.0, 0.0, 3.0]), paper)
+		elif hot:
+			UI.fill(self, UI.cut_rect(r, [0.0, 3.0, 0.0, 3.0]), Color(1, 1, 1, 0.09))
+		UI.text(self, items[i], Vector2(x + widths[i] / 2.0, y + 14.0), size,
+			Palette.PRINT_INK if i == sel else paper if hot else grey, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		_hit(r, action, i)
 		x += widths[i]
-	draw_rect(Rect2(left, y, total, 26), Palette.rim, false, 1.0)
 	return left
 
 
-## which key layout's runs are in view; click (or Y) for the next one with runs
-func _layout_button(x: float, y: float) -> void:
-	var label := "KEYS  %s" % layout.to_upper()
-	var w := UI.tw(label, 10, UI.CAPS) + 24.0
-	var r := Rect2(x, y, w, 22)
-	var hot := r.has_point(get_local_mouse_position())
-	UI.plate(self, r, Color(1, 1, 1, 0.1 if hot else 0.04), Color(1, 1, 1, 0.26 if hot else 0.14), 5.0)
-	UI.text(self, label, Vector2(x + 12, y + 15), 10, Palette.paper, UI.CAPS)
-	_hits.append([r, "layout", 0])
-
-
-## a small on/off box with a label, right-aligned at `right`; returns its left edge
+## a small on/off tab with a label, right-aligned at `right`; returns its left edge
 func _toggle(right: float, y: float, label: String, on: bool, action: String) -> float:
-	var w := _tw(label, 13) + 26.0
+	var size := 11
+	var w := _tw(label.to_upper(), size, UI.CAPS) + 26.0
 	var x := right - w
-	var r := Rect2(x - 4, y - 4, w + 8, 22)
-	if r.has_point(get_local_mouse_position()):
-		draw_rect(r, Palette.plate)
-	var box := Rect2(x, y, 14, 14)
-	draw_rect(box, Palette.accent if on else Palette.bg)
-	draw_rect(box, Palette.accent if on else Palette.mist, false, 1.5)
+	var r := Rect2(x, y, w, 20.0)
+	var paper := Palette.PRINT_PAPER
+	if _hot(r):
+		UI.fill(self, UI.cut_rect(r, [0.0, 3.0, 0.0, 3.0]), Color(1, 1, 1, 0.07))
+	var box := Rect2(x + 2.0, y + 4.0, 12.0, 12.0)
+	UI.fill(self, UI.cut_rect(box, [0.0, 2.0, 0.0, 2.0]), paper if on else Color(0, 0, 0, 0))
+	UI.outline(self, UI.cut_rect(box, [0.0, 2.0, 0.0, 2.0]), paper if on else Color(1, 1, 1, 0.35), 1.0)
 	if on:
-		draw_line(Vector2(x + 3, y + 7.5), Vector2(x + 6, y + 10.5), Palette.bg, 2.0)
-		draw_line(Vector2(x + 6, y + 10.5), Vector2(x + 11.5, y + 3.5), Palette.bg, 2.0)
-	UI.text(self, label, Vector2(x + 22, y + 12), 13, Palette.paper if on else Palette.mist)
-	_hits.append([r, action, 0])
-	return x - 8.0
+		draw_line(Vector2(x + 5, y + 10), Vector2(x + 7, y + 12.5), Palette.PRINT_INK, 1.6)
+		draw_line(Vector2(x + 7, y + 12.5), Vector2(x + 11.5, y + 6.5), Palette.PRINT_INK, 1.6)
+	UI.text(self, label.to_upper(), Vector2(x + 20.0, y + 14.0), size, paper if on else Palette.PRINT_GREY, UI.CAPS)
+	_hit(r, action, 0)
+	return x - 10.0
+
+
+## which key layout's runs are in view; click (or Y) for the next one with runs
+func _layout_button(right: float, y: float) -> void:
+	var label := "KEYS  %s" % layout.to_upper()
+	var w := UI.tw(label, 10, UI.CAPS) + 20.0
+	var r := Rect2(right - w, y + 1.0, w, 18.0)
+	if _hot(r):
+		UI.fill(self, UI.cut_rect(r, [0.0, 2.0, 0.0, 2.0]), Color(1, 1, 1, 0.07))
+	UI.outline(self, UI.cut_rect(r, [0.0, 2.0, 0.0, 2.0]), Color(1, 1, 1, 0.3), 1.0)
+	UI.text(self, label, Vector2(r.position.x + 10.0, r.position.y + 13.0), 10, Palette.PRINT_PAPER, UI.CAPS)
+	_hit(r, "layout", 0)
+
+
+## a printed tag on the paper: ink text, the run's colour as a tick
+func _tag(x: float, y: float, text: String, col: Color) -> float:
+	var w := UI.tw(text, 12, UI.CAPS) + 26.0
+	var r := Rect2(x, y, w, 22.0)
+	var pts := UI.cut_rect(r, [0.0, 4.0, 0.0, 4.0])
+	UI.fill(self, pts, Color(Palette.PRINT_INK, 0.05))
+	UI.outline(self, pts, Color(Palette.PRINT_INK, 0.3), 1.0)
+	draw_rect(Rect2(x + 8.0, y + 5.0, 3.0, 12.0), col)
+	UI.text(self, text, Vector2(x + 17.0, y + 16.0), 12, Palette.PRINT_INK, UI.CAPS)
+	return x + w + 8.0
 
 
 # ---------- drawing ----------
@@ -485,320 +574,449 @@ func _toggle(right: float, y: float, label: String, on: bool, action: String) ->
 func _draw() -> void:
 	var W := size.x
 	var H := size.y
+	_poster_pos = Vector2(maxf(POSTER_MIN.x, roundf((W - POSTER_SIZE.x) / 2.0)), maxf(POSTER_MIN.y, roundf((H - POSTER_SIZE.y - FOOT_H) / 2.0)))
 	_hits.clear()
 	_over.size = size
-	_draw_backdrop(W, H)
+	_draw_wall(W, H)
+	UI.poster(self, _poster_pos + POSTER_SIZE / 2.0, POSTER_SIZE, 0.0, Palette.PRINT_STOCK)
 	if _runs.is_empty():
 		spots.visible = false
 		_plot = Rect2()
 		_hover = -1
-		_draw_right_header(W)
-		var msg := "No runs yet. Play a song and its results are saved here."
-		if not History.all().is_empty():
-			msg = "No runs match these filters."
-		UI.text(self, msg, Vector2(W / 2.0, H / 2.0), 22, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
-		_draw_foot(W, H)
-		return
-	_draw_run()
-	_draw_right(W, H)
+		_draw_empty()
+	else:
+		if _d.is_empty():  # the first frame, before _process has run
+			_ease_run(0.0)
+		_draw_run()
+		_draw_band()
+	UI.poster_end(self)
 	_draw_foot(W, H)
 
 
-func _draw_backdrop(W: float, H: float) -> void:
-	draw_rect(Rect2(0, 0, W, H), Palette.bg)
-	var r := _cur()
-	var cv = browser.cover_for(str(r.dir)) if browser and not r.is_empty() else null
-	var tint: Color = cv[2] if cv else Browser.level_color(float(r.get("level", 7))).darkened(0.15) if not r.is_empty() else Palette.accent.darkened(0.3)
-	if cv:
-		draw_texture_rect(cv[1], Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.5))
-	draw_rect(Rect2(0, 0, W, H), Color(Palette.bg, 0.5))
-	UI.fade_h(self, Rect2(0, 0, W * 0.42, H), Color(Palette.bg, 0.8), Color(Palette.bg, 0.0))
-	UI.fade_v(self, Rect2(0, H - 200, W, 200), Color(Palette.bg, 0.0), Color(Palette.bg, 0.8))
-	UI.glow(self, Vector2(LEFT_X + 120, 150), 420.0, Color(tint, 0.2))
+func _draw_wall(W: float, H: float) -> void:
+	draw_rect(Rect2(0, 0, W, H), Palette.PRINT_INK)
+	var tint := _tint()
+	UI.glow(self, _poster_pos + Vector2(POSTER_SIZE.x * 0.86, 60.0), 520.0, Color(tint, 0.11))
+	UI.glow(self, _poster_pos + Vector2(120.0, POSTER_SIZE.y - 40.0), 360.0, Color(tint, 0.07))
+
+
+## where the key-hint row's baseline sits: on the wall, clear of the paper's bottom edge
+func _foot_y(H: float) -> float:
+	return minf(H - 10.0, _poster_pos.y + POSTER_SIZE.y + 24.0)
 
 
 func _draw_foot(W: float, H: float) -> void:
-	var x := LEFT_X
+	var x := 28.0
+	var y := _foot_y(H)
 	var copied := Time.get_ticks_msec() - _copied_at < 2000
 	for hint in [["← →", "Run"], ["1-5", "Measure"], ["Tab", "Scope"], ["W", "Runs shown"], ["` / Space", "Play again"], ["C", "Copied" if copied else "Copy log row"], ["D", "Diagnose"], ["Esc", "Back"]]:
-		x = UI.keycap(self, hint[0], hint[1], x, H - 14.0, Color(Palette.paper, 0.85), Color(Palette.mist, 0.8))
+		x = UI.keycap(self, hint[0], hint[1], x, y, Color(Palette.PRINT_PAPER, 0.85), Color(Palette.PRINT_GREY, 0.8))
 	if _info.get("report", "") != "":
-		UI.text(self, "debug report: reports/%s" % str(_info.report).get_file(), Vector2(W - 28, H - 14), 9, Color(Palette.mist, 0.55), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.text(self, "debug report: reports/%s" % str(_info.report).get_file(), Vector2(W - 24, y), 9, Color(Palette.PRINT_GREY, 0.55), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-# ---- the left side: this run
+# ---- the paper: this run
 
-func _cover_art(info: Array, rect: Rect2, a: float) -> void:
-	var cv = browser.cover_for(str(info[0])) if browser else null
+## the scorecard: cover, the result slab, the title, the run's miss map and its numbers
+func _draw_run() -> void:
+	var r := _cur()
+	_draw_cover(r)
+	_draw_slab(r)
+	_draw_title(r)
+	_draw_miss(r)
+	_draw_facts(r)
+
+
+## the cover, cut like every slab on this page (crossfades when the selection moves)
+func _draw_cover(r: Dictionary) -> void:
+	var lc := _run_colour(r)
+	var dir := str(r.get("dir", entry.get("dir", "")))
+	var info := [dir, str(r.get("title", entry.get("title", "?"))).left(1).to_upper(), lc]
+	var cst := _fade.touch("cover", info)
+	var ck := Fader.ease_out(cst.t)
+	if ck < 1.0:
+		_cover_art(cst.prev, 1.0)
+	_cover_art(info, ck)
+	UI.outline(self, UI.cut_panel_pts(COVER), Color(Palette.PRINT_INK, 0.22), 1.0)
+
+
+## a cover (or its course-colour stand-in with the title's first letter) at `a` alpha
+func _cover_art(info: Array, a: float) -> void:
+	var pts := UI.cut_panel_pts(COVER)
+	var cv = browser.cover_for(str(info[0])) if browser and str(info[0]) != "" else null
 	if cv:
-		draw_texture_rect_region(cv[0], rect, UI.cover_square(cv[0]), Color(1, 1, 1, a))
+		UI.cover_poly(self, pts, COVER, cv[0], Color(1, 1, 1, a))
 	else:
-		UI.fade_v(self, rect, Color(info[2], 0.6 * a), Color(Palette.bg, a))
-		UI.text(self, info[1], rect.get_center() + Vector2(0, rect.size.y * 0.18), int(rect.size.y * 0.55), Color(Palette.paper, 0.8 * a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.fill(self, pts, Color(info[2], a))
+		UI.text(self, str(info[1]), COVER.get_center() + Vector2(0, 52), 150, Color(Palette.PRINT_INK, 0.85 * a), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## the result: the verb and the course small, the GOOD share as the hero, on the course colour
+func _draw_slab(r: Dictionary) -> void:
+	var ink := Palette.PRINT_INK
+	var lc := _run_colour(r)
+	var pts := UI.cut_panel_pts(SLAB)
+	UI.fill(self, pts, lc)
+	UI.halftone_in(self, pts, 13.0, 6.5, Vector3(0.05, 0.0002, 0.0034), Palette.ink_tinted(lc))
+	var course := str(r.get("course", course_name)).to_upper()
+	var level := str(r.level) if r.has("level") else "%.0f" % _entry_level()
+	var lamp := History.lamp_of(r) if not r.is_empty() else 0
+	var forfeit: bool = r.get("forfeit", false) if not r.is_empty() else false
+	var grade: String = "NO RUN YET" if r.is_empty() else "LEFT EARLY" if forfeit else History.LAMP_NAMES[lamp]
+	var lamp_col: Color = Color(ink, 0.35) if forfeit or r.is_empty() else Browser.LAMP_COL[lamp]
+	draw_rect(Rect2(670, 18, 4, 14), lamp_col)
+	_fade.text(self, "grade", "%s  ★%s   ·   %s" % [course, level, grade], Vector2(682, 32), 12, ink, UI.CAPS)
+	UI.text(self, "RUNS PLAYED" if r.is_empty() else "GOOD SHARE", Vector2(SLAB.end.x - 34, 32), 12, Color(ink, 0.72), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	var pct := "%.1f%%" % (_d.fg * 100.0) if not r.is_empty() else "0"
+	var hs := UI.HERO
+	var avail := SLAB.size.x - 72.0
+	var wd := UI.tw(pct, hs, UI.NUM)
+	if wd > avail:
+		hs = maxi(24, int(hs * avail / wd))
+	UI.text(self, pct, Vector2(670, 230), hs, ink, UI.NUM)
+
+
+## the title as drawn: line 0 and line 1 (empty when there is one line), each cut to the title column
+func _title_lines(r: Dictionary) -> Array:
+	var lines := UI.wrap(str(r.get("title", entry.get("title", "Progress"))), TITLE_W, 52, UI.BOLD)
+	if lines.is_empty():
+		return ["", ""]
+	# a title with no spaces to break on is cut like line 1 is, or it would run out of the paper
+	return [UI.fit(lines[0], TITLE_W, 52, UI.BOLD), UI.fit(" ".join(lines.slice(1)), TITLE_W, 52, UI.BOLD) if lines.size() > 1 else ""]
+
+
+## the date, run index, song title and tags
+func _draw_title(r: Dictionary) -> void:
+	var ink := Palette.PRINT_INK
+	var grey := Color(Palette.PRINT_INK, 0.62)
+	var when := ""
+	if not r.is_empty():
+		when = UI.stamp(r.t, true).to_upper()
+		if _is_transient(r):
+			when += "   ·   NOT SAVED"
+		_fade.text(self, "when", UI.fit("%s   ·   RUN %d OF %d" % [when, _sel + 1, _runs.size()], TITLE_W, 12, UI.CAPS),
+			Vector2(TITLE_X, 24), 12, grey, UI.CAPS)
+	else:
+		UI.text(self, "PROGRESS", Vector2(TITLE_X, 24), 12, grey, UI.CAPS)
+	var lines := _title_lines(r)
+	_fade.text(self, "title0", lines[0], Vector2(TITLE_X, 92), 52, ink, UI.BOLD)
+	if lines[1] != "":
+		_fade.text(self, "title1", lines[1], Vector2(TITLE_X, 154), 52, ink, UI.BOLD)
+	var artist := str(entry.get("sub", "")) if (r.is_empty() or str(entry.get("dir", "")) == str(r.dir)) else ""
+	_fade.text(self, "sub", UI.fit(artist, TITLE_W, 14), Vector2(TITLE_X, 178), 14, Color(ink, 0.7))
+	var cx := TITLE_X
+	var lc := _run_colour(r)
+	var tags: Array = []
+	if not r.is_empty():
+		tags.append(["%s  ★%s" % [str(r.course).to_upper(), r.level], lc])
+		if not is_equal_approx(float(r.get("speed", 1.0)), 1.0):
+			tags.append(["%s×" % ("%.2f" % float(r.speed)).trim_suffix("0"), grey])
+		if int(r.get("from", 1)) > 1 or int(r.get("to", 0)) > 0:
+			tags.append(["M%d–%s" % [int(r.from), str(int(r.to)) if int(r.get("to", 0)) > 0 else "END"], grey])
+		if History.layout_of(r) != History.DEFAULT_LAYOUT:
+			tags.append([History.layout_of(r).to_upper(), grey])
+		if r.get("autoplay", false):
+			tags.append(["AUTOPLAY", grey])
+	else:
+		tags.append(["%s  ★%.0f" % [course_name.to_upper(), _entry_level()], lc])
+	# one row of tags; with all five (course, speed, range, layout, autoplay) it wraps to a second
+	# row instead of running into the result slab
+	var cy := 190.0
+	for t in tags:
+		var w := UI.tw(t[0], 12, UI.CAPS) + 26.0
+		if cx > TITLE_X and cx + w > SLAB.position.x - 12.0:
+			cx = TITLE_X
+			cy += 26.0
+		cx = _tag(cx, cy, t[0], t[1])
+
+
+## the run's other numbers, small, around the hero
+func _draw_facts(r: Dictionary) -> void:
+	var ink := Palette.PRINT_INK
+	var grey := Color(Palette.PRINT_INK, 0.62)
+	var lc := _run_colour(r)
+	# score and how it compares with your best
+	UI.text(self, "SCORE", Vector2(24, 310), 12, grey, UI.CAPS)
+	UI.text(self, UI.grouped(roundi(_d.score)), Vector2(24, 356), 52, ink, UI.NUM)
+	if _cmp_t != float(r.t):
+		_cmp_t = float(r.t)
+		_cmp_best = History.best_before(r) if not r.is_empty() else -1
+	var score := int(r.get("score", 0))
+	var cmp := ""
+	var cmp_col := grey
+	if r.is_empty():
+		cmp = ""
+	elif r.get("autoplay", false):
+		cmp = "AUTOPLAY  ·  NOT SAVED"
+	elif r.get("forfeit", false):
+		cmp = "THE RUN WAS NOT FINISHED"
+	elif _cmp_best < 0:
+		cmp = "FIRST RUN OF THIS KIND"
+	elif score > _cmp_best:
+		cmp = "NEW BEST   +%s   (WAS %s)" % [UI.grouped(score - _cmp_best), UI.grouped(_cmp_best)]
+		cmp_col = lc
+	else:
+		cmp = "BEST %s   (%s)" % [UI.grouped(_cmp_best), UI.grouped(score - _cmp_best)]
+	_fade.text(self, "cmp", cmp, Vector2(24, 378), 12, cmp_col, UI.CAPS)
+	# the accuracy ring: GOOD / OK / BAD, coloured as the judgements are
+	var rc := Vector2(392, 348)
+	draw_arc(rc, 36.0, 0.0, TAU, 64, Color(ink, 0.12), 9.0, true)
+	UI.ring(self, rc, 36.0, 9.0, [[_d.fg, Player.JUDGE_COL.good], [_d.fo, Player.JUDGE_COL.ok], [_d.fb, Player.JUDGE_COL.bad]], 1.0, 2.5)
+	UI.text(self, "%.1f%%" % (_d.fg * 100.0), rc + Vector2(0, 5), 14, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.text(self, "GOOD", rc + Vector2(0, 20), 10, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	var counts := [["GOOD", _d.good, Player.JUDGE_COL.good], ["OK", _d.ok, Player.JUDGE_COL.ok], ["BAD", _d.bad, Player.JUDGE_COL.bad]]
+	for i in 3:
+		var yb := 324.0 + i * 28.0
+		draw_rect(Rect2(448, yb - 13, 3, 16), counts[i][2])
+		UI.text(self, counts[i][0], Vector2(458, yb), 12, grey, UI.CAPS)
+		UI.text(self, str(roundi(counts[i][1])), Vector2(610, yb), 14, ink, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+	# alternation: clean share and the slips in it, as a bar
+	UI.text(self, "ALTERNATION", Vector2(644, 310), 12, grey, UI.CAPS)
+	var alt_on: bool = not r.is_empty() and History.is_alternating(History.layout_of(r))
+	if alt_on:
+		var checked := int(r.get("checked", 0))
+		UI.text(self, "%.1f%%" % _d.clean if checked > 0 else "–", Vector2(644, 332), 14, ink, UI.NUM)
+		var bar := Rect2(644, 342, 128, 4)
+		draw_rect(bar, Color(ink, 0.14))
+		if checked > 0:
+			draw_rect(Rect2(bar.position.x, bar.position.y, bar.size.x, bar.size.y), Color(lc, 0.9))
+			var sw: float = bar.size.x * _d.slips / maxf(1.0, _d.checked)
+			draw_rect(Rect2(bar.end.x - sw, bar.position.y, sw, bar.size.y), Hud.SLIP_COL)
+		UI.text(self, "%d SLIPS IN %d NOTES" % [roundi(_d.slips), checked], Vector2(644, 360), 10, grey, UI.CAPS)
+	else:
+		UI.text(self, "NOT SCORED ON %s" % History.layout_of(r).to_upper(), Vector2(644, 332), 10, grey, UI.CAPS)
+	# timing: where the hits landed, early to late, the GOOD window shaded
+	UI.text(self, "TIMING", Vector2(812, 310), 12, grey, UI.CAPS)
+	var has_hits := int(r.get("hits", 0)) >= History.MIN_JUDGED
+	if has_hits:
+		UI.text(self, "%.1f MS %s  ·  ±%.1f" % [absf(_d.mean), "LATE" if _d.mean >= 0.0 else "EARLY", _d.sd],
+			Vector2(1084, 310), 10, ink, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	var hrect := Rect2(812, 318, 272, 54)
+	var base := hrect.end.y
+	var top := hrect.position.y
+	var cx := hrect.get_center().x
+	var half := History.HIST_RANGE
+	var good_w: float = Player.WIN.good / half * hrect.size.x / 2.0
+	draw_rect(Rect2(cx - good_w, top, good_w * 2.0, base - top), Color(Player.JUDGE_COL.good, 0.12))
+	var peak := 1.0
+	for v in _hist_d:
+		peak = maxf(peak, v)
+	var bw := hrect.size.x / History.HIST_BINS
+	var has_hist: bool = r.get("hist") is Array
+	if has_hist:
+		for i in History.HIST_BINS:
+			if _hist_d[i] < 0.05:
+				continue
+			var h := _hist_d[i] / peak * (base - top - 2.0)
+			var mid := (i + 0.5) / History.HIST_BINS * 2.0 * half - half
+			var col: Color = Player.JUDGE_COL.good if absf(mid) <= Player.WIN.good else Player.JUDGE_COL.ok
+			draw_rect(Rect2(hrect.position.x + i * bw + 0.5, base - h, maxf(1.0, bw - 1.0), h), Color(col, 0.9))
+	elif has_hits:  # an older run: no per-hit record, only the average and the spread
+		var sdw: float = clampf(_d.sd / 1000.0 / half, 0.0, 1.0) * hrect.size.x / 2.0
+		var mx := cx + clampf(_d.mean / 1000.0 / half, -1.0, 1.0) * hrect.size.x / 2.0
+		draw_rect(Rect2(mx - sdw, base - 22.0, sdw * 2.0, 22.0), Color(lc, 0.4))
+		UI.text(self, "SAVED WITHOUT PER-HIT TIMES", Vector2(cx, top + 12.0), 9, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	draw_line(Vector2(hrect.position.x, base), Vector2(hrect.end.x, base), Color(ink, 0.3), 1.0)
+	draw_line(Vector2(cx, top), Vector2(cx, base + 3.0), Color(ink, 0.45), 1.0)
+	if has_hits:
+		var mx2 := cx + clampf(_d.mean / 1000.0 / half, -1.0, 1.0) * hrect.size.x / 2.0
+		draw_colored_polygon(PackedVector2Array([Vector2(mx2 - 4.0, top - 4.0), Vector2(mx2 + 4.0, top - 4.0), Vector2(mx2, top + 2.0)]), ink)
+	UI.text(self, "◂ FAST", Vector2(hrect.position.x, 384), 10, Color(grey, 0.85), UI.CAPS)
+	UI.text(self, "SLOW ▸", Vector2(hrect.end.x, 384), 10, Color(grey, 0.85), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	# the small numbers at the paper's right edge: a label and its value on one line
+	var small := [["GAUGE", "%.0f%%" % _d.gauge], ["MAX COMBO", str(roundi(_d.combo))], ["DRUMROLL", str(roundi(_d.drum))]]
+	if str(r.get("route", "")) != "":
+		small.append(["BRANCHES", str(r.route)])
+	for i in small.size():
+		var sy := 316.0 + i * 18.0
+		UI.text(self, small[i][0], Vector2(1104, sy), 9, grey, UI.CAPS)
+		UI.text(self, small[i][1], Vector2(1212, sy), 14, ink, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## the row's title: the measure range, and "nothing went wrong" only when the run has measures to be wrong in
+func _miss_head(r: Dictionary) -> String:
+	var n := _miss_d.size()
+	var head := "WHERE IT WENT WRONG"
+	if n > 0:
+		head += "   ·   M%d–%d" % [int(r.get("from", 1)), int(r.get("from", 1)) + maxi(0, n - 1)]
+	if n > 0 and not r.is_empty() and History.worst_measures(r, 3).is_empty():
+		head += "   ·   NOTHING WENT WRONG"
+	return head
+
+
+## the worst measures as tags that fit, the worst first and the whole row right-aligned to the paper's margin:
+## [[x, text, colour]] — counted from the worst, so the worst measure is never the one dropped
+func _miss_tags(r: Dictionary) -> Array:
+	var labels: Array = []
+	if not r.is_empty():
+		for wst in History.worst_measures(r, 3):
+			var parts := []
+			if wst.bad:
+				parts.append("%d BAD" % wst.bad)
+			if wst.ok:
+				parts.append("%d OK" % wst.ok)
+			if wst.slip:
+				parts.append("%d SLIP" % wst.slip)
+			labels.append(["M%d  %s" % [wst.m, " · ".join(parts)], Hud.BAD_COL if wst.bad > 0 else Color(Palette.PRINT_INK, 0.62)])
+	var widths: Array = labels.map(func(l): return UI.tw(l[0], 12, UI.CAPS) + 26.0)
+	var used := 0.0
+	var fit := 0
+	for i in labels.size():
+		var w: float = widths[i] + (8.0 if fit > 0 else 0.0)
+		if 1212.0 - used - w < 700.0:
+			break
+		used += w
+		fit += 1
+	var out: Array = []
+	var tx := 1212.0
+	for i in fit:
+		tx -= widths[i]
+		out.append([tx, labels[i][0], labels[i][1]])
+		tx -= 8.0
+	return out
+
+
+## the run from start to end, a cell a measure: brighter = more went wrong; the worst measures as tags
+func _draw_miss(r: Dictionary) -> void:
+	var ink := Palette.PRINT_INK
+	var grey := Color(Palette.PRINT_INK, 0.62)
+	var lc := _run_colour(r)
+	var n := _miss_d.size()
+	var bar := Rect2(24, 268, 1188, 16)
+	draw_rect(bar, Color(ink, 0.07))
+	UI.text(self, _miss_head(r), Vector2(24, 258), 12, grey, UI.CAPS)
+	for t in _miss_tags(r):
+		_tag(t[0], 244.0, t[1], t[2])
+	if n == 0:
+		UI.text(self, "NO MEASURE DATA FOR THIS RUN", Vector2(bar.get_center().x, 279), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var top := 0.0001
+		for v in _miss_d:
+			top = maxf(top, v)
+		var cw := bar.size.x / n
+		for k in n:
+			if _miss_d[k] < 0.0:
+				continue
+			var t := pow(clampf(_miss_d[k] / top, 0.0, 1.0), 0.75)
+			draw_rect(Rect2(bar.position.x + k * cw, bar.position.y, maxf(1.0, cw - (1.0 if cw >= 4.0 else 0.0)), bar.size.y), Color(ink, 0.12).lerp(lc, t))
+	draw_rect(bar, Color(ink, 0.3), false, 1.0)
 
 
 func _is_transient(r: Dictionary) -> bool:
 	return not _transient.is_empty() and float(r.t) == float(_transient.t)
 
 
-func _draw_run() -> void:
-	var r := _cur()
-	if _d.is_empty():  # the first frame, before _process has run
-		_ease_run(0.0)
-	var x0 := LEFT_X
-	var w := LEFT_W
-	var paper := Palette.paper
-	var mist := Palette.mist
-	var lc := Browser.level_color(float(r.get("level", 7)))
-	var when := UI.stamp(r.t, true).to_upper() + ("   ·   NOT SAVED" if _is_transient(r) else "")
-	_fade.text(self, "when", when, Vector2(x0, 44), 10, mist, UI.CAPS)
-	UI.text(self, "RUN %d OF %d" % [_sel + 1, _runs.size()], Vector2(x0 + w, 44), 10, mist, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	# cover, title, tags
-	var cov := Rect2(x0, 58.0, 86.0, 86.0)
-	var info := [str(r.dir), str(r.title).left(1).to_upper(), lc]
-	var cst := _fade.touch("cover", info)
-	var ck := Fader.ease_out(cst.t)
-	UI.shadow(self, cov, 10.0, 0.6)
-	if ck < 1.0:
-		_cover_art(cst.prev, cov, 1.0)
-	_cover_art(info, cov, ck)
-	draw_rect(cov, Color(1, 1, 1, 0.22), false, 1.0)
-	UI.brackets(self, cov, Color(lc.lightened(0.2), 0.9), 8.0, 5.0, 1.5)
-	var tx := x0 + 106.0
-	var tw := w - 106.0
-	_fade.text(self, "title", UI.fit(str(r.title), tw, 22, UI.BOLD), Vector2(tx, 84), 22, paper, UI.BOLD)
-	_fade.text(self, "sub", UI.fit(str(entry.get("sub", "")) if str(entry.get("dir", "")) == str(r.dir) else "", tw, 13), Vector2(tx, 106), 13, Color(mist, 0.95))
-	var cx := tx
-	cx = UI.chip(self, "%s  ★%s" % [str(r.course).to_upper(), r.level], cx, 118.0, lc)
-	if not is_equal_approx(float(r.get("speed", 1.0)), 1.0):
-		cx = UI.chip(self, "%s×" % ("%.2f" % float(r.speed)).trim_suffix("0"), cx, 118.0, Palette.accent)
-	if int(r.get("from", 1)) > 1 or int(r.get("to", 0)) > 0:
-		cx = UI.chip(self, "M%d–%s" % [int(r.from), str(int(r.to)) if int(r.get("to", 0)) > 0 else "END"], cx, 118.0, Palette.accent)
-	if History.layout_of(r) != History.DEFAULT_LAYOUT:
-		cx = UI.chip(self, History.layout_of(r).to_upper(), cx, 118.0, Palette.accent)
-	if r.get("autoplay", false):
-		cx = UI.chip(self, "AUTOPLAY", cx, 118.0, mist)
-	# verdict and score
-	var lamp := History.lamp_of(r)
-	var forfeit: bool = r.get("forfeit", false)
-	var lamp_col: Color = Color(mist, 0.9) if forfeit else Browser.LAMP_COL[lamp]
-	_fade.text(self, "lamp", "LEFT EARLY" if forfeit else History.LAMP_NAMES[lamp], Vector2(x0, 196), 34, lamp_col, UI.NUM)
-	UI.text(self, "SCORE", Vector2(x0, 224), 10, mist, UI.CAPS)
-	UI.text(self, UI.grouped(roundi(_d.score)), Vector2(x0, 272), 54, paper, UI.NUM)
-	if _cmp_t != float(r.t):
-		_cmp_t = float(r.t)
-		_cmp_best = History.best_before(r)
-	var score := int(r.score)
-	var cmp := ""
-	var cmp_col := mist
-	if r.get("autoplay", false):
-		cmp = "AUTOPLAY  ·  NOT SAVED"
-	elif forfeit:
-		cmp = "THE RUN WAS NOT FINISHED"
-	elif _cmp_best < 0:
-		cmp = "FIRST RUN OF THIS KIND"
-	elif score > _cmp_best:
-		cmp = "NEW BEST   +%s   (WAS %s)" % [UI.grouped(score - _cmp_best), UI.grouped(_cmp_best)]
-		cmp_col = Palette.accent
-	else:
-		cmp = "BEST %s   (%s)" % [UI.grouped(_cmp_best), UI.grouped(score - _cmp_best)]
-	_fade.text(self, "cmp", cmp, Vector2(x0, 294), 10, cmp_col, UI.CAPS)
-	# the accuracy ring and the counts
-	var rc := Vector2(x0 + 52.0, 366.0)
-	UI.ring(self, rc, 41.0, 10.0, [[_d.fg, Player.JUDGE_COL.good], [_d.fo, Player.JUDGE_COL.ok], [_d.fb, Player.JUDGE_COL.bad]], 1.0, 2.5)
-	UI.text(self, "%.1f%%" % (_d.fg * 100.0), rc + Vector2(0, 7), 17, paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
-	UI.text(self, "GOOD", rc + Vector2(0, 22), 8, mist, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-	var counts := [["GOOD", _d.good, Player.JUDGE_COL.good], ["OK", _d.ok, Player.JUDGE_COL.ok], ["BAD", _d.bad, Player.JUDGE_COL.bad]]
-	for i in 3:
-		var yb := 342.0 + i * 28.0
-		draw_rect(Rect2(x0 + 128.0, yb - 18.0, 3, 22), counts[i][2])
-		UI.text(self, counts[i][0], Vector2(x0 + 142.0, yb - 3.0), 10, mist, UI.CAPS)
-		UI.text(self, str(roundi(counts[i][1])), Vector2(x0 + w, yb + 3.0), 22, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
-	_draw_timing(r, x0, 424.0, w)
-	_draw_alternation(r, x0, 540.0, w)
-	_draw_miss_map(r, x0, 622.0, w)
+# ---- the band: progress ----
+
+## the strip's legend: what a cell is, which way is worse, and how many runs have the data for it
+func _strip_legend() -> String:
+	return "start to end of the song  ·  brighter = worse  ·  %d run%s with measure data" % [spots.runs.size(), "" if spots.runs.size() == 1 else "s"]
 
 
-## where the hits landed, early to late (a histogram when the run has one), the GOOD window shaded
-func _draw_timing(r: Dictionary, x: float, y: float, w: float) -> void:
-	var mist := Palette.mist
-	UI.text(self, "TIMING", Vector2(x, y), 10, mist, UI.CAPS)
-	var has_hits := int(r.get("hits", 0)) >= History.MIN_JUDGED
-	if has_hits:
-		var late := "LATE" if _d.mean >= 0.0 else "EARLY"
-		UI.text(self, "%.1f MS %s  ·  ±%.1f" % [absf(_d.mean), late, _d.sd], Vector2(x + w, y), 10, Palette.paper, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	var base := y + 80.0
-	var top := y + 14.0
-	var cx := x + w / 2.0
-	var half := History.HIST_RANGE
-	var good_w: float = Player.WIN.good / half * w / 2.0
-	draw_rect(Rect2(cx - good_w, top, good_w * 2.0, base - top), Color(Player.JUDGE_COL.good, 0.1))
-	var peak := 1.0
-	for v in _hist_d:
-		peak = maxf(peak, v)
-	var bw := w / History.HIST_BINS
-	var has_hist: bool = r.get("hist") is Array
-	if has_hist:
-		for i in History.HIST_BINS:
-			if _hist_d[i] < 0.05:
-				continue
-			var h := _hist_d[i] / peak * (base - top - 4.0)
-			var mid := (i + 0.5) / History.HIST_BINS * 2.0 * half - half
-			var col: Color = Player.JUDGE_COL.good if absf(mid) <= Player.WIN.good else Player.JUDGE_COL.ok
-			draw_rect(Rect2(x + i * bw + 1.0, base - h, bw - 2.0, h), Color(col, 0.9))
-	elif has_hits:  # an older run: no per-hit record, only the average and the spread
-		var sdw: float = clampf(_d.sd / 1000.0 / half, 0.0, 1.0) * w / 2.0
-		var mx := cx + clampf(_d.mean / 1000.0 / half, -1.0, 1.0) * w / 2.0
-		draw_rect(Rect2(mx - sdw, base - 30.0, sdw * 2.0, 30.0), Color(Palette.accent, 0.35))
-		UI.text(self, "THIS RUN WAS SAVED WITHOUT PER-HIT TIMES", Vector2(cx, top + 12.0), 9, Color(mist, 0.8), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-	draw_line(Vector2(x, base), Vector2(x + w, base), Color(1, 1, 1, 0.25), 1.0)
-	draw_line(Vector2(cx, top), Vector2(cx, base + 3.0), Color(Palette.paper, 0.5), 1.0)
-	if has_hits:
-		var mx2 := cx + clampf(_d.mean / 1000.0 / half, -1.0, 1.0) * w / 2.0
-		draw_colored_polygon(PackedVector2Array([Vector2(mx2 - 5.0, top - 5.0), Vector2(mx2 + 5.0, top - 5.0), Vector2(mx2, top + 2.0)]), Palette.paper)
-	UI.text(self, "◂ FAST", Vector2(x, base + 16.0), 9, Color(mist, 0.8), UI.CAPS)
-	UI.text(self, "SLOW ▸", Vector2(x + w, base + 16.0), 9, Color(mist, 0.8), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+func _draw_band() -> void:
+	UI.ink_band(self, BAND, Palette.PRINT_INK)
+	_draw_band_header()
+	_draw_tiles(24.0, 442.0, 666.0)
+	_draw_chart(METRICS[metric], CHART)
+	# where you miss: the title row and its kind tabs, then the strip itself
+	var head := "WHERE YOU MISS"
+	if _runs.size() > 1:
+		head += "   ·   %s – %s" % [UI.stamp(_runs[0].t).to_upper(), UI.stamp(_runs[-1].t).to_upper()]
+	UI.text(self, UI.fit(head, 300.0, 12, UI.CAPS), Vector2(706, 452), 12, Palette.PRINT_PAPER, UI.CAPS)
+	UI.text(self, UI.fit(_strip_legend(), 506.0, 9, UI.CAPS), Vector2(706, 468), 9, Palette.PRINT_GREY, UI.CAPS)
+	_seg(1212.0, 442.0, ["MISSED", "NOT GOOD", "SLIPS"], miss_kind, "miss", 10)
+	spots.visible = true
+	spots.position = _pg(Vector2(706, 478))
+	spots.size = Vector2(506, 178)
+	spots.highlight_t = _sel_t
+	_hover = _hover_index()
 
 
-func _draw_alternation(r: Dictionary, x: float, y: float, w: float) -> void:
-	var mist := Palette.mist
-	var paper := Palette.paper
-	UI.text(self, "ALTERNATION", Vector2(x, y), 10, mist, UI.CAPS)
-	var checked := int(r.get("checked", 0))
-	UI.text(self, "%.1f%%" % _d.clean if checked > 0 else "–", Vector2(x, y + 34.0), 28, paper, UI.NUM)
-	var alt_line := "%d SLIPS IN %d NOTES" % [roundi(_d.slips), roundi(_d.checked)]
-	if not History.is_alternating(History.layout_of(r)):
-		alt_line = "NOT SCORED ON %s" % History.layout_of(r).to_upper()
-	UI.text(self, alt_line, Vector2(x, y + 52.0), 9, mist, UI.CAPS)
-	var bar := Rect2(x, y + 60.0, 190.0, 5.0)
-	draw_rect(bar, Color(1, 1, 1, 0.1))
-	if checked > 0:
-		draw_rect(bar, Color(Palette.accent, 0.9))
-		var sw: float = bar.size.x * _d.slips / maxf(1.0, _d.checked)
-		draw_rect(Rect2(bar.end.x - sw, bar.position.y, sw, bar.size.y), Hud.SLIP_COL)
-	var stats := [["MAX COMBO", str(roundi(_d.combo))], ["DRUMROLL", str(roundi(_d.drum))], ["GAUGE", "%.0f%%" % _d.gauge]]
-	if str(r.get("route", "")) != "":
-		stats.append(["BRANCHES", str(r.route)])
-	for i in stats.size():
-		var cx := x + 222.0 + (i % 2) * 88.0
-		var cy := y + 12.0 + (i / 2) * 36.0
-		UI.text(self, stats[i][1], Vector2(cx, cy + 18.0), 18, paper, UI.NUM)
-		UI.text(self, stats[i][0], Vector2(cx, cy + 32.0), 8, mist, UI.CAPS)
+func _draw_band_empty() -> void:
+	UI.ink_band(self, BAND, Palette.PRINT_INK)
+	_draw_band_header()
+	# the frames the data would fill: the page keeps its shape, honest about the empty paper
+	var chart := CHART
+	UI.outline(self, UI.cut_panel_pts(chart), Color(1, 1, 1, 0.14), 1.0)
+	UI.text(self, "NO RUNS TO CHART YET", Vector2(chart.get_center().x, chart.get_center().y - 2), 12, Palette.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.text(self, "play a song and its results are saved here", Vector2(chart.get_center().x, chart.get_center().y + 16), 11, Palette.PRINT_GREY, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
+	var box := Rect2(706, 442, 506, 214)
+	UI.outline(self, UI.cut_panel_pts(box), Color(1, 1, 1, 0.14), 1.0)
+	UI.text(self, "NO RUNS TO PLOT YET", Vector2(box.get_center().x, box.get_center().y), 12, Palette.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 
 
-## the run from start to end, a cell a measure: brighter = more went wrong; its worst measures as tags
-func _draw_miss_map(r: Dictionary, x: float, y: float, w: float) -> void:
-	var mist := Palette.mist
-	UI.text(self, "WHERE IT WENT WRONG", Vector2(x, y), 10, mist, UI.CAPS)
-	var n := _miss_d.size()
-	var bar := Rect2(x, y + 10.0, w, 16.0)
-	draw_rect(bar, Color(0, 0, 0, 0.3))
-	if n == 0:
-		UI.text(self, "NO MEASURE DATA FOR THIS RUN", Vector2(x + w / 2.0, y + 22.0), 9, Color(mist, 0.8), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-		return
-	var top := 0.0001
-	for v in _miss_d:
-		top = maxf(top, v)
-	var cw := w / n
-	for k in n:
-		if _miss_d[k] < 0.0:
-			continue
-		var t := pow(clampf(_miss_d[k] / top, 0.0, 1.0), 0.75)
-		draw_rect(Rect2(x + k * cw, bar.position.y, maxf(1.0, cw - (1.0 if cw >= 4.0 else 0.0)), bar.size.y), Palette.plate_on.lerp(Palette.accent, t))
-	draw_rect(bar, Color(1, 1, 1, 0.12), false, 1.0)
-	var m0: int = int(r.get("from", 1))
-	var m1: int = m0 + n - 1
-	var worst := History.worst_measures(r, 3)
-	var wx := x
-	if worst.is_empty():
-		UI.text(self, "NOTHING WENT WRONG", Vector2(x, y + 48.0), 9, Palette.accent, UI.CAPS)
-	for wst in worst:
-		var parts := []
-		if wst.bad:
-			parts.append("%d BAD" % wst.bad)
-		if wst.ok:
-			parts.append("%d OK" % wst.ok)
-		if wst.slip:
-			parts.append("%d SLIP" % wst.slip)
-		var label := "M%d  %s" % [wst.m, " · ".join(parts)]
-		if wx + UI.tw(label, 11, UI.CAPS) + 22.0 > x + w:
-			break
-		wx = UI.chip(self, label, wx, y + 34.0, Palette.mist if wst.bad == 0 else Hud.BAD_COL)
-	UI.text(self, "M%d" % m0, Vector2(x, y + 66.0), 8, Color(mist, 0.7), UI.CAPS)
-	UI.text(self, "M%d" % m1, Vector2(x + w, y + 66.0), 8, Color(mist, 0.7), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-
-
-# ---- the right side: progress
-
-func _draw_right_header(W: float) -> void:
-	var right := W - 28.0
-	var x := right
-	x = _seg(x, 24.0, ["Last 30", "Last 100", "All"], window_i, "window") - 12.0
-	x = _seg(x, 24.0, ["This chart", "All songs"], 0 if scope_chart and not entry.is_empty() else 1, "scope")
-	UI.text(self, "PROGRESS", Vector2(RIGHT_X, 44), 11, Palette.accent, UI.CAPS)
+func _draw_band_header() -> void:
+	var paper := Palette.PRINT_PAPER
+	var grey := Palette.PRINT_GREY
+	UI.text(self, "PROGRESS", Vector2(24, 433), 12, paper, UI.CAPS)
+	var right := 1212.0
+	var kw := UI.tw("KEYS  %s" % layout.to_upper(), 10, UI.CAPS) + 20.0
+	_layout_button(right, 420.0)
+	right -= kw + 14.0
+	right = _toggle(right, 420.0, "left-early", show_forfeit, "forfeit")
+	right = _toggle(right, 420.0, "practice", show_partial, "partial")
+	right -= 8.0
+	_rule(right, 424.0, 12.0)
+	right -= 12.0
+	right = _seg(right, 420.0, ["LAST 30", "LAST 100", "ALL"], window_i, "window")
+	right -= 8.0
+	_rule(right, 424.0, 12.0)
+	right -= 12.0
+	right = _seg(right, 420.0, ["THIS CHART", "ALL SONGS"], 0 if scope_chart and not entry.is_empty() else 1, "scope")
 	var what := "ALL SONGS"
 	if scope_chart and not entry.is_empty():
 		what = ("%s  ·  %s" % [entry.get("title", "?"), course_name]).to_upper()
-	var info := "%d run%s" % [_count_all, "" if _count_all == 1 else "s"]
+	var info := "%d RUN%s" % [_count_all, "" if _count_all == 1 else "S"]
 	if _runs.size() < _count_all:
-		info += " (last %d shown)" % _runs.size()
+		info += "  (LAST %d SHOWN)" % _runs.size()
 	if _runs.size():
 		var best := 0
 		for r in _runs:
 			if not r.get("forfeit", false):
 				best = maxi(best, int(r.score))
-		info += "  ·  %s to %s  ·  best %s" % [UI.stamp(_runs[0].t), UI.stamp(_runs[-1].t), UI.grouped(best)]
-	UI.text(self, UI.fit("%s   ·   %s" % [what, info], x - RIGHT_X - 100.0 - 16.0, 12), Vector2(RIGHT_X + 84.0, 44), 12, Palette.mist)
-	var tx := right
-	tx = _toggle(tx, 64.0, "left-early runs", show_forfeit, "forfeit") - 12.0
-	_toggle(tx, 64.0, "practice runs", show_partial, "partial")
-	_layout_button(RIGHT_X, 60.0)
+		info += "  ·  BEST %s" % UI.grouped(best)
+	var x := 24.0 + UI.tw("PROGRESS  ", 12, UI.CAPS)
+	UI.text(self, UI.fit("%s   ·   %s" % [what, info], right - x - 16.0, 12), Vector2(x, 433), 12, grey)
 
 
-func _draw_right(W: float, H: float) -> void:
-	_draw_right_header(W)
-	var rw := W - 28.0 - RIGHT_X
-	_draw_tiles(RIGHT_X, 90.0, rw)
-	var chart := Rect2(RIGHT_X, 180.0, rw, 236.0)
-	_draw_chart(METRICS[metric], chart)
-	# the miss map: its title row, then the map
-	var ly := 428.0
-	UI.text(self, "Where you miss", Vector2(RIGHT_X, ly + 18.0), 16, Palette.paper)
-	var left := _seg(W - 28.0, ly, ["Missed", "Not GOOD", "Slips"], miss_kind, "miss")
-	UI.text(self, UI.fit("start to end of the song  ·  brighter = worse  ·  %d run%s with measure data" % [spots.runs.size(), "" if spots.runs.size() == 1 else "s"], left - RIGHT_X - 160.0 - 16.0, 12),
-		Vector2(RIGHT_X + 130.0, ly + 18.0), 12, Palette.mist)
-	spots.visible = true
-	spots.position = Vector2(RIGHT_X - 24.0, ly + 36.0)
-	spots.size = Vector2(rw + 48.0, H - FOOT_H - (ly + 36.0) - 4.0)
-	spots.highlight_t = _sel_t
-	_hover = _hover_index()
+## a hairline between two groups of tabs
+func _rule(x: float, y: float, h: float) -> void:
+	draw_line(Vector2(x, y), Vector2(x, y + h), Color(1, 1, 1, 0.18), 1.0)
 
 
-## five tiles, a measure each: its latest value, better or worse than before, a sparkline. A tile is a tab.
+## five tabs, a measure each: its latest value, better or worse than before, a sparkline. A tab is a click.
 func _draw_tiles(x0: float, y: float, w: float) -> void:
 	var gap := 8.0
 	var tw := (w - gap * (METRICS.size() - 1)) / METRICS.size()
+	var ink := Palette.PRINT_INK
+	var paper := Palette.PRINT_PAPER
+	var grey := Palette.PRINT_GREY
 	for i in METRICS.size():
 		var m: Dictionary = METRICS[i]
-		var r := Rect2(x0 + i * (tw + gap), y, tw, 78.0)
+		var r := Rect2(x0 + i * (tw + gap), y, tw, 56.0)
 		var on := i == metric
-		var hot := r.has_point(get_local_mouse_position())
-		UI.plate(self, r, Color(1, 1, 1, 0.1 if on else 0.07 if hot else 0.04), Color(1, 1, 1, 0.2 if on else 0.1), 8.0)
-		if on:
-			draw_rect(Rect2(r.position.x, r.end.y - 3, r.size.x, 3), Palette.accent)
-		_hits.append([r, "metric", i])
+		var pts := UI.cut_panel_pts(r)
+		var hot := not on and _poly_hot(pts)
+		UI.fill(self, pts, paper if on else Color(1, 1, 1, 0.06 if hot else 0.035))
+		UI.outline(self, pts, paper if on else Color(1, 1, 1, 0.16 if hot else 0.1), 1.0)
+		_hit(r, "metric", i, pts)  # its click follows the lean too
 		var vals := _tile_values(m)
 		var last := NAN
 		for k in range(vals.size() - 1, -1, -1):
 			if not is_nan(vals[k]):
 				last = vals[k]
 				break
-		UI.text(self, m.title, Vector2(r.position.x + 12, r.position.y + 20), 12, Palette.paper if on else Palette.mist)
+		UI.text(self, UI.fit(m.title.to_upper(), tw - 14.0, 11, UI.CAPS), Vector2(r.position.x + 10, r.position.y + 16), 11, ink if on else grey, UI.CAPS)
 		var fmt: Callable = m.get("tile_fmt", m.fmt)
-		UI.text(self, fmt.call(last) if not is_nan(last) else "–", Vector2(r.position.x + 12, r.position.y + 48), 22, Palette.accent if on else Palette.paper, UI.NUM)
+		UI.text(self, fmt.call(last) if not is_nan(last) else "–", Vector2(r.position.x + 10, r.position.y + 38), 14, ink if on else paper, UI.NUM)
 		var v := _verdict(m, _trend(vals))
-		UI.text(self, v.arrow + v.word, Vector2(r.position.x + 12, r.position.y + 68), 11, v.col)
-		_sparkline(Rect2(r.end.x - 58, r.position.y + 10, 46, 22), _rolling(vals), Palette.accent if on else Palette.mist)
+		UI.text(self, _tile_word(v, tw), Vector2(r.position.x + 10, r.position.y + 51), 10, v.col if not on else ink, UI.CAPS)
+		_sparkline(Rect2(r.end.x - 42, r.position.y + 40, 32, 12), _rolling(vals), ink if on else Palette.PRINT_GREY)
+
+
+## a tab's verdict line, cut to the space left of its sparkline ("few runs" is the longest of the words)
+func _tile_word(v: Dictionary, tw: float) -> String:
+	return UI.fit(v.arrow + v.word, tw - 58.0, 10, UI.CAPS)
 
 
 func _sparkline(r: Rect2, v: PackedFloat32Array, col: Color) -> void:
@@ -818,8 +1036,8 @@ func _sparkline(r: Rect2, v: PackedFloat32Array, col: Color) -> void:
 		if not is_nan(v[i]):
 			pts.append(Vector2(r.position.x + r.size.x * i / (v.size() - 1), r.end.y - (v[i] - lo) / (hi - lo) * r.size.y))
 	if pts.size() >= 2:
-		draw_polyline(pts, col, 1.5, true)
-		draw_circle(pts[-1], 2.5, col)
+		draw_polyline(pts, col, 1.3, true)
+		draw_circle(pts[-1], 2.0, col)
 
 
 ## x of run i inside a plot
@@ -831,7 +1049,7 @@ func _x_of(i: int, plot: Rect2) -> float:
 func _hover_index() -> int:
 	if _plot.size == Vector2.ZERO:
 		return -1
-	var m := get_local_mouse_position()
+	var m := _mouse_local()
 	if not Rect2(_plot.position.x - 12, _plot.position.y - 6, _plot.size.x + 24, _plot.size.y + 12).has_point(m):
 		return -1
 	var n := _runs.size()
@@ -850,27 +1068,41 @@ func _tick(m: Dictionary, v: float) -> String:
 	return m.fmt.call(v)
 
 
+## where the chart panel's right edge is at y (poster coordinates): it leans back toward its foot, so what is
+## drawn inside stops short of it
+func _chart_right(y: float) -> float:
+	return CHART.end.x - UI.SLANT * (y - CHART.position.y)
+
+
 func _draw_chart(m: Dictionary, rect: Rect2) -> void:
-	UI.plate(self, rect, Color(Palette.bg.darkened(0.3), 0.55), Color(1, 1, 1, 0.1), 10.0)
-	UI.text(self, m.title, Vector2(rect.position.x + 16, rect.position.y + 28), 19, Palette.paper)
+	var ink := Palette.PRINT_INK
+	var paper := Palette.PRINT_PAPER
+	var grey := Palette.PRINT_GREY
+	var lc := _run_colour(_cur())
+	var pts := UI.cut_panel_pts(rect)
+	UI.fill(self, pts, Color(1, 1, 1, 0.045))
+	UI.outline(self, pts, Color(1, 1, 1, 0.16), 1.0)
+	UI.text(self, m.title, Vector2(rect.position.x + 12, rect.position.y + 18), 14, paper, UI.BOLD)
 	var legend_w := 0.0
 	if m.has("names"):  # two lines: say which is which (the second, plain line is right-most)
-		var ly := rect.position.y + 28.0
-		var x1 := rect.end.x - 16.0
-		UI.text(self, m.names[1], Vector2(x1, ly), 12, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
-		var sw := x1 - _tw(m.names[1], 12) - 8.0
-		draw_line(Vector2(sw - 16, ly - 4), Vector2(sw, ly - 4), Palette.mist, 2.0)
-		var x0 := sw - 32.0
-		UI.text(self, m.names[0], Vector2(x0, ly), 12, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
-		var dx := x0 - _tw(m.names[0], 12) - 12.0
-		draw_circle(Vector2(dx, ly - 4), 4.0, Palette.accent)
-		legend_w = rect.end.x - dx + 20.0
+		var ly := rect.position.y + 17.0
+		var x1 := rect.end.x - 12.0
+		UI.text(self, m.names[1], Vector2(x1, ly), 10, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+		var sw := x1 - _tw(m.names[1], 10, UI.CAPS) - 8.0
+		draw_line(Vector2(sw - 12, ly - 4), Vector2(sw, ly - 4), grey, 2.0)
+		var x0 := sw - 26.0
+		UI.text(self, m.names[0], Vector2(x0, ly), 10, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+		var dx := x0 - _tw(m.names[0], 10, UI.CAPS) - 10.0
+		draw_circle(Vector2(dx, ly - 4), 3.0, lc)
+		legend_w = rect.end.x - dx + 16.0
 	if m.sub != "":
-		UI.text(self, UI.fit(m.sub, rect.size.x - 32.0 - _tw(m.title, 19) - 14.0 - legend_w, 12), Vector2(rect.position.x + 16 + _tw(m.title, 19) + 14, rect.position.y + 28), 12, Palette.mist)
+		UI.text(self, UI.fit(m.sub, rect.size.x - 24.0 - _tw(m.title, 14) - 12.0 - legend_w, 10), Vector2(rect.position.x + 12 + _tw(m.title, 14) + 12, rect.position.y + 18), 10, grey)
 	var vals := _values(m, "f")
 	var vals2 := _values(m, "f2")
 	var errs := _values(m, "err")
-	var plot := Rect2(rect.position.x + 64, rect.position.y + 46, rect.size.x - 64 - 20, rect.size.y - 46 - 28)
+	# the panel's right edge leans in toward its foot: stop the plot short of it, so the last dot, its line
+	# and the last date label stay on the panel instead of crossing the cut
+	var plot := Rect2(rect.position.x + 58, rect.position.y + 26, _chart_right(rect.end.y - 26.0) - rect.position.x - 58 - 10, rect.size.y - 26 - 26)
 	_plot = plot
 	var lo := INF
 	var hi := -INF
@@ -885,7 +1117,7 @@ func _draw_chart(m: Dictionary, rect: Rect2) -> void:
 			lo = minf(lo, v)
 			hi = maxf(hi, v)
 	if lo == INF:
-		UI.text(self, "no data for this measure yet", plot.get_center(), 16, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.text(self, "no data for this measure yet", Vector2(plot.get_center().x, plot.get_center().y), 12, grey, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
 		return
 	if m.has("lo"):
 		lo = minf(lo, m.lo)
@@ -903,44 +1135,44 @@ func _draw_chart(m: Dictionary, rect: Rect2) -> void:
 	while t <= hi + step * 0.01:  # grid and labels, quiet
 		var y := plot.end.y - (t - lo) / (hi - lo) * plot.size.y
 		var zero: bool = m.get("signed", false) and absf(t) < step * 0.01
-		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), Color(Palette.rim, 0.9 if zero else 0.45), 1.5 if zero else 1.0)
-		UI.text(self, _tick(m, t), Vector2(plot.position.x - 10, y + 4), 11, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), Color(paper, 0.22 if zero else 0.08), 1.2 if zero else 1.0)
+		UI.text(self, _tick(m, t), Vector2(plot.position.x - 8, y + 4), 10, grey, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
 		t += step
 	if m.get("signed", false):
-		UI.text(self, "late", Vector2(plot.end.x - 4, plot.position.y + 14), 11, Color(Palette.mist, 0.8), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
-		UI.text(self, "early", Vector2(plot.end.x - 4, plot.end.y - 6), 11, Color(Palette.mist, 0.8), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.text(self, "late", Vector2(plot.end.x - 3, plot.position.y + 11), 9, Color(grey, 0.8), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.text(self, "early", Vector2(plot.end.x - 3, plot.end.y - 4), 9, Color(grey, 0.8), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
 	if _runs.size() > 1:  # x labels: first, middle and last run date
-		UI.text(self, UI.stamp(_runs[0].t), Vector2(plot.position.x, rect.end.y - 9), 11, Palette.mist)
-		UI.text(self, UI.stamp(_runs[-1].t), Vector2(plot.end.x, rect.end.y - 9), 11, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.text(self, UI.stamp(_runs[0].t), Vector2(plot.position.x, rect.end.y - 7), 10, grey)
+		UI.text(self, UI.stamp(_runs[-1].t), Vector2(plot.end.x, rect.end.y - 7), 10, grey, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
 		if _runs.size() > 6:
-			UI.text(self, UI.stamp(_runs[_runs.size() / 2].t), Vector2(plot.get_center().x, rect.end.y - 9), 11, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.text(self, UI.stamp(_runs[_runs.size() / 2].t), Vector2(plot.get_center().x, rect.end.y - 7), 10, grey, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
 	else:
-		UI.text(self, UI.stamp(_runs[0].t), Vector2(plot.get_center().x, rect.end.y - 9), 11, Palette.mist, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.text(self, UI.stamp(_runs[0].t), Vector2(plot.get_center().x, rect.end.y - 7), 10, grey, UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
 	var yof := func(v: float) -> float: return plot.end.y - (clampf(v, lo, hi) - lo) / (hi - lo) * plot.size.y
 	if not vals2.is_empty():  # the second series first, so the main one sits on top
-		_line(_rolling(vals2), plot, yof, Palette.mist, 1.5)
-	var dot := 3.5 if _runs.size() <= 60 else 2.5
+		_line(_rolling(vals2), plot, yof, grey, 1.4)
+	var dot := 3.0 if _runs.size() <= 60 else 2.0
 	for i in vals.size():
 		if is_nan(vals[i]):
 			continue
 		var px := _x_of(i, plot)
 		if errs.size() and not is_nan(errs[i]):  # the spread of this run's hits
-			draw_line(Vector2(px, yof.call(vals[i] - errs[i])), Vector2(px, yof.call(vals[i] + errs[i])), Color(Palette.accent, 0.28), 2.0)
-		draw_circle(Vector2(px, yof.call(vals[i])), dot, Color(Palette.accent, 0.55), true, -1, true)
-	_line(_rolling(vals), plot, yof, Palette.accent, 2.5)
+			draw_line(Vector2(px, yof.call(vals[i] - errs[i])), Vector2(px, yof.call(vals[i] + errs[i])), Color(lc, 0.35), 1.6)
+		draw_circle(Vector2(px, yof.call(vals[i])), dot, Color(lc, 0.7), true, -1, true)
+	_line(_rolling(vals), plot, yof, lc, 2.2)
 	# the selected run: a line and a ring; the run under the mouse: a fainter line and a dot
 	for pair in [[_hover, false], [_sel, true]]:
 		var idx: int = pair[0]
 		if idx < 0 or idx >= vals.size():
 			continue
 		var hx := _x_of(idx, plot)
-		draw_line(Vector2(hx, plot.position.y), Vector2(hx, plot.end.y), Color(Palette.paper, 0.45 if pair[1] else 0.22), 1.5 if pair[1] else 1.0)
+		draw_line(Vector2(hx, plot.position.y), Vector2(hx, plot.end.y), Color(paper, 0.45 if pair[1] else 0.22), 1.4 if pair[1] else 1.0)
 		if not is_nan(vals[idx]):
 			var hp := Vector2(hx, yof.call(vals[idx]))
-			draw_circle(hp, 8.0 if pair[1] else 7.0, Palette.plate, true, -1, true)
-			draw_circle(hp, 6.0 if pair[1] else 5.0, Palette.paper if pair[1] else Palette.accent, true, -1, true)
+			draw_circle(hp, 6.5 if pair[1] else 5.5, Palette.PRINT_INK, true, -1, true)
+			draw_circle(hp, 4.8 if pair[1] else 4.0, lc if pair[1] else Color(paper, 0.7), true, -1, true)
 			if pair[1]:
-				draw_circle(hp, 3.5, Palette.accent, true, -1, true)
+				draw_circle(hp, 2.6, paper, true, -1, true)
 
 
 func _line(v: PackedFloat32Array, plot: Rect2, yof: Callable, col: Color, width: float) -> void:
@@ -952,6 +1184,24 @@ func _line(v: PackedFloat32Array, plot: Rect2, yof: Callable, col: Color, width:
 		draw_polyline(pts, col, width, true)
 
 
+# ---------- the empty poster ----------
+
+## Progress with nothing to show: the same poster, the hero says 0, and the paper says why.
+func _draw_empty() -> void:
+	var ink := Palette.PRINT_INK
+	var grey := Color(Palette.PRINT_INK, 0.62)
+	_draw_cover({})
+	_draw_slab({})
+	_draw_title({})
+	var msg := "NO RUNS YET" if History.all().is_empty() else "NO RUNS MATCH THESE FILTERS"
+	UI.text(self, msg, Vector2(24, 344), 52, ink, UI.BOLD)
+	var more := "Play a song and its results are saved here, with the numbers and charts this page draws."
+	if not History.all().is_empty():
+		more = "Other filters (scope, practice runs, left-early runs, keys) leave nothing to show."
+	UI.text(self, UI.fit(more, 660, 14), Vector2(24, 372), 14, grey)
+	_draw_band_empty()
+
+
 # ---------- the chart's tooltip ----------
 
 func _draw_overlay() -> void:
@@ -960,38 +1210,41 @@ func _draw_overlay() -> void:
 	var r: Dictionary = _runs[_hover]
 	var W := size.x
 	var H := size.y
+	var paper := Palette.PRINT_PAPER
+	var grey := Palette.PRINT_GREY
 	var lines: Array = []
-	lines.append([UI.stamp(r.t, true), Palette.mist, 13])
-	lines.append([UI.fit(str(r.title), 330.0, 17), Palette.paper, 17])
+	lines.append([UI.stamp(r.t, true), grey, 12])
+	lines.append([UI.fit(str(r.title), 330.0, 14), paper, 14])
 	var how := "%s ★%s" % [r.course, r.level]
 	if r.get("partial", false):
 		how += "  ·  m%d–%s at %s×" % [int(r.get("from", 1)), str(int(r.to)) if int(r.get("to", 0)) > 0 else "end", str(r.get("speed", 1.0))]
 	how += "  ·  " + ("left early" if r.get("forfeit", false) else "cleared" if r.get("cleared", false) else "not cleared")
-	lines.append([how, Palette.mist, 13])
-	lines.append(["score %s   gauge %.0f%%" % [UI.grouped(int(r.score)), float(r.gauge)], Palette.paper, 15])
-	lines.append(["%d GOOD · %d OK · %d BAD   (%.1f%% GOOD)" % [int(r.good), int(r.ok), int(r.bad), History.accuracy(r)], Palette.paper, 15])
+	lines.append([how, grey, 11])
+	lines.append(["score %s   gauge %.0f%%" % [UI.grouped(int(r.score)), float(r.gauge)], paper, 12])
+	lines.append(["%d GOOD · %d OK · %d BAD   (%.1f%% GOOD)" % [int(r.good), int(r.ok), int(r.bad), History.accuracy(r)], paper, 12])
 	var checked := int(r.get("checked", 0))
 	if checked > 0:
-		lines.append(["alternation: %d slips in %d notes (%.1f%% clean)" % [int(r.slips), checked, History.alternation(r)], Palette.paper, 15])
+		lines.append(["alternation: %d slips in %d notes (%.1f%% clean)" % [int(r.slips), checked, History.alternation(r)], paper, 12])
 	if int(r.get("hits", 0)) >= History.MIN_JUDGED:
-		lines.append(["timing: %.1f ms %s, spread ±%.1f ms" % [absf(float(r.mean_ms)), "late" if float(r.mean_ms) >= 0 else "early", float(r.sd_ms)], Palette.paper, 15])
-	lines.append(["longest combo %d     click to look at this run" % int(r.get("max_combo", 0)), Palette.paper, 15])
+		lines.append(["timing: %.1f ms %s, spread ±%.1f ms" % [absf(float(r.mean_ms)), "late" if float(r.mean_ms) >= 0 else "early", float(r.sd_ms)], paper, 12])
+	lines.append(["longest combo %d     click to look at this run" % int(r.get("max_combo", 0)), paper, 12])
 	var w := 0.0
-	var h := 14.0
+	var h := 12.0
 	for l in lines:
 		w = maxf(w, _tw(l[0], l[2]))
-		h += l[2] + 7.0
-	w += 28.0
+		h += l[2] + 6.0
+	w += 26.0
 	var m := get_local_mouse_position()
-	var pos := Vector2(m.x + 18.0, m.y + 14.0)
+	var pos := Vector2(m.x + 16.0, m.y + 12.0)
 	if pos.x + w > W - 8.0:
-		pos.x = m.x - 18.0 - w
+		pos.x = m.x - 16.0 - w
 	pos.y = clampf(pos.y, 8.0, H - h - 8.0)
-	_over.draw_rect(Rect2(pos + Vector2(3, 4), Vector2(w, h)), Color(0, 0, 0, 0.35))
-	_over.draw_rect(Rect2(pos, Vector2(w, h)), Palette.plate_on)
-	_over.draw_rect(Rect2(pos, Vector2(w, h)), Palette.rim, false, 1.0)
-	var y := pos.y + 12.0
+	_over.draw_rect(Rect2(pos + Vector2(3, 4), Vector2(w, h)), Color(0, 0, 0, 0.45))
+	_over.draw_rect(Rect2(pos, Vector2(w, h)), Palette.PRINT_PLATE)
+	var box := UI.cut_rect(Rect2(pos, Vector2(w, h)), [0.0, 8.0, 0.0, 8.0])
+	UI.outline(_over, box, Color(paper, 0.5), 1.0)
+	var y := pos.y + 10.0
 	for l in lines:
 		y += l[2]
-		UI.text(_over, l[0], Vector2(pos.x + 14.0, y), l[2], l[1])
-		y += 7.0
+		UI.text(_over, l[0], Vector2(pos.x + 13.0, y), l[2], l[1])
+		y += 6.0

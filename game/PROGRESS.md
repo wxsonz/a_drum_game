@@ -43,11 +43,11 @@
 | mock-02 | tools/mock_browser.gd | worker-4 | - | done | mockup D: B poster + A difficulty slab + C bottom band |
 | mock-03 | tools/mock_browser.gd | worker-4 | - | done | mockup E: clean top (no scattered dots), courses and facts moved up under the title |
 | kit-01 | scripts/ui.gd, palette.gd, tools/mock_browser.gd | worker-4 | - | done | street-print kit from mockup E (step 1 of the redesign) |
-| browser-e | scripts/browser.gd | worker-4, then qa-1 | kit-01 | doing | the browser rebuilt as mockup E; the poster drifts very slowly; selected row = "ink tab" (the human, not the paper strip) |
-| run-e | scripts/run_page.gd, spots.gd | worker-1, then qa | kit-01 | doing | run page as a scorecard poster |
-| diagnose-e | scripts/diagnose_page.gd | worker-5, then qa | kit-01 | doing | diagnose as a case file |
-| skins-e | scripts/skin_page.gd | worker-2, then qa | kit-01 | doing | skins as a workbench |
-| calibrate-e | scripts/calibrate.gd | worker-3, then qa | kit-01 | doing | calibrate as one big number |
+| browser-e | scripts/browser.gd | worker-4, then qa-1 | kit-01 | done | the browser rebuilt as mockup E; the poster drifts very slowly; selected row = "ink tab" (the human, not the paper strip) |
+| run-e | scripts/run_page.gd, spots.gd | worker-1, then qa | kit-01 | done | run page as a scorecard poster |
+| diagnose-e | scripts/diagnose_page.gd | worker-5, then qa | kit-01 | done | diagnose as a case file |
+| skins-e | scripts/skin_page.gd | worker-2, then qa | kit-01 | done | skins as a workbench |
+| calibrate-e | scripts/calibrate.gd | worker-3, then qa | kit-01 | done | calibrate as one big number |
 | wave 2 | settings, play HUD | - | browser-e | todo | each its own shape; the play HUD last. Transitions keep their dots (the human likes them there) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
@@ -61,11 +61,8 @@ The street-print redesign (the human chose mockup E; style kit kit-01 is
 merged). Every page is built in its own worktree (../taiko_game@<task>),
 NOT merged: the human reviews the whole set before anything merges
 (agreed). Screenshots: reports/redesign/<page>/ and reports/mockups/.
-- ALL SEVEN pages passed QA (06:53): browser-e, run-e, diagnose-e,
-  settings-e, skins-e, calibrate-e, hud-e. Combined, uncommitted, in the
-  trial worktree ../taiko_game@redesign (branch redesign): make check
-  passes, 0 script errors in an autoplay run. The human plays it there
-  (./play.sh in that folder) and reviews; merge after their OK.
+- MERGED (the human, 2026-11-05 07:0x): all seven redesigned pages
+  (browser, run page + spots, diagnose, settings, skins, calibrate, HUD).
 - worker-2 (fumika)'s Hermes works in the MAIN checkout whatever folder it
   starts in (twice; its hud.gd was moved into the worktree each time, the
   last from its scratch copy hud.gd.mine). No code cards for fumika until
