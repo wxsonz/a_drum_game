@@ -67,20 +67,19 @@ core reads pattern blocks + quoted names + `end BAR` (chart-blocks, 46 pass);
 .tkc charts show length/BPM/notes/density/rating in the browser (tkc-stats);
 the maker's model reads/writes blocks, quoted names, `end`, .tkb files and
 does every blueprint edit (maker-blocks: 1200 random docs equal the core);
-the poster's source stamp, V1 rubber stamp (stamp-01).
+the poster's source stamp, V1 rubber stamp (stamp-01); the blueprint UI
+(maker-blueprints: shelves, drag both ways, linked/Alt copy, bands, tapes,
+spill bubbles, right-click edit in place). Waiting: the human tries it.
 Running (worktrees ../taiko_game@<task>):
 - conv-end (worker-1): converters learn `end` (TJA import keeps trailing
   bars, exports write them), exports expand blocks; round trips vs core.
-- maker-blueprints (worker-4, claude-b): the blueprint UI: SONG + GLOBAL
-  shelves, drag both ways with a snapped translucent preview, drop = linked
-  (Alt = copy), tinted band + name tape, spill bubble, right-click edit in
-  place (dims the rest, banner, all uses follow), unlink/remove/select
-  all/rename. No layering.
 - tkc-body (worker-5, claude-b): a .tkc whose body TkcRead refuses lists
   as not playable with the reason (CHART_FORMAT 7); main.gd's two
   main-thread Library.charts_in calls move off the frame.
 Next, in order:
-1. LATER (human's idea, not now): layering, blueprint over blueprint.
+1. small: the maker's side key list doesn't mention the shelves/drag yet;
+   .tkb file actions (save/rename/delete global) aren't undoable (by design).
+2. LATER (human's idea, not now): layering, blueprint over blueprint.
 Open question to the human: copy/paste of bars, should gogo/scroll come
 along? (blueprints may answer it).
 Team notes:
