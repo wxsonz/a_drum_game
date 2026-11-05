@@ -66,11 +66,9 @@ tkc:<id>); the maker: model, canvas (8-bar rows, timing by ear), brush
 core reads pattern blocks + quoted names + `end BAR` (chart-blocks, 46 pass);
 .tkc charts show length/BPM/notes/density/rating in the browser (tkc-stats);
 the maker's model reads/writes blocks, quoted names, `end`, .tkb files and
-does every blueprint edit (maker-blocks: 1200 random docs equal the core).
+does every blueprint edit (maker-blocks: 1200 random docs equal the core);
+the poster's source stamp, V1 rubber stamp (stamp-01).
 Running (worktrees ../taiko_game@<task>):
-- stamp-01 (worker-3): the source stamp in the real browser, V1 rubber
-  stamp (the human's pick, 2026-11-05), per chosen chart: TJA / MADE HERE /
-  OSU! from the .tkc `source`.
 - conv-end (worker-1): converters learn `end` (TJA import keeps trailing
   bars, exports write them), exports expand blocks; round trips vs core.
 - maker-blueprints (worker-4, claude-b): the blueprint UI: SONG + GLOBAL
@@ -78,12 +76,11 @@ Running (worktrees ../taiko_game@<task>):
   (Alt = copy), tinted band + name tape, spill bubble, right-click edit in
   place (dims the rest, banner, all uses follow), unlink/remove/select
   all/rename. No layering.
+- tkc-body (worker-5, claude-b): a .tkc whose body TkcRead refuses lists
+  as not playable with the reason (CHART_FORMAT 7); main.gd's two
+  main-thread Library.charts_in calls move off the frame.
 Next, in order:
-1. tkc-body (after stamp-01, both touch library.gd): a .tkc whose body
-   TkcRead refuses lists as not playable with the reason (CHART_FORMAT 7);
-   main.gd's two main-thread Library.charts_in calls (new song folder,
-   maker chooser) cost 8 ms per .tkc cold.
-2. LATER (human's idea, not now): layering, blueprint over blueprint.
+1. LATER (human's idea, not now): layering, blueprint over blueprint.
 Open question to the human: copy/paste of bars, should gogo/scroll come
 along? (blueprints may answer it).
 Team notes:
