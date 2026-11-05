@@ -76,12 +76,26 @@ starts, or a note inside a roll or balloon: errors.
 ## 6. Structure (the maker's; the game plays what it expands to)
 - `section LABEL BAR-BAR`: a labelled stretch of bars (`intro`, `drop`...).
   LABEL is one word or `"quoted text"`. Sections may not overlap.
-- `pattern NAME GRID CELLS...`: a named rhythm. GRID is the cell length,
-  `1/N` of a beat (N in 1, 2, 3, 4, 6, 8, 12, 16). CELLS are `d k D K .`
-  (`.` = rest); `|` may be written between cells for reading and means
-  nothing. NAME is one word.
-- `use NAME POS [POS...]`: the pattern placed at each POS (its first cell
-  there). Every use is linked: changing the pattern changes them all.
+- **Patterns ("blueprints")** come in two forms; NAME is one word or
+  `"quoted text"`:
+  - Short form: `pattern NAME GRID CELLS...`: a one-grid rhythm. GRID is
+    the cell length, `1/N` of a beat (N in 1, 2, 3, 4, 6, 8, 12, 16). CELLS
+    are `d k D K .` (`.` = rest), each its own word; `|` may be written
+    between cells (its own word) and means nothing.
+  - Block form: a line `pattern NAME`, then note lines, then a line `end`.
+    Each note line is `OFF TYPE [ARGS]` as in section 5, but OFF (and a
+    roll's or balloon's `to OFF`) is a **relative offset in beats from the
+    use's position**: `BEATS` or `BEATS+NUM/DEN` (BEATS an integer >= 0;
+    NUM/DEN as in section 3), e.g. `0 d`, `1+1/2 k`, `4 roll to 6`,
+    `9+1/3 D`, `12 balloon 8 to 14`. Beats are counted forward from the
+    use through the bars it crosses, each bar's beats in that bar's own
+    meter. A block may span any number of bars and hold any note type.
+    Blocks may not contain other `pattern`, `use`, timing or `section`
+    lines, and may not nest.
+- `use NAME POS [POS...]`: the pattern placed at each POS (its offset 0
+  there). Every use is linked: changing the pattern changes them all. A
+  use may run past the end of its row, section or bar: it simply continues
+  ("spills") as far as it needs.
 - The notes a file plays are the `notes` lines plus every use expanded.
   An expanded note that lands on another note, or inside a roll: error.
 
@@ -108,6 +122,27 @@ starts, or a note inside a roll or balloon: errors.
   missing `tempo` at 1:0 or a missing `notes` line names the file's last
   line. Only the line number and that it is an error are fixed; the words
   after `line N: ` may change (except `two notes at BAR:BEAT...`).
+
+## 6c. Blueprint files (the chart maker's global shelf)
+A global blueprint lives in its own file in the editor folder
+(`editor/blueprints/`, any file name), not in a chart:
+```
+taiko-blueprint 1
+id:      32 lowercase hex (as a chart's)
+name:    verse stream
+creator: wxz                 (optional)
+pattern
+0      d
+0+1/2  k
+1      roll to 2
+end
+```
+Line 1 is exactly `taiko-blueprint 1`; then the header keys `id`, `name`
+(required), `creator` (optional), in the rules of section 2; then exactly
+one block in the block form above, its first line `pattern` with no
+name. Dropping a global blueprint into a chart copies it into that chart
+as a `pattern` block (named by its `name`); from then on it is the
+chart's own. The core never reads blueprint files.
 
 ## 7. What the game checks when it loads a chart
 1. Line 1 is the magic line, and the version is one it reads (1).
@@ -157,7 +192,13 @@ scroll 17:0  1.5
 
 section intro 1-8
 pattern A 1/4  d . d k | d k k .
+pattern "verse fill"
+0      d
+1+1/2  k
+3      roll to 4+1/2
+end
 use A 9:0 12:0 25:0
+use "verse fill" 15:2
 
 notes
 9:3+1/2  D

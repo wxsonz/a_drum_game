@@ -84,6 +84,13 @@ Work on bytes. Godot's text rules, as measured:
   export, CHART_FORMAT.md section 8) gives the same notes and measures:
   times within 1e-9 s.
 
+- **B11** Patterns in the block form (CHART_FORMAT.md section 6:
+  `pattern NAME` ... `end`, relative offsets in beats counted through the
+  bars a use crosses, any note type) and quoted pattern names: expanded at
+  each use like the short form, with the same overlap and cap rules (a
+  roll or balloon from a block counts as one note, as everywhere). The
+  short form is unchanged.
+
 ## Rules here
 - Doubles, in the old code's order of operations, so times match bit for
   bit: `s.t += 60.0 / bpm * 4.0 * num / den / n`.
