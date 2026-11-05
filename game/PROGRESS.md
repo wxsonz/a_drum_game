@@ -82,10 +82,12 @@ TJA import: 10183/10220 library courses (conv-end; was 9101): open rolls
 (a roll the TJA never closes) end at the next note, warned; 37 refused
 (23 note inside a roll, 2 two notes at one spot, 2 scroll out of range).
 fumika stayed in its worktree on conv-end: trial passed.
+Exports write each note's curve speed; P1/P2 balloons follow the core
+(conv-curves).
 Running (worktrees ../taiko_game@<task>):
-- conv-curves (worker-2 fumika): exports write each note's curve speed
-  (TJA #SCROLL / osu! point per note, bit-exact vs core); P1/P2 balloon
-  lists follow the core (BALLOON: after #END belongs to the next course).
+- tkc-decimals (worker-1): every decimal the maker writes reads back in the
+  core as the same double (shortest correctly-rounded spelling; reader
+  agrees); 57 library courses were 1 ulp off.
 Next, in order:
 1. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
