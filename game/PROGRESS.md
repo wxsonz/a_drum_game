@@ -70,18 +70,25 @@ does every blueprint edit (maker-blocks: 1200 random docs equal the core);
 the poster's source stamp, V1 rubber stamp (stamp-01); the blueprint UI
 (maker-blueprints: shelves, drag both ways, linked/Alt copy, bands, tapes,
 spill bubbles, right-click edit in place). Waiting: the human tries it.
+A .tkc with a bad body lists as not playable with its reason (tkc-body).
 Running (worktrees ../taiko_game@<task>):
 - conv-end (worker-1): converters learn `end` (TJA import keeps trailing
   bars, exports write them), exports expand blocks; round trips vs core.
-- tkc-body (worker-5, claude-b): a .tkc whose body TkcRead refuses lists
-  as not playable with the reason (CHART_FORMAT 7); main.gd's two
-  main-thread Library.charts_in calls move off the frame.
+  Then maker-preview (queued): live preview of the real game lane in the
+  maker (at the cursor / while playing), debounced, one run alive.
+- chart-curves (qa-2 tests, then worker-5): core/chart B12, speed curves
+  (G-007: eased `scroll`, CHART_FORMAT 4b, per-note speed, bit-exact
+  bisection).
+- maker-timing (worker-4): the model learns curves + timing edit commands;
+  the timing strip under each row (go-go band, tempo/meter/barline flags,
+  sections, speed graph with keyframes + Bézier handles, live per-note
+  speeds); middle-mouse drag pans the canvas (the human).
 Next, in order:
-1. small: the maker's side key list doesn't mention the shelves/drag yet;
-   .tkb file actions (save/rename/delete global) aren't undoable (by design).
-2. LATER (human's idea, not now): layering, blueprint over blueprint.
-Open question to the human: copy/paste of bars, should gogo/scroll come
-along? (blueprints may answer it).
+1. converters: eased scroll -> TJA #SCROLL per note / osu! inherited point
+   per note (after maker-timing; worker-1).
+2. small: maker_chooser.gd:36 calls Library.charts_in on the main thread.
+3. LATER (human's idea, not now): layering, blueprint over blueprint.
+Decided 2026-11-05: copy/paste of bars = notes only (G-007).
 Team notes:
 - worker-2 (fumika, Hermes) works in the MAIN checkout whatever folder it
   starts in: no code cards until fixed (look at its Hermes config).
