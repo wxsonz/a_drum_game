@@ -128,6 +128,10 @@ func _ready() -> void:
 	canvas.carry_move.connect(_carry_move)
 	canvas.carry_drop.connect(_carry_drop)
 	canvas.carry_cancel.connect(_carry_cancel)
+	canvas.view_moved.connect(func(): strip.set_view(canvas.scroll, canvas.view_rows))
+	canvas.time.say.connect(_say)
+	canvas.time.ask_value.connect(_on_time_value)
+	canvas.time.ask_menu.connect(_on_time_menu)
 	canvas.brush = brush
 	add_child(canvas)
 	shelf = MakerShelf.new()
@@ -261,6 +265,7 @@ func begin(s: MakerSession) -> void:
 	carry = {}
 	_bp_ctx = {}
 	canvas.hand = hand
+	canvas.time.bind(s.edit)
 	canvas.tool = "brush"
 	canvas.snap = snap
 	canvas.hero = hero
@@ -302,6 +307,8 @@ func _drop_session() -> void:
 	bp = null
 	carry = {}
 	canvas.hand = null
+	canvas.grab_end()
+	canvas.time.bind(null)
 
 
 func _leave() -> void:
@@ -852,6 +859,26 @@ func _paste() -> void:
 		_update_side()
 
 
+# ---------- the timing strip: its menus and the values it asks for ----------
+
+func _on_time_menu(title: String, rows: Array, gpos: Vector2) -> void:
+	if session == null or menu.visible:
+		return
+	_bp_ctx = {"g": gpos}
+	_menu_what = "time"
+	menu.open_list(Rect2(gpos, Vector2(1.0, 1.0)), title, rows, hero)
+
+
+## a value the strip wants typed (a BPM, a meter, a speed, a section's name)
+func _on_time_value(kind: String, ctx: Dictionary, gpos: Vector2, text: String) -> void:
+	if session == null:
+		return
+	_bp_ctx = {"time": kind, "ctx": ctx, "g": gpos}
+	_begin_bp_field("tl_" + kind, text, gpos)
+	field.placeholder_text = {"tempo": "BPM", "meter": "NUM/DEN, like 3/4", "meter_new": "NUM/DEN, like 3/4",
+		"speed": "a speed, like 1.5", "section": "a name", "section_new": "a name"}.get(kind, "")
+
+
 # ---------- blueprints: the shelves, carrying, the menus, editing in place ----------
 
 ## The global shelf read again from the editor folder (TkbFile.list).
@@ -1348,6 +1375,14 @@ func _apply_field(text: String) -> void:
 		_close_field()
 		_apply_bp_field(id, text)
 		return
+	if id.begins_with("tl_"):
+		_close_field()
+		if session != null:
+			_end_nudge()
+			var why := canvas.time.apply_value(id.substr(3), _bp_ctx.get("ctx", {}), text)
+			if why != "":
+				_say(why)
+		return
 	if id == "hits" and session != null:  # inside the step the balloon opened
 		if text.strip_edges().is_valid_int() and text.strip_edges().to_int() >= 1:
 			var n := text.strip_edges().to_int()
@@ -1514,6 +1549,8 @@ func _song_dir() -> String:
 
 func _on_menu_pick(id: String) -> void:
 	match _menu_what:
+		"time":
+			canvas.time.menu_pick(id, _bp_ctx.get("g", Vector2.ZERO))
 		"use":
 			_run_use_menu(id)
 		"shelf":
@@ -1709,6 +1746,36 @@ func _on_picked(path: String) -> void:
 
 # ---------- the keys ----------
 
+## The middle button pans the rows, as in most editors: hold it and drag over the rows or over the
+## shelves beside them (the canvas runs it: grab_start / grab_move / grab_end). It never places,
+## selects or deletes anything.
+func _input(event: InputEvent) -> void:
+	if mode != "edit" or session == null or canvas == null:
+		return
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
+		if event.pressed:
+			if menu.visible or dialog.visible or not canvas.grab.is_empty():
+				return
+			var gp: Vector2 = event.global_position
+			if Rect2(canvas.global_position, canvas.size).has_point(gp) or Rect2(shelf.global_position, shelf.size).has_point(gp):
+				_end_nudge()
+				canvas.grab_start(gp)
+				_set_grab_cursor(true)
+				get_viewport().set_input_as_handled()
+		elif not canvas.grab.is_empty():
+			canvas.grab_end()
+			_set_grab_cursor(false)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseMotion and not canvas.grab.is_empty():
+		canvas.grab_move(event.global_position)
+		get_viewport().set_input_as_handled()
+
+
+## the shelves show the grabbing hand too while a pan is held (the canvas does its own)
+func _set_grab_cursor(on: bool) -> void:
+	shelf.mouse_default_cursor_shape = Control.CURSOR_DRAG if on else Control.CURSOR_ARROW
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey:
 		return
@@ -1873,7 +1940,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _escape() -> void:
 	if not carry.is_empty():
 		_carry_cancel()
-	elif not canvas.drag.is_empty():
+	elif not canvas.drag.is_empty() or not canvas.time.drag.is_empty():
 		canvas.cancel_drag()
 	elif bp.editing != "":
 		_end_bp_edit()

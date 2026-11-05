@@ -19,7 +19,9 @@ extends RefCounted
 ##   header: id title artist* audio audio_sha256 rate offset preview* name kind level creator*
 ##           source (a String, "made" / "tja" / "osu" and maybe free text) extras
 ##           (* = null when the file has no such line; extras = [[key, value], ...], x- lines)
-##   tempos  [{pos, bpm}]   meters [{bar, num, den}]   scrolls [{pos, x}]
+##   tempos  [{pos, bpm}]   meters [{bar, num, den}]   scrolls [{pos, x, curve?}]
+##           `curve` is there only on an eased line (CHART_FORMAT.md 4b): [X1, Y1, X2, Y2], the
+##           numbers as the file spells them; `linear` is [0, 0, 1, 1]. No `curve` is a step.
 ##   gogos   [{from, to}]   barlines [{pos: bar:0, on}]   end_bar (int or null: `end BAR`)
 ##   sections [{label, from, to}] (bars)
 ##   patterns [{name, grid, cells, notes, uses: [pos...]}]   (in the order they were defined)
@@ -375,9 +377,199 @@ func bpm_at(p: Vector4i) -> float:
 	return tempos[TkcPos.upper_bound(tempos, "pos", p) - 1].bpm
 
 
+## The speed a note (or a bar's barline) gets at a position (section 4b): a step line's X, or
+## along the eased span to the next line.
 func scroll_at(p: Vector4i) -> float:
 	var i := TkcPos.upper_bound(scrolls, "pos", p) - 1
-	return 1.0 if i < 0 else scrolls[i].x
+	if i < 0:
+		return 1.0
+	var s: Dictionary = scrolls[i]
+	if not s.has("curve") or i + 1 >= scrolls.size():
+		return s.x
+	return eased_speed(s.x, scrolls[i + 1].x, s.curve, progress(s.pos, scrolls[i + 1].pos, p))
+
+
+## The progress of position `p` in the span from `a` to `b` (section 4b): the exact ratio
+## q(p - a) / q(b - a) of two lengths in quarter notes, as ONE division of the reduced numerator
+## by the reduced denominator (the core's tkc_progress, step for step). Only when a length does
+## not fit 64 bits, or a reduced number is above 2^53, is it the quotient of two doubles.
+func progress(a: Vector4i, b: Vector4i, p: Vector4i) -> float:
+	var up := _frac_len(a, p)
+	var down := _frac_len(a, b)
+	if not up.is_empty() and not down.is_empty():
+		var num := _mul(up[0], down[1])
+		var den := _mul(up[1], down[0])
+		if not num.is_empty() and not den.is_empty():
+			var n: int = num[0]
+			var d: int = den[0]
+			var g := _gcd64(n, d)
+			n /= g
+			d /= g
+			if n <= 9007199254740992 and d <= 9007199254740992:
+				return float(n) / float(d)
+	var tm := _timing()
+	var qa := _quarters(tm.bq, tm.bd, a)
+	return (_quarters(tm.bq, tm.bd, p) - qa) / (_quarters(tm.bq, tm.bd, b) - qa)
+
+
+static func _gcd64(a: int, b: int) -> int:
+	a = absi(a)
+	b = absi(b)
+	while b != 0:
+		var r := a % b
+		a = b
+		b = r
+	return a
+
+
+## [a * b] or [] when it does not fit 64 bits
+static func _mul(a: int, b: int) -> Array:
+	if absf(float(a)) * absf(float(b)) >= 9.2e18:
+		return []
+	return [a * b]
+
+
+## [n, d] of a + b in lowest terms, or [] on overflow
+static func _frac_add(a: Array, b: Array) -> Array:
+	var g := _gcd64(a[1], b[1])
+	var x := _mul(a[0], b[1] / g)
+	var y := _mul(b[0], a[1] / g)
+	var d := _mul(a[1], b[1] / g)
+	if x.is_empty() or y.is_empty() or d.is_empty():
+		return []
+	var n: int = x[0] + y[0]
+	var g2 := _gcd64(n, d[0])
+	return [n / g2, d[0] / g2]
+
+
+## [n, d]: a position's distance from its own bar's start, in quarter notes
+func _frac_in_bar(p: Vector4i) -> Array:
+	var m := meter_at(p.x)
+	return [(p.y * p.w + p.z) * 4, p.w * m.y]
+
+
+## [n, d]: the whole bars from bar `from` up to (not including) `to`, run by run of one meter
+func _frac_bars(from: int, to: int) -> Array:
+	var out := [0, 1]
+	var bar := from
+	while bar < to:
+		var end := to
+		for m in meters:
+			if m.bar > bar and m.bar < end:
+				end = m.bar
+		var mt := meter_at(bar)
+		var run := [(end - bar) * 4 * mt.x, mt.y]
+		out = _frac_add(out, run)
+		if out.is_empty():
+			return []
+		bar = end
+	return out
+
+
+## [n, d] of q(p - a) (p is not before a), or [] when it does not fit
+func _frac_len(a: Vector4i, p: Vector4i) -> Array:
+	var out := _frac_bars(a.x, p.x)
+	if out.is_empty():
+		return out
+	out = _frac_add(out, _frac_in_bar(p))
+	if out.is_empty():
+		return out
+	var part := _frac_in_bar(a)
+	return _frac_add(out, [-part[0], part[1]])
+
+
+## The cubic Bezier of section 4b: x(u) or y(u) of the curve through (0,0), (a, ya), (b, yb),
+## (1,1), written as the spec writes it (a, b are the two X or the two Y numbers). Doubles, in
+## this order, so every reader gets the same bits.
+static func bezier(a: float, b: float, u: float) -> float:
+	var w := 1.0 - u
+	return 3.0 * w * w * u * a + 3.0 * w * u * u * b + u * u * u
+
+
+## y(u) of the curve at progress p (0..1 along the span): u found by 64 bisections of x(u) = p.
+static func ease_y(curve: Array, p: float) -> float:
+	var lo := 0.0
+	var hi := 1.0
+	for i in 64:
+		var m := (lo + hi) / 2.0
+		if bezier(curve[0], curve[2], m) < p:
+			lo = m
+		else:
+			hi = m
+	return bezier(curve[1], curve[3], (lo + hi) / 2.0)
+
+
+## The curve cut at progress p of the span: {left, right, y}. The curve's two halves, each stretched
+## to fill 0..1 again (numbers kept inside 0..1), and y(u) at the cut (the new key's share of the
+## speed change). Used when a key is added inside an eased span.
+static func split_curve(c: Array, p: float) -> Dictionary:
+	var lo := 0.0
+	var hi := 1.0
+	for i in 64:
+		var m := (lo + hi) / 2.0
+		if bezier(c[0], c[2], m) < p:
+			lo = m
+		else:
+			hi = m
+	var u := (lo + hi) / 2.0
+	var p0 := Vector2(0.0, 0.0)
+	var p1 := Vector2(c[0], c[1])
+	var p2 := Vector2(c[2], c[3])
+	var p3 := Vector2(1.0, 1.0)
+	var a := p0.lerp(p1, u)
+	var b := p1.lerp(p2, u)
+	var cc := p2.lerp(p3, u)
+	var d := a.lerp(b, u)
+	var e := b.lerp(cc, u)
+	var f := d.lerp(e, u)  # the point on the curve
+	var fx := maxf(f.x, 1e-9)
+	var fy := maxf(f.y, 1e-9)
+	var left := [a.x / fx, a.y / fy, d.x / fx, d.y / fy]
+	var rx := maxf(1.0 - f.x, 1e-9)
+	var ry := maxf(1.0 - f.y, 1e-9)
+	var right := [(e.x - f.x) / rx, (e.y - f.y) / ry, (cc.x - f.x) / rx, (cc.y - f.y) / ry]
+	for k in 4:
+		left[k] = norm_decimal(clampf(String.num(left[k], 3).to_float(), 0.0, 1.0))
+		right[k] = norm_decimal(clampf(String.num(right[k], 3).to_float(), 0.0, 1.0))
+	return {"left": left, "right": right, "y": f.y}
+
+
+## The speed at progress p of an eased span from speed a to speed b.
+static func eased_speed(a: float, b: float, curve: Array, p: float) -> float:
+	return a + (b - a) * ease_y(curve, p)
+
+
+## Why four numbers are not a curve the file can write, or "".
+static func curve_why(c: Variant) -> String:
+	if not c is Array or c.size() != 4:
+		return "a curve is [X1, Y1, X2, Y2]"
+	for v in c:
+		if not (v is float or v is int) or is_nan(float(v)) or float(v) < 0.0 or float(v) > 1.0:
+			return "the curve numbers are decimals from 0 to 1"
+		if norm_decimal(float(v)) != float(v):
+			return "a curve number is not a decimal the file can write"
+	return ""
+
+
+## A curve with its numbers as the file spells them (floats, normalised).
+static func norm_curve(c: Array) -> Array:
+	return [norm_decimal(float(c[0])), norm_decimal(float(c[1])), norm_decimal(float(c[2])), norm_decimal(float(c[3]))]
+
+
+## `linear` is `ease 0 0 1 1`: how the writer spells a curve.
+static func curve_is_linear(c: Array) -> bool:
+	return c[0] == 0.0 and c[1] == 0.0 and c[2] == 1.0 and c[3] == 1.0
+
+
+## The scroll line in force at a position: its index, or -1 before the first one.
+func scroll_index_at(p: Vector4i) -> int:
+	return TkcPos.upper_bound(scrolls, "pos", p) - 1
+
+
+## Quarter notes from bar 1 of a position (what the speed curves measure in).
+func quarters_of(p: Vector4i) -> float:
+	var tm := _timing()
+	return _quarters(tm.bq, tm.bd, p)
 
 
 func gogo_at(p: Vector4i) -> bool:
@@ -561,6 +753,10 @@ func _items_why() -> String:
 		var why := decimal_why(s.x, "scroll")
 		if why != "" or norm_decimal(s.x) != s.x:
 			return why if why != "" else "a scroll is not a decimal the file can write"
+		if s.has("curve"):
+			why = curve_why(s.curve)
+			if why != "":
+				return why
 	for t in tempos:
 		var why := _pos_in_range(t.pos)
 		if why != "":

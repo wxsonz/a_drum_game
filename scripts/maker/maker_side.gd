@@ -5,6 +5,7 @@ extends Control
 ## The panel's plate is the screen's (it leans on the shared slant, so lower lines get less width).
 
 const KEYS := [
+	["MID-DRAG", "PAN"], ["STRIP", "TIMING"], ["SHELVES", "BLUEPRINTS"],
 	["Q", "RADIAL"], ["F", "SWAP D/K"], ["/", "TYPE"], ["R", "ROLL"], ["B", "BALLOON"],
 	["SHIFT", "BIG"], ["S-DRAG", "SELECT"], ["R-CLICK", "DELETE"],
 	["CTRL C V", "COPY"], ["DEL", "REMOVE"], ["ALT WHEEL", "ZOOM"],

@@ -16,6 +16,7 @@ var doc: TkcDoc
 var _undo: Array = []  ## steps: {name, fwd: [changes], inv: [changes that undo them, in order]}
 var _redo: Array = []
 var _open = null  ## the step being gathered by begin_group, or null
+var _live = null  ## a drag in progress (live_begin): {name, fwd, inv} of what it has changed so far
 
 
 func _init(d: TkcDoc) -> void:
@@ -41,6 +42,7 @@ func redo_name() -> String:
 
 
 func undo() -> String:
+	live_end()
 	end_group()
 	if _undo.is_empty():
 		return "nothing to undo"
@@ -55,6 +57,7 @@ func undo() -> String:
 
 
 func redo() -> String:
+	live_end()
 	end_group()
 	if _redo.is_empty():
 		return "nothing to redo"
@@ -69,6 +72,7 @@ func redo() -> String:
 
 
 func clear_history() -> void:
+	_live = null
 	_undo.clear()
 	_redo.clear()
 	_open = null
@@ -114,6 +118,107 @@ func run(step_name: String, ops: Array) -> String:
 	_undo.append({"name": step_name, "fwd": ops.duplicate(), "inv": invs})
 	_redo.clear()
 	return ""
+
+
+# ---------- a drag, live ----------
+## While a key or a handle is dragged the chart changes with the pointer and the notes show their new
+## speeds. `live_set` puts the drag's change in place of the one before it (both counted from the
+## chart as it was when the drag began), `live_end` makes the whole drag ONE undo step, `live_cancel`
+## puts the chart back.
+
+func live_begin(step_name: String) -> void:
+	live_cancel()
+	end_group()
+	_live = {"name": step_name, "fwd": [], "inv": []}
+
+
+func live_active() -> bool:
+	return _live != null
+
+
+## Replaces the drag's change with `ops`. "" when they are in place; a refusal leaves the last
+## change that was accepted (the chart never goes invalid) and says why.
+func live_set(ops: Array) -> String:
+	if _live == null:
+		return "no drag"
+	var prev_fwd: Array = _live.fwd
+	var prev_inv: Array = _live.inv
+	_unwind(prev_inv)
+	var invs: Array = []
+	for op in ops:
+		var r := TkcOps.apply(doc, op)
+		if r.why != "":
+			_unwind(_clean_invs(invs))
+			invs = []
+			for op2 in prev_fwd:  # back to the last accepted change
+				var back := TkcOps.apply(doc, op2)
+				invs.append(back.inv if back.why == "" else {})
+			_live.inv = _clean_invs(invs)
+			return r.why
+		invs.append(r.inv)
+	_live.fwd = ops.duplicate()
+	_live.inv = _clean_invs(invs)
+	return ""
+
+
+## Like live_set, for a change that is worked out against the chart as it was when the drag began
+## (a plan, see plan_move_tempo): `make` is called with the chart put back to that, and answers a
+## plan {why, ops}. A refused plan leaves the last change that was accepted.
+func live_plan(make: Callable) -> String:
+	if _live == null:
+		return "no drag"
+	var keep: Array = _live.fwd.duplicate()
+	live_set([])
+	var plan: Dictionary = make.call()
+	if plan.why != "":
+		live_set(keep)
+		return plan.why
+	var why := live_set(plan.ops)
+	if why != "":
+		live_set(keep)
+	return why
+
+
+func _clean_invs(invs: Array) -> Array:
+	var out: Array = []
+	for inv in invs:
+		if not inv.is_empty():
+			out.append(inv)
+	out.reverse()
+	return out
+
+
+## applies inverse changes (already in undo order)
+func _unwind(invs: Array) -> void:
+	for inv in invs:
+		var r := TkcOps.apply(doc, inv)
+		if r.why != "":
+			push_error("TkcEdit: live undo refused: " + r.why)
+
+
+## The drag is one step (nothing if it changed nothing).
+func live_end() -> void:
+	if _live == null:
+		return
+	var step: Dictionary = _live
+	_live = null
+	if step.fwd.is_empty():
+		return
+	if _open != null:
+		_open.fwd.append_array(step.fwd)
+		var inv: Array = step.inv.duplicate()
+		inv.append_array(_open.inv)
+		_open.inv = inv
+		return
+	_undo.append({"name": step.name, "fwd": step.fwd, "inv": step.inv})
+	_redo.clear()
+
+
+func live_cancel() -> void:
+	if _live == null:
+		return
+	_unwind(_live.inv)
+	_live = null
 
 
 # ---------- notes ----------
@@ -178,21 +283,151 @@ func brush(pos: Vector4i, snap: int, cells: String, replace := false) -> String:
 
 
 # ---------- timing ----------
+## The timing strip's commands. Each is one undo step and answers "" or why it refused (then the
+## chart is as it was). `set_*` adds the line or changes the one that is there; `add_*` refuses a
+## spot that is taken; `move_*` takes a line to a new place (refused if that is taken).
+
+func _has_at(list: Array, pos: Vector4i) -> bool:
+	var i := TkcPos.lower_bound(list, "pos", pos)
+	return i < list.size() and TkcPos.cmp(list[i].pos, pos) == 0
+
+
+func tempo_at_pos(pos: Vector4i) -> Variant:
+	var i := TkcPos.lower_bound(doc.tempos, "pos", pos)
+	return doc.tempos[i] if i < doc.tempos.size() and TkcPos.cmp(doc.tempos[i].pos, pos) == 0 else null
+
+
+func scroll_at_pos(pos: Vector4i) -> Variant:
+	var i := TkcPos.lower_bound(doc.scrolls, "pos", pos)
+	return doc.scrolls[i] if i < doc.scrolls.size() and TkcPos.cmp(doc.scrolls[i].pos, pos) == 0 else null
+
 
 func set_tempo(pos: Vector4i, bpm: float) -> String:
 	return run("set tempo", [{"k": "tempo", "pos": pos, "v": bpm}])
+
+
+func add_tempo(pos: Vector4i, bpm: float) -> String:
+	if _has_at(doc.tempos, pos):
+		return "there is a tempo at %s already" % TkcPos.text(pos)
+	return run("add tempo", [{"k": "tempo", "pos": pos, "v": bpm}])
 
 
 func remove_tempo(pos: Vector4i) -> String:
 	return run("remove tempo", [{"k": "tempo", "pos": pos, "v": null}])
 
 
+## The tempo line at `from` moved to `to` (the first one stays at 1:0).
+func move_tempo(from: Vector4i, to: Vector4i) -> String:
+	return _do("move tempo", plan_move_tempo(from, to))
+
+
+## What a command would change: {why, ops}. The changes are counted from the chart as it is now.
+## `ops` is empty (and why "") when there is nothing to do. A drag puts a plan in with live_set.
+func plan_move_tempo(from: Vector4i, to: Vector4i) -> Dictionary:
+	var t = tempo_at_pos(from)
+	if t == null:
+		return _plan_no("there is no tempo line at %s" % TkcPos.text(from))
+	if from == TkcPos.START:
+		return _plan_no("the first tempo stays at 1:0 (change its BPM instead)")
+	if from == to:
+		return {"why": "", "ops": []}
+	if _has_at(doc.tempos, to):
+		return _plan_no("there is a tempo at %s already" % TkcPos.text(to))
+	return {"why": "", "ops": [{"k": "tempo", "pos": to, "v": t.bpm}, {"k": "tempo", "pos": from, "v": null}]}
+
+
+static func _plan_no(why: String) -> Dictionary:
+	return {"why": why, "ops": []}
+
+
+## runs a plan as one step
+func _do(step_name: String, plan: Dictionary) -> String:
+	if plan.why != "":
+		return plan.why
+	return run(step_name, plan.ops)
+
+
+## A scroll line's speed: a line that is there keeps its curve, a new one is a step.
 func set_scroll(pos: Vector4i, x: float) -> String:
 	return run("set scroll", [{"k": "scroll", "pos": pos, "v": x}])
 
 
+## A new scroll line (a step, or eased with `curve` [X1, Y1, X2, Y2]). Its spot must be free.
+func add_scroll(pos: Vector4i, x: float, curve: Variant = null) -> String:
+	if _has_at(doc.scrolls, pos):
+		return "there is a scroll line at %s already" % TkcPos.text(pos)
+	return run("add scroll", [{"k": "scroll", "pos": pos, "v": x, "curve": curve}])
+
+
 func remove_scroll(pos: Vector4i) -> String:
 	return run("remove scroll", [{"k": "scroll", "pos": pos, "v": null}])
+
+
+## The scroll line at `from` moved to `to`, with its speed and curve.
+func move_scroll(from: Vector4i, to: Vector4i) -> String:
+	return _do("move scroll", plan_key(from, to, NAN))
+
+
+## The key at `from` moved to `to` and/or given speed `x` (NAN: keeps its speed); its curve goes with it.
+func plan_key(from: Vector4i, to: Vector4i, x: float) -> Dictionary:
+	var s = scroll_at_pos(from)
+	if s == null:
+		return _plan_no("there is no scroll line at %s" % TkcPos.text(from))
+	var v: float = s.x if is_nan(x) else x
+	if from == to:
+		if v == s.x:
+			return {"why": "", "ops": []}
+		return {"why": "", "ops": [{"k": "scroll", "pos": from, "v": v}]}
+	if _has_at(doc.scrolls, to):
+		return _plan_no("there is a scroll line at %s already" % TkcPos.text(to))
+	return {"why": "", "ops": [{"k": "scroll", "pos": to, "v": v, "curve": s.get("curve")},
+		{"k": "scroll", "pos": from, "v": null}]}
+
+
+## The curve of the key at `pos` as a plan (see set_curve).
+func plan_curve(pos: Vector4i, curve: Variant) -> Dictionary:
+	var s = scroll_at_pos(pos)
+	if s == null:
+		return _plan_no("there is no scroll line at %s" % TkcPos.text(pos))
+	return {"why": "", "ops": [{"k": "scroll", "pos": pos, "v": s.x, "curve": curve}]}
+
+
+## A new scroll line at `pos` on the line as it runs now: the speed there (to 3 decimals). Inside an
+## eased span the curve is cut in two there (de Casteljau, the numbers kept in 0..1), so the shape
+## stays as near as the file's decimals allow. One undo step.
+func insert_scroll(pos: Vector4i) -> String:
+	if _has_at(doc.scrolls, pos):
+		return "there is a scroll line at %s already" % TkcPos.text(pos)
+	var i := doc.scroll_index_at(pos)
+	if i < 0 or not doc.scrolls[i].has("curve"):
+		var x := 1.0 if i < 0 else float(doc.scrolls[i].x)
+		return run("add scroll key", [{"k": "scroll", "pos": pos, "v": x, "curve": null}])
+	var a: Dictionary = doc.scrolls[i]
+	var b: Dictionary = doc.scrolls[i + 1]
+	var qa := doc.quarters_of(a.pos)
+	var p := (doc.quarters_of(pos) - qa) / (doc.quarters_of(b.pos) - qa)
+	var cut := TkcDoc.split_curve(a.curve, p)
+	var x2 := TkcDoc.norm_decimal(String.num(a.x + (b.x - a.x) * cut.y, 3).to_float())
+	if x2 < 1e-6:
+		x2 = TkcDoc.norm_decimal(a.x + (b.x - a.x) * cut.y)
+	return run("add scroll key", [{"k": "scroll", "pos": a.pos, "v": a.x, "curve": cut.left},
+		{"k": "scroll", "pos": pos, "v": x2, "curve": cut.right}])
+
+
+## A scroll line's curve: null a step, [X1, Y1, X2, Y2] eased (all from 0 to 1). The last line
+## cannot be eased: there is nothing after it to run to.
+func set_curve(pos: Vector4i, curve: Variant) -> String:
+	return _do("set curve" if curve != null else "make a step", plan_curve(pos, curve))
+
+
+## `linear` as a curve
+static func linear_curve() -> Array:
+	return [0.0, 0.0, 1.0, 1.0]
+
+
+## What `ease` gives when it is picked for a line from the menu: a gentle in-and-out.
+static func ease_curve() -> Array:
+	return [0.42, 0.0, 0.58, 1.0]
 
 
 ## From bar `bar` on, num beats of 1/den. Refused when a position would fall past the end of
@@ -201,16 +436,66 @@ func set_meter(bar: int, num: int, den: int) -> String:
 	return run("set meter", [{"k": "meter", "bar": bar, "v": Vector2i(num, den)}])
 
 
+func add_meter(bar: int, num: int, den: int) -> String:
+	for m in doc.meters:
+		if m.bar == bar:
+			return "there is a meter at bar %d already" % bar
+	return set_meter(bar, num, den)
+
+
 func remove_meter(bar: int) -> String:
 	return run("remove meter", [{"k": "meter", "bar": bar, "v": null}])
+
+
+## The meter at bar `from` moved to bar `to`: refused if `to` has one, or a position would fall
+## past the end of its bar, or a pattern's notes would collide.
+func move_meter(from: int, to: int) -> String:
+	return _do("move meter", plan_move_meter(from, to))
+
+
+func plan_move_meter(from: int, to: int) -> Dictionary:
+	var at := -1
+	for k in doc.meters.size():
+		if doc.meters[k].bar == from:
+			at = k
+		if doc.meters[k].bar == to and from != to:
+			return _plan_no("there is a meter at bar %d already" % to)
+	if at < 0:
+		return _plan_no("there is no meter line at bar %d" % from)
+	if from == to:
+		return {"why": "", "ops": []}
+	var m: Dictionary = doc.meters[at]
+	return {"why": "", "ops": [{"k": "meter", "bar": from, "v": null}, {"k": "meter", "bar": to, "v": Vector2i(m.num, m.den)}]}
 
 
 func set_gogo(from: Vector4i, to: Vector4i) -> String:
 	return run("set gogo", [{"k": "gogo", "from": from, "to": to}])
 
 
+func add_gogo(from: Vector4i, to: Vector4i) -> String:
+	for g in doc.gogos:
+		if TkcPos.cmp(from, g.to) < 0 and TkcPos.cmp(g.from, to) < 0:
+			return "that go-go would overlap the one at %s" % TkcPos.text(g.from)
+	return run("add go-go", [{"k": "gogo", "from": from, "to": to}])
+
+
 func remove_gogo(from: Vector4i) -> String:
-	return run("remove gogo", [{"k": "gogo", "from": from, "to": null}])
+	return run("remove go-go", [{"k": "gogo", "from": from, "to": null}])
+
+
+## The go-go range that starts at `from` becomes new_from .. new_to (an end dragged, or the whole
+## range moved). Refused if it would overlap another.
+func move_gogo(from: Vector4i, new_from: Vector4i, new_to: Vector4i) -> String:
+	return _do("move go-go", plan_move_gogo(from, new_from, new_to))
+
+
+func plan_move_gogo(from: Vector4i, new_from: Vector4i, new_to: Vector4i) -> Dictionary:
+	var i := TkcPos.lower_bound(doc.gogos, "from", from)
+	if i >= doc.gogos.size() or doc.gogos[i].from != from:
+		return _plan_no("there is no go-go starting at %s" % TkcPos.text(from))
+	if from == new_from and doc.gogos[i].to == new_to:
+		return {"why": "", "ops": []}
+	return {"why": "", "ops": [{"k": "gogo", "from": from, "to": null}, {"k": "gogo", "from": new_from, "to": new_to}]}
 
 
 func set_barline(bar: int, on: bool) -> String:
@@ -219,6 +504,23 @@ func set_barline(bar: int, on: bool) -> String:
 
 func remove_barline(bar: int) -> String:
 	return run("remove barline", [{"k": "barline", "bar": bar, "on": null}])
+
+
+## The barline line at bar `from` moved to bar `to` (keeping off / on).
+func move_barline(from: int, to: int) -> String:
+	return _do("move barline", plan_move_barline(from, to))
+
+
+func plan_move_barline(from: int, to: int) -> Dictionary:
+	var p := Vector4i(from, 0, 0, 1)
+	var i := TkcPos.lower_bound(doc.barlines, "pos", p)
+	if i >= doc.barlines.size() or doc.barlines[i].pos != p:
+		return _plan_no("there is no barline line at bar %d" % from)
+	if from == to:
+		return {"why": "", "ops": []}
+	if _has_at(doc.barlines, Vector4i(to, 0, 0, 1)):
+		return _plan_no("there is a barline line at bar %d already" % to)
+	return {"why": "", "ops": [{"k": "barline", "bar": to, "on": doc.barlines[i].on}, {"k": "barline", "bar": from, "on": null}]}
 
 
 ## `end BAR`: the chart's bars run to BAR, or to the last note's bar if that is later.
@@ -239,6 +541,35 @@ func set_section(label: String, from: int, to: int) -> String:
 
 func remove_section(from: int) -> String:
 	return run("remove section", [{"k": "section", "from": from, "v": null}])
+
+
+func add_section(label: String, from: int, to: int) -> String:
+	for sec in doc.sections:
+		if sec.from == from:
+			return "there is a section starting at bar %d already" % from
+	return set_section(label, from, to)
+
+
+func rename_section(from: int, label: String) -> String:
+	for sec in doc.sections:
+		if sec.from == from:
+			return run("rename section", [{"k": "section", "from": from, "v": {"label": label, "to": sec.to}}])
+	return "there is no section starting at bar %d" % from
+
+
+## The section that starts at bar `from` becomes bars new_from..new_to (moved, or an end dragged).
+func move_section(from: int, new_from: int, new_to: int) -> String:
+	return _do("move section", plan_move_section(from, new_from, new_to))
+
+
+func plan_move_section(from: int, new_from: int, new_to: int) -> Dictionary:
+	for sec in doc.sections:
+		if sec.from == from:
+			if from == new_from and sec.to == new_to:
+				return {"why": "", "ops": []}
+			return {"why": "", "ops": [{"k": "section", "from": from, "v": null},
+				{"k": "section", "from": new_from, "v": {"label": sec.label, "to": new_to}}]}
+	return _plan_no("there is no section starting at bar %d" % from)
 
 
 ## Defines a pattern (cells as for the brush), or changes it (its uses follow; refused if a use
