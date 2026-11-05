@@ -75,18 +75,20 @@ The core plays speed curves (chart-curves, B12, 57 chart tests); the
 maker's timing strip + speed curves + middle-drag pan (maker-timing; 400
 random charts' speeds bit-equal to the core). Waiting: the human tries it
 (graph is ~32 px high; 720p shows 3 rows now).
+The maker's live preview drawer, V (maker-preview: the real lane in a
+SubViewport, at the mouse's moment or while playing). No cover behind it.
 Running (worktrees ../taiko_game@<task>):
-- conv-end (worker-2 fumika, finishing worker-1's lost session: its diff +
-  reports/conv_end/ probes, core check was 9101/9101 equal). Also a test of
+- conv-end (worker-2 fumika; worker-1's numbers: 10220 library courses,
+  9101 import, 1119 REFUSED "end of the roll ... 0:0", 9101/9101 round
+  trip equal, 16 end diffs): fumika finds/fixes the refusals' causes. Also a test of
   fumika staying in its worktree: check main's git status after.
-- maker-preview (worker-1): live preview of the real game lane in the
-  maker (at the cursor / while playing), debounced, one run alive.
+- maker-mem (worker-1): the preview's ~4.4 kB/run in the windowed maker
+  (control run, fix or bound it); maker_chooser's main-thread charts_in.
 Next, in order:
 1. conv-curves (after conv-end merges; worker-1 or worker-4): exports use
    compile()'s per-note speed in eased spans (TJA #SCROLL per note, osu!
    inherited point per note).
-2. small: maker_chooser.gd:36 calls Library.charts_in on the main thread.
-3. LATER (human's idea, not now): layering, blueprint over blueprint.
+2. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
 Team notes:
 - 2026-11-06: claude-b's WEEKLY limit is nearly out (the human): no new
