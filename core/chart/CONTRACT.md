@@ -92,6 +92,14 @@ Work on bytes. Godot's text rules, as measured:
   roll or balloon from a block counts as one note, as everywhere). The
   short form is unchanged.
 
+- **B12** Speed curves (G-007, CHART_FORMAT.md section 4b): an eased
+  `scroll` line (`ease X1 Y1 X2 Y2` or `linear`) gives each note (a roll or
+  balloon: its start) and each measure the speed worked out by section
+  4b's bisection, in its order of operations, so the maker and the core
+  agree bit for bit; a step `scroll` is unchanged. Refusals (with the line,
+  as B9): an eased `scroll` with no later `scroll` line, X1/X2/Y1/Y2
+  outside 0..1, words after `ease` that aren't four decimals.
+
 ## Rules here
 - Doubles, in the old code's order of operations, so times match bit for
   bit: `s.t += 60.0 / bpm * 4.0 * num / den / n`.

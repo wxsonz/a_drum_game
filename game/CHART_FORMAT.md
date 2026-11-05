@@ -51,6 +51,7 @@ A position is `BAR:BEAT` or `BAR:BEAT+NUM/DEN`:
 | `tempo POS BPM` | from POS on, BPM quarter notes a minute (decimal, 0.000001..1000000). Required at `1:0`. |
 | `meter BAR NUM/DEN` | from bar BAR on, NUM beats of 1/DEN (default `4/4`). Bar starts only. |
 | `scroll POS X` | from POS on, scroll speed X (decimal, 0.000001..1000000, default 1) |
+| `scroll POS X ease X1 Y1 X2 Y2` / `scroll POS X linear` | a speed curve: from POS the speed runs from X to the **next** `scroll` line's X along a cubic Bézier (section 4b). X1, X2, Y1, Y2 decimals in 0..1; `linear` = `ease 0 0 1 1`. An eased `scroll` with no later `scroll` line is an error. |
 | `gogo POS - POS` | go-go time from the first position up to (not including) the second |
 | `barline BAR off` / `barline BAR on` | hide / show barlines from bar BAR on (default on; bar starts only). Version 1 checks and keeps it for the maker and the converters; the core does not act on it (its TJA reader ignores `#BARLINEOFF` too) |
 | `end BAR` | the chart's last bar (optional): bars run from 1 to BAR, or to the last bar holding a note if that is later. For an outro or silence after the last note, so the run ends where the music does. At most one. |
@@ -60,6 +61,33 @@ A position is `BAR:BEAT` or `BAR:BEAT+NUM/DEN`:
 beat lasts `(4 / DEN) * 60 / BPM` seconds (a 6/8 bar: six eighth-note
 beats, three quarter notes long). The time of a position = `offset / rate`
 + the seconds of everything before it, through the tempo map in order.
+
+## 4b. Speed curves (G-007)
+Scroll speed belongs to each note, as in TJA and osu! taiko: a note flies
+at the speed it gets where it sits, and keeps it while on screen (notes
+may catch up with each other). A step `scroll` line holds its speed until
+the next one; an eased one moves it to the next one's speed:
+- Its span runs from its POS (`A`, speed `a`) to the next `scroll` line's
+  POS (`B`, speed `b`). The **progress** of a position P in the span is
+  `p = q(P - A) / q(B - A)`, where `q(...)` is a musical length in quarter
+  notes (a bar of `NUM/DEN` is `4 * NUM / DEN` quarter notes): exact, and
+  the same whatever the tempo.
+- The curve is the cubic Bézier through (0,0), (X1,Y1), (X2,Y2), (1,1).
+  Find `u` with `x(u) = p` by bisection: `lo = 0, hi = 1`, 64 times:
+  `m = (lo + hi) / 2`; if `x(m) < p` then `lo = m` else `hi = m`; then
+  `u = (lo + hi) / 2`. With `w = 1 - u`:
+  `x(u) = 3*w*w*u*X1 + 3*w*u*u*X2 + u*u*u` (and `y(u)` the same with Y1,
+  Y2), in doubles, in exactly this order, so every reader gets the same
+  bits. The speed at P is `a + (b - a) * y(u)`.
+- A note gets the speed at its position (a roll or balloon: at its start).
+  A bar's barline gets the speed at the bar's start. At `B` itself the next
+  line rules.
+- Y1, Y2 in 0..1 keep the speed between `a` and `b` (no overshoot in
+  version 1).
+- Export: TJA writes a `#SCROLL` before each note (and bar) inside a curve,
+  osu! an inherited timing point per note: what each note flies at is kept
+  exactly (to the digits written); the curve itself is not (an import gives
+  steps).
 
 ## 5. Notes
 After a line `notes`, one note per line: `POS TYPE [ARGS]`.

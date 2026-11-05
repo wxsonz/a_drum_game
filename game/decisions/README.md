@@ -12,3 +12,4 @@ rules. One file per decision, `G-NNN-short-name.md`, in the same format as
 | G-004 | Charts are TJA, parsed by `core/chart/` at init; one `core_init` is one run | proposed |
 | G-005 | The core runs at 1000 UPS (was 250) | accepted |
 | G-006 | Our own chart format `.tkc` (game/CHART_FORMAT.md), one file per difficulty; the core reads it | accepted |
+| G-007 | Speed curves (eased `scroll`, per-note speed); maker timing strip + live preview | accepted |
