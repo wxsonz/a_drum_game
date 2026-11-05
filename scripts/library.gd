@@ -7,8 +7,9 @@ extends RefCounted
 ##
 ## A folder's .tkc charts (game/CHART_FORMAT.md) are read here too: a file is a chart when its
 ## first line is exactly `taiko-chart 1`, whatever its name, and the engine side reads its
-## header and checks its audio (sections 2 and 7). A chart that fails is still listed, with
-## its reason: the browser shows it and refuses to play it.
+## header and checks its audio (sections 2 and 7), then its notes for the numbers the browser
+## draws — the same ones a TJA course gives (see chart_stats). A chart that fails is still
+## listed, with its reason: the browser shows it and refuses to play it.
 
 const ORDER := ["Easy", "Normal", "Hard", "Oni", "Ura"]
 const BUCKETS := 48
@@ -21,12 +22,15 @@ const HEAD_KEYS := {
 	"level": true, "creator": false, "source": true,
 }
 const KINDS := ["easy", "normal", "hard", "oni", "ura"]
+## section 5's note kinds, as Tja.parse names a course's (scripts/tja.gd): TkcDoc's kind 0..6.
+const TJA_KINDS := ["d", "k", "D", "K", "roll", "bigroll", "balloon"]
 
 ## The scan is done once for 2,475 folders, and most of them hold no chart: every read is
 ## cached by what it depends on, so a second scan (a new song, the browser's own) costs the
 ## stats and nothing else. The game reads these from a worker while the list is up, so the
-## three caches are written under one lock.
+## caches are written under one lock.
 static var _heads := {}  ## chart path -> [mtime, header]
+static var _stats := {}  ## chart path -> [mtime, the numbers and the rating its notes give]
 static var _magic := {}  ## file path -> [mtime, is a chart]
 static var _shas := {}  ## audio path -> [mtime, size, sha256]
 static var _lock := Mutex.new()
@@ -167,8 +171,8 @@ static func _is_chart(path: String) -> bool:
 static func _chart(folder: String, file: String) -> Dictionary:
 	var path := folder.path_join(file)
 	var head := read_header(path)
-	# what the poster draws and the list needs, in the shape a TJA course has; the notes are
-	# not read here (the core reads them), so the numbers only the notes could give are -1
+	# in the shape a TJA course has, so the poster, its list and its sorting take a chart and a
+	# course alike; -1 and an empty density where the notes could not be read (see chart_stats)
 	var c := {
 		"key": "tkc:" + file, "file": file, "tkc": true, "ok": false, "why": "",
 		"name": file.get_basename(), "kind": "", "lv": 0.0,
@@ -185,6 +189,18 @@ static func _chart(folder: String, file: String) -> Dictionary:
 	c.artist = str(head.get("artist", ""))
 	c.audio = str(head.audio)
 	c.pv = float(head.get("preview", head.offset)) / float(head.rate)
+	var st := chart_stats(path)
+	if not st.is_empty():
+		c.n = st.n
+		c.bpm = st.bpm
+		c.avg = st.avg
+		c.pk = st.pk
+		c.st = st.st
+		c.kat = st.kat
+		c.len = st.len
+		c.sky = st.sky
+		if st.has("rt"):
+			c.rt = st.rt
 	var why := _audio_why(folder, head)
 	if why != "":
 		c.why = why
@@ -448,6 +464,66 @@ static func _hex(value: String, len: int) -> bool:
 		if not ((c >= 48 and c <= 57) or (c >= 97 and c <= 102)):
 			return false
 	return true
+
+
+# ---------- a .tkc chart's numbers: what its notes give a course ----------
+
+## The numbers the browser draws of a .tkc chart, the ones a TJA course gives it: length, BPM
+## range, notes, average / peak / longest stream, the density bins, and our rating (rating.gd)
+## as [overall, six factors]. The maker's own model reads the file (TkcRead -> TkcDoc) and
+## doc.compile() gives the notes the core would play, with their times; course_stats and
+## Rating.rate then work them out exactly as they do a TJA course. {} when the notes cannot be
+## read (a broken body: the chart keeps its place, with — where its numbers would be).
+## Cached by path and mtime like the header: this runs on the scan's worker thread, never a frame.
+static func chart_stats(path: String) -> Dictionary:
+	var mt := FileAccess.get_modified_time(path)
+	_lock.lock()
+	var hit = _stats.get(path)
+	_lock.unlock()
+	if hit != null and hit[0] == mt:
+		return hit[1]
+	var out := _stats_of(path)
+	_lock.lock()
+	_stats[path] = [mt, out]
+	_lock.unlock()
+	return out
+
+
+static func _stats_of(path: String) -> Dictionary:
+	var r := TkcRead.read_file(path)
+	if not r.ok:
+		return {}
+	var course := course_numbers(r.doc.compile())
+	var st := course_stats(course)
+	if st.is_empty():  # no notes at all: the truth is zero, and the chart's own end
+		st = {"n": 0, "bpm": [roundi(course.bpm), roundi(course.bpm)], "avg": 0.0, "pk": 0,
+			"st": 0, "kat": 0, "len": roundi(course.end), "sky": ""}
+	var rt := Rating.rate(course)
+	if rt.size():
+		st.rt = rt
+	return st
+
+
+## doc.compile()'s notes in the shape Tja.parse gives a course, so course_stats and Rating take
+## them unchanged: the kind in TJA's words, `m` the note's bar, `end` on a roll or balloon. A
+## .tkc chart has no branches (version 1 has none) and its scroll is always above 0 (section 4),
+## which is what the rating reads there.
+static func course_numbers(c: Dictionary) -> Dictionary:
+	var hits: Array = []
+	var notes: Array = []
+	for n in c.notes:
+		var kind: String = TJA_KINDS[int(n.kind)]
+		var item := {"t": n.t, "m": n.measure, "bpm": n.bpm, "scroll": n.scroll,
+			"gogo": n.gogo, "kind": kind}
+		if n.has_end:
+			item["end"] = n.end
+		if kind == "balloon":
+			item["count"] = int(n.count)
+		notes.append(item)
+		if int(n.kind) < 4:  # d k D K: what Tja.parse calls a course's hits
+			hits.append(item)
+	return {"name": c.name, "base": "", "level": c.level, "bpm": c.bpm, "hits": hits,
+		"notes": notes, "measures": c.measures, "branches": [], "end": c.end_s}
 
 
 # ---------- a TJA course's numbers ----------
