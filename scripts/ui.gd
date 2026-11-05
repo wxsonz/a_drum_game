@@ -536,6 +536,7 @@ const SCREEN_SCALE := 2  ## halftones are baked at twice their size: dots stay c
 const SCREEN_STEPS := 24  ## dot sizes a screen uses, from nothing to the full radius
 static var _screens := {}  ## hash of a halftone's shape -> [baked texture, the rectangle it covers]
 static var _discs := {}  ## "rmax|step" -> a baked dot
+static var _stamps := {}  ## "word" -> [baked ImageTexture, Rect2 bounds]
 
 
 ## one dot of radius `r` px (baked size), edge smoothed over a pixel
@@ -689,3 +690,166 @@ static func ink_band(ci: CanvasItem, r: Rect2, ink: Color) -> void:
 	halftone_in(ci, slab_pts(r.position.x, top - BAND_LEAD, r.end.x, top, 0.0), 12.0, 5.5,
 		Vector3(-(top - BAND_LEAD) / BAND_LEAD, 0.0, 1.0 / BAND_LEAD), ink)
 	fill(ci, slab_pts(r.position.x, top, r.end.x, r.end.y, 0.0), Color(ink, 0.97))
+
+
+## Points of a rounded rectangle with corner radius `radius`
+static func rounded_rect_pts(r: Rect2, radius: float, pts_per_corner := 8) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var cr := minf(radius, minf(r.size.x, r.size.y) * 0.5)
+	var corners := [
+		Vector2(r.position.x + cr, r.position.y + cr),
+		Vector2(r.end.x - cr, r.position.y + cr),
+		Vector2(r.end.x - cr, r.end.y - cr),
+		Vector2(r.position.x + cr, r.end.y - cr)
+	]
+	var start_angles := [PI, 1.5 * PI, 0.0, 0.5 * PI]
+	for i in 4:
+		for j in pts_per_corner:
+			var ang: float = start_angles[i] + (0.5 * PI * j / float(pts_per_corner - 1))
+			pts.append(corners[i] + Vector2(cos(ang), sin(ang)) * cr)
+	return pts
+
+
+## Bakes a rubber source stamp into an ImageTexture (as halftones are baked): rounded outline, rough ink edge, lettering, and specks
+static func _bake_stamp(word: String) -> Array:
+	var scale := float(SCREEN_SCALE)
+	var tw_val := tw(word, 10, CAPS)
+	var w := maxf(50.0, tw_val + 14.0)
+	var h := 24.0
+	var cr := 4.0
+	var pad := 6.0
+	var bw := int(ceil((w + pad * 2.0) * scale))
+	var bh := int(ceil((h + pad * 2.0) * scale))
+	var im := Image.create(bw, bh, false, Image.FORMAT_RGBA8)
+	var offset := Vector2(bw * 0.5, bh * 0.5)
+	var bounds := Rect2(-w * 0.5 - pad, -h * 0.5 - pad, w + pad * 2.0, h + pad * 2.0)
+	var r := Rect2(-w * 0.5, -h * 0.5, w, h)
+	var pts := rounded_rect_pts(r, cr)
+
+	# 1. Outline (line width 1.8)
+	var disc_line := _disc(0.9 * scale)
+	var disc_sz := disc_line.get_size()
+	for i in pts.size():
+		var p0 := pts[i] * scale + offset
+		var p1 := pts[(i + 1) % pts.size()] * scale + offset
+		var seg_len := p0.distance_to(p1)
+		var steps := maxi(1, int(ceil(seg_len / 0.6)))
+		for s in steps:
+			var pt := p0.lerp(p1, float(s) / float(steps))
+			var at := Vector2i(roundi(pt.x) - disc_sz.x / 2, roundi(pt.y) - disc_sz.y / 2)
+			im.blend_rect(disc_line, Rect2i(Vector2i.ZERO, disc_sz), at)
+
+	# 2. Rough edge dots
+	for i in pts.size():
+		var p0 := pts[i]
+		var p1 := pts[(i + 1) % pts.size()]
+		var seg_len := p0.distance_to(p1)
+		var steps := maxi(1, int(round(seg_len / 2.2)))
+		var normal := (p1 - p0).normalized().orthogonal()
+		for k in steps:
+			var t := float(k + 0.5) / float(steps)
+			var pt := p0.lerp(p1, t)
+			var hsh := (int(absf(pt.x * 47.0 + pt.y * 89.0 + i * 17.0)) ^ 0x6b9d) & 0xffff
+			if hsh % 4 != 0:
+				var dist := ((float(hsh % 100) / 100.0) - 0.5) * 2.5
+				var dot_r := (0.55 + 0.45 * (float((hsh >> 4) % 100) / 100.0)) * scale
+				var dot_a := 0.35 + 0.45 * (float((hsh >> 8) % 100) / 100.0)
+				var center := (pt + normal * dist) * scale + offset
+				var d_img := _disc(dot_r)
+				var d_sz := d_img.get_size()
+				for dy in d_sz.y:
+					for dx in d_sz.x:
+						var dp := d_img.get_pixel(dx, dy)
+						if dp.a > 0.0:
+							dp.a *= dot_a
+							d_img.set_pixel(dx, dy, dp)
+				im.blend_rect(d_img, Rect2i(Vector2i.ZERO, d_sz), Vector2i(roundi(center.x) - d_sz.x / 2, roundi(center.y) - d_sz.y / 2))
+
+	# 3. Text (UI.CAPS, font size 10 * scale)
+	var f := face(CAPS)
+	var ts := TextServerManager.get_primary_interface()
+	var font_size := 10 * int(scale)
+	var tl := TextLine.new()
+	tl.add_string(word, f, font_size)
+	var size := tl.get_size()
+	var srid := tl.get_rid()
+	var glyphs: Array = ts.shaped_text_get_glyphs(srid)
+
+	var cur_x := offset.x - size.x * 0.5
+	var base_y := offset.y + 3.0 * scale
+	for g in glyphs:
+		var frid: RID = g["font_rid"]
+		var fsize := Vector2i(g["font_size"], 0)
+		var gidx: int = g["index"]
+		var adv: float = g["advance"]
+		if gidx >= 0:
+			ts.font_render_glyph(frid, fsize, gidx)
+			var tidx: int = ts.font_get_glyph_texture_idx(frid, fsize, gidx)
+			if tidx >= 0:
+				var src_img := ts.font_get_texture_image(frid, fsize, tidx)
+				var uv: Rect2 = ts.font_get_glyph_uv_rect(frid, fsize, gidx)
+				var goff: Vector2 = ts.font_get_glyph_offset(frid, fsize, gidx)
+				var dest_x := int(round(cur_x + goff.x))
+				var dest_y := int(round(base_y + goff.y))
+				var sw := int(round(uv.size.x))
+				var sh := int(round(uv.size.y))
+				var sx := int(round(uv.position.x))
+				var sy := int(round(uv.position.y))
+				for py in sh:
+					var dy := dest_y + py
+					if dy < 0 or dy >= im.get_height():
+						continue
+					for px in sw:
+						var dx := dest_x + px
+						if dx < 0 or dx >= im.get_width():
+							continue
+						var sp := src_img.get_pixel(sx + px, sy + py)
+						var alpha: float = sp.a
+						if alpha > 0.001:
+							var existing := im.get_pixel(dx, dy)
+							var out_a := existing.a + alpha * (1.0 - existing.a)
+							im.set_pixel(dx, dy, Color(1, 1, 1, out_a))
+		cur_x += adv
+
+	# 4. Specks: cut holes into the border ink so the paper shows through (roughens border only, not letters)
+	var specks := [
+		Vector2(-w * 0.36, -h * 0.48),
+		Vector2(w * 0.22, -h * 0.49),
+		Vector2(w * 0.48, h * 0.12),
+		Vector2(-w * 0.48, h * 0.22),
+		Vector2(w * 0.08, h * 0.48),
+		Vector2(-w * 0.18, h * 0.49),
+	]
+	for sp in specks:
+		var c: Vector2 = sp * scale + offset
+		var sr := 0.85 * scale
+		var x0 := maxi(0, int(floor(c.x - sr - 1.0)))
+		var x1 := mini(im.get_width() - 1, int(ceil(c.x + sr + 1.0)))
+		var y0 := maxi(0, int(floor(c.y - sr - 1.0)))
+		var y1 := mini(im.get_height() - 1, int(ceil(c.y + sr + 1.0)))
+		for sy in range(y0, y1 + 1):
+			for sx in range(x0, x1 + 1):
+				var d: float = (Vector2(sx + 0.5, sy + 0.5) - c).length()
+				if d <= sr + 0.5:
+					var cut := clampf(sr + 0.5 - d, 0.0, 1.0)
+					var p := im.get_pixel(sx, sy)
+					p.a *= (1.0 - cut)
+					im.set_pixel(sx, sy, p)
+
+	return [ImageTexture.create_from_image(im), bounds]
+
+
+## A rubber source stamp: "MADE HERE", "TJA", "OSU!". Baked once per word into a texture (as halftones are).
+static func source_stamp(ci: CanvasItem, centre: Vector2, rot: float, word: String, ink: Color) -> void:
+	if word == "":
+		return
+	var hit = _stamps.get(word)
+	if hit == null:
+		hit = _bake_stamp(word)
+		_stamps[word] = hit
+	var tex: ImageTexture = hit[0]
+	var bounds: Rect2 = hit[1]
+	ci.draw_set_transform(centre, rot)
+	ci.draw_texture_rect(tex, bounds, false, Color(ink, 0.88))
+	ci.draw_set_transform(Vector2.ZERO, 0.0)
+
