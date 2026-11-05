@@ -14,7 +14,8 @@ from `godot --dump-extension-api` for Godot 4.7). Built into
 
 ## TaikoCore (RefCounted). Names are the C field names.
 - **B1** `open(files: Dictionary, chart_path: String, log_dir: String) ->
-  String`: files maps `judge.csv`, `course.csv`, `play.csv`, `chart.tja`
+  String`: files maps `judge.csv`, `course.csv`, `play.csv`, and `chart.tja`
+  or `chart.tkc` (G-006: by the file's first line, `taiko-chart 1` = .tkc)
   to PackedByteArray. Frees any earlier block, allocates
   `core_memory_size()`, `core_init` (seed 0, ups 1000, G-005). Returns "" or the
   error text. With log_dir != "", starts `<log_dir>/replay-YYYYMMDD-HHMMSS

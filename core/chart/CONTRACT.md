@@ -45,7 +45,8 @@ Work on bytes. Godot's text rules, as measured:
   decideT, sectionT (may be -inf), `has` in written order (each branch
   once: a branch written again isn't added), and `first`.
 - **B3** `offset_s` is OFFSET read with `_num`.
-- **B4** No `chart.tja`: `chart.tja: missing`. Over a cap
+- **B4** Neither `chart.tja` nor `chart.tkc`: `chart.tja: missing` (the
+  text as before). Over a cap
   (`CHART_*_CAP`, or one course over `NOTE_CAP`, `GROUP_CAP`, or a measure
   number of `MEASURE_CAP` or more): `chart.tja: course 'Oni' has more than
   20480 notes` (name the cap that was hit). Also refused: a measure of
@@ -55,6 +56,29 @@ Work on bytes. Godot's text rules, as measured:
 - **B5** Names and levels longer than 15 bytes are cut to 15.
 - **B6** A file with no course left after B1: `chart.tja: no playable
   course`. Init returns false (the old game refused to play it).
+
+### The .tkc format (G-006, game/CHART_FORMAT.md)
+- **B7** `chart.tkc` instead of `chart.tja` (exactly one is passed; both:
+  `chart: both chart.tja and chart.tkc`): parsed by CHART_FORMAT.md
+  sections 1-6 into one course. Its `name` is the `kind` written as
+  `Easy`, `Normal`, `Hard`, `Oni`, `Edit` (ura); `base` the same; `level`
+  the level as written; `bpm` the tempo at `1:0`.
+- **B8** Times: a position's time is (CHART_FORMAT.md section 4) beats
+  summed through the tempo map, in seconds, plus nothing: `offset_s` is
+  `-offset / rate`, so the core's OFFSET convention for TJA (B3) and a
+  `.tkc` place bar 1 at the same audio time. Notes come out in time order
+  with t, end, bpm, scroll, m (bar), gogo, kind, count (balloon HITS);
+  g = -1, br = none (no branches in version 1); one measure per bar with
+  its t, bpm, scroll, m, gogo; barline off hides measures from POS on as
+  TJA's `#BARLINEOFF` does.
+- **B9** Every rule of CHART_FORMAT.md is checked; the first broken one
+  refuses init with `chart.tkc: line N: <what>` (e.g. `chart.tkc: line 14:
+  two notes at 9:2`). Header checks the core can't make (the audio file
+  and its SHA-256) are the engine side's. Caps as B4, named the same way
+  with `chart.tkc`.
+- **B10** The same chart written as `.tkc` and as `.tja` (the maker's TJA
+  export, CHART_FORMAT.md section 8) gives the same notes and measures:
+  times within 1e-9 s.
 
 ## Rules here
 - Doubles, in the old code's order of operations, so times match bit for

@@ -1,0 +1,147 @@
+# CHART_FORMAT.md: the taiko chart file (`.tkc`), version 1
+
+> Our own chart format (G-006). One file is one difficulty of one song.
+> The chart maker writes it; the core plays it; TJA and osu! `.osu`/`.osz`
+> are export (and import) targets. The file name never matters: a file is
+> a chart because of its first line, and everything about it is read from
+> inside and checked.
+
+## 1. The file
+- UTF-8, no byte-order mark. Line ends LF or CRLF.
+- **Line 1 is exactly** `taiko-chart 1` (the magic line; `1` is the format
+  version). A file whose first line is anything else is not a chart.
+- `#` starts a comment to the end of the line, except inside `"..."`.
+  Blank lines and comments are ignored. Spaces and tabs separate words;
+  runs of them count as one.
+- Any error makes the whole file invalid. An error names its line number
+  and what is wrong (e.g. `line 14: two notes at 9:2`).
+
+## 2. Header: `key: value`, one per line, before the first other line
+| Key | Required | Value |
+|---|---|---|
+| `id` | yes | 32 lowercase hex digits: a random 128-bit id, made once, never changed (rename, move or edit keep it) |
+| `title` | yes | text |
+| `artist` | no | text |
+| `audio` | yes | the audio file, relative to the chart file's folder |
+| `audio-sha256` | yes | 64 lowercase hex digits: SHA-256 of the audio file's bytes |
+| `rate` | yes | the audio's sample rate, an integer (e.g. `48000`) |
+| `offset` | yes | integer: the **sample** of the audio where bar 1, beat 0 falls (may be negative) |
+| `preview` | no | integer sample where the song list's preview starts (default: `offset`) |
+| `name` | yes | the difficulty's name, text (e.g. `my Oni`) |
+| `kind` | yes | `easy`, `normal`, `hard`, `oni` or `ura` |
+| `level` | yes | integer 1..20 |
+| `creator` | no | text |
+| `source` | yes | `made`, `tja` or `osu`; may be followed by free text (where it came from) |
+
+Unknown keys are errors, except keys that start with `x-` (kept by tools,
+ignored by the game). Text values run to the end of the line, trimmed.
+
+## 3. Positions
+A position is `BAR:BEAT` or `BAR:BEAT+NUM/DEN`:
+- `BAR` 1-based integer; `BEAT` 0-based integer, below the bar's beat
+  count (its meter's numerator; a beat is defined in section 4); `NUM/DEN` a fraction of one beat with
+  0 < NUM < DEN <= 192, in lowest terms.
+- Examples: `1:0` (bar 1, its first beat), `12:2+1/3`, `40:3+3/4`.
+- A position is exact (a rational number of beats). Times are worked out
+  from positions only when needed; nothing accumulates rounding.
+
+## 4. Timing map (lines anywhere after the header)
+| Line | Meaning |
+|---|---|
+| `tempo POS BPM` | from POS on, BPM beats a minute (decimal > 0). Required at `1:0`. |
+| `meter BAR NUM/DEN` | from bar BAR on, NUM beats of 1/DEN (default `4/4`). Bar starts only. |
+| `scroll POS X` | from POS on, scroll speed X (decimal > 0, default 1) |
+| `gogo POS - POS` | go-go time from the first position up to (not including) the second |
+| `barline POS off` / `barline POS on` | hide / show barlines from POS on (default on) |
+
+**A beat** is one note of the bar's meter denominator (a 1/DEN note): bar
+`B` has NUM beats. **BPM counts quarter notes**, as in TJA and osu!, so one
+beat lasts `(4 / DEN) * 60 / BPM` seconds (a 6/8 bar: six eighth-note
+beats, three quarter notes long). The time of a position = `offset / rate`
++ the seconds of everything before it, through the tempo map in order.
+
+## 5. Notes
+After a line `notes`, one note per line: `POS TYPE [ARGS]`.
+| TYPE | Note |
+|---|---|
+| `d` / `k` | don / ka |
+| `D` / `K` | big don / big ka |
+| `roll to POS` | drumroll from POS to the second POS |
+| `ROLL to POS` | big drumroll |
+| `balloon HITS to POS` | balloon popped by HITS hits (integer >= 1), ending at POS |
+
+Two notes at one position, a roll or balloon that ends at or before it
+starts, or a note inside a roll or balloon: errors.
+
+## 6. Structure (the maker's; the game plays what it expands to)
+- `section LABEL BAR-BAR`: a labelled stretch of bars (`intro`, `drop`...).
+  LABEL is one word or `"quoted text"`. Sections may not overlap.
+- `pattern NAME GRID CELLS...`: a named rhythm. GRID is the cell length,
+  `1/N` of a beat (N in 1, 2, 3, 4, 6, 8, 12, 16). CELLS are `d k D K .`
+  (`.` = rest); `|` may be written between cells for reading and means
+  nothing. NAME is one word.
+- `use NAME POS [POS...]`: the pattern placed at each POS (its first cell
+  there). Every use is linked: changing the pattern changes them all.
+- The notes a file plays are the `notes` lines plus every use expanded.
+  An expanded note that lands on another note, or inside a roll: error.
+
+## 7. What the game checks when it loads a chart
+1. Line 1 is the magic line, and the version is one it reads (1).
+2. Every required header key is there and valid (sections 2 to 6).
+3. The audio file exists, and its SHA-256 equals `audio-sha256`
+   (otherwise: "audio changed since this chart was made": the offset only
+   holds for that exact audio).
+4. Caps: the core's chart caps (game/FIELDS.md) apply.
+A chart that fails is still listed by the browser, with the reason, and
+cannot be played.
+
+## 8. To and from other formats (the maker's converters)
+- **To TJA:** each bar is written on the smallest grid that holds all its
+  notes; `tempo` → `BPM:`/`#BPMCHANGE`, `meter` → `#MEASURE`, `scroll` →
+  `#SCROLL`, `gogo` → `#GOGOSTART/#GOGOEND`, `barline` → `#BARLINEOFF/ON`,
+  balloons → `BALLOON:` in order, `offset` → `OFFSET:` (seconds), the
+  `kind` → the `COURSE:` slot. Exact.
+- **To osu! (`.osu`, mode 1):** times rounded to whole ms here only;
+  `tempo`/`meter` → uninherited timing points, `scroll` → inherited points,
+  `gogo` → kiai, don/ka/big via hit sounds, rolls → sliders, balloons →
+  spinners. Several files of one song → one `.osz` with the audio.
+- **From TJA:** exact. **From osu!:** each note's ms time is snapped to the
+  nearest grid position (snaps of section 6) under its timing point; a
+  note further than 2 ms from any snap is reported.
+
+## 9. Example
+```
+taiko-chart 1
+id:           6f1c2a9e0b7d4c3a8e5f9b1d2c4a6e80
+title:        1・2・3
+artist:       After the Rain
+audio:        1・2・3.ogg
+audio-sha256: 3b4c...(64 hex)
+rate:         48000
+offset:       5184             # bar 1 starts at sample 5184 (0.108 s)
+preview:      1823616
+name:         my Oni
+kind:         oni
+level:        7
+creator:      wxz
+source:       made
+
+tempo  1:0   182
+meter  1     4/4
+gogo   33:0 - 41:0
+scroll 17:0  1.5
+
+section intro 1-8
+pattern A 1/4  d . d k | d k k .
+use A 9:0 12:0 25:0
+
+notes
+9:3+1/2  D
+16:0     roll to 16:3
+20:0     balloon 12 to 21:0
+```
+
+## Not in version 1
+Branches (Normal/Expert/Master), kusudama, lyrics, per-note scroll beyond
+`scroll` lines, video. A TJA with branches imports one branch (the
+importer asks which) and says so.
