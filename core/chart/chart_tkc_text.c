@@ -411,34 +411,66 @@ int	tkc_pos_cmp(const t_tkc_pos *a, const t_tkc_pos *b)
 	return (0);
 }
 
-/* `from` moved on by i cells of 1/grid of a beat, over the bars' own beat
-   counts (the meters are known). False when it leaves bar MEASURE_CAP - 1 */
-bool	tkc_pos_step(const t_tkc *t, const t_tkc_pos *from, uint32_t i,
-			uint32_t grid, t_tkc_pos *out)
+/* an offset in beats from a use: BEATS or BEATS+NUM/DEN, kept as a
+   position with bar 0 (a block pattern's note lines) */
+bool	tkc_offset(t_tkc *t, t_chart_span word, t_tkc_pos *out)
 {
-	uint32_t	rest = i % grid;
+	size_t		plus = 0;
+	uint64_t	beats = 0;
+	e_tkc_posr	why = TKC_POS_OK;
+
+	while (plus < word.len && word.ptr[plus] != '+')
+		plus++;
+	if (!tkc_uint((t_chart_span){word.ptr, plus}, 9, &beats))
+		why = TKC_POS_FORMAT;
+	out->bar = 0;
+	out->beat = (uint32_t)beats;
+	out->num = 0;
+	out->den = 1;
+	if (why == TKC_POS_OK && plus < word.len)
+		why = tkc_pos_fraction((t_chart_span){word.ptr + plus + 1,
+				word.len - plus - 1}, out);
+	if (why == TKC_POS_OK)
+		return (true);
+	if (why == TKC_POS_FORMAT)
+		tkc_fail(t, t->line, "not an offset in beats (BEATS or"
+			" BEATS+NUM/DEN)", &word);
+	else if (why == TKC_POS_FRACTION)
+		tkc_fail(t, t->line, "the fraction must be 0 < NUM < DEN <= 192, in",
+			&word);
+	else
+		tkc_fail(t, t->line, "the fraction is not in lowest terms, in",
+			&word);
+	return (false);
+}
+
+/* `from` moved on by `off` (its beat and fraction; its bar is not used),
+   over the bars' own beat counts (the meters are known). The fraction of
+   `off` need not be in lowest terms. False when it leaves bar
+   MEASURE_CAP - 1 */
+bool	tkc_pos_add(const t_tkc *t, const t_tkc_pos *from,
+			const t_tkc_pos *off, t_tkc_pos *out)
+{
 	uint32_t	common;
 	uint32_t	num;
+	uint32_t	same;
 
 	*out = *from;
-	out->beat += i / grid;
-	if (rest != 0)
+	out->beat += off->beat;
+	if (off->num != 0)
 	{
-		common = from->den / tkc_gcd(from->den, grid) * grid;
-		num = from->num * (common / from->den) + rest * (common / grid);
+		common = from->den / tkc_gcd(from->den, off->den) * off->den;
+		num = from->num * (common / from->den)
+			+ off->num * (common / off->den);
 		if (num >= common)
 		{
 			num -= common;
 			out->beat++;
 		}
-		out->den = common;
-		out->num = num;
-		if (num != 0)
-		{
-			out->den = common / tkc_gcd(num, common);
-			out->num = num / tkc_gcd(num, common);
-		}
-		else
+		same = tkc_gcd(num, common);
+		out->num = num / same;
+		out->den = common / same;
+		if (num == 0)
 			out->den = 1;
 	}
 	while (out->bar < MEASURE_CAP && out->beat >= t->bars[out->bar].num)

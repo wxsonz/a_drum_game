@@ -118,6 +118,9 @@ static void	tkc_events_check(t_tkc *t)
 		"two barline lines at");
 	if (t->tempo_count == 0 || tkc_pos_cmp(&t->tempos[0].pos, &start) != 0)
 		tkc_fail(t, t->last_line, "no tempo at 1:0", NULL);
+	if (t->block_open)
+		tkc_fail(t, t->patterns[t->pattern_count].line,
+			"the pattern block has no 'end'", NULL);
 	if (!t->notes_open)
 		tkc_fail(t, t->last_line, "no 'notes' line", NULL);
 }
@@ -147,13 +150,16 @@ static uint8_t	tkc_cell_kind(char cell)
 	return (CHART_KA_BIG);
 }
 
-static bool	tkc_expand_use(t_tkc *t, const t_tkc_use *use,
+/* a short pattern's cell i sits i/GRID of a beat from the use */
+static bool	tkc_expand_cells(t_tkc *t, const t_tkc_use *use,
 				const t_tkc_pattern *p)
 {
 	t_tkc_note	*n;
+	t_tkc_pos	off;
 	uint32_t	i;
 	char		cell;
 
+	off.bar = 0;
 	for (i = 0; i < p->cell_count; i++)
 	{
 		cell = t->cells[p->cell_first + i];
@@ -166,13 +172,48 @@ static bool	tkc_expand_use(t_tkc *t, const t_tkc_use *use,
 		}
 		n = &t->notes[t->note_count];
 		memset(n, 0, sizeof *n);
-		if (!tkc_pos_step(t, &use->pos, i, p->grid, &n->pos))
+		off.beat = i / p->grid;
+		off.num = i % p->grid;
+		off.den = p->grid;
+		if (!tkc_pos_add(t, &use->pos, &off, &n->pos))
 		{
 			tkc_fail_cap(t, use->line, "measures", MEASURE_CAP - 1);
 			return (false);
 		}
 		n->line = use->line;
 		n->kind = tkc_cell_kind(cell);
+		t->note_count++;
+	}
+	return (true);
+}
+
+/* a block pattern's note sits its offsets (in beats, through the bars'
+   own beats) from the use; a roll or balloon is one note */
+static bool	tkc_expand_block(t_tkc *t, const t_tkc_use *use,
+				const t_tkc_pattern *p)
+{
+	const t_tkc_note	*rel;
+	t_tkc_note			*n;
+	uint32_t			i;
+
+	for (i = 0; i < p->note_count; i++)
+	{
+		rel = &t->pnotes[p->note_first + i];
+		if (t->note_count >= NOTE_CAP)
+		{
+			tkc_fail_cap(t, use->line, "notes", NOTE_CAP);
+			return (false);
+		}
+		n = &t->notes[t->note_count];
+		*n = *rel;
+		n->line = use->line;
+		if (!tkc_pos_add(t, &use->pos, &rel->pos, &n->pos)
+			|| (rel->has_end && !tkc_pos_add(t, &use->pos, &rel->end,
+					&n->end)))
+		{
+			tkc_fail_cap(t, use->line, "measures", MEASURE_CAP - 1);
+			return (false);
+		}
 		t->note_count++;
 	}
 	return (true);
@@ -195,7 +236,8 @@ static void	tkc_expand(t_tkc *t)
 					&t->uses[i].name);
 			continue ;
 		}
-		if (!tkc_expand_use(t, &t->uses[i], p))
+		if (p->grid == 0 ? !tkc_expand_block(t, &t->uses[i], p)
+			: !tkc_expand_cells(t, &t->uses[i], p))
 			return ;
 	}
 }

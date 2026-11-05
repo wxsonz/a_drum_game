@@ -137,8 +137,8 @@ void	tkc_emit(t_tkc *t, const t_tkc_out *out)
 	uint32_t	i;
 
 	/* 1. the tempo map's own times, then each note's, once; the last bar
-	   is the last that holds a note's start or a roll's or balloon's end
-	   (bar 1 with no notes) */
+	   is the last that holds a note's start or a roll's or balloon's end,
+	   or the `end` line's bar when that is later (bar 1 with neither) */
 	tkc_tempo_times(t);
 	for (i = 0; i < t->note_count; i++)
 	{
@@ -148,6 +148,8 @@ void	tkc_emit(t_tkc *t, const t_tkc_out *out)
 		if (t->notes[i].has_end && t->notes[i].end.bar > last)
 			last = t->notes[i].end.bar;
 	}
+	if (t->end_bar > last)
+		last = t->end_bar;
 	/* 2. the measures, and the course's end: the time after the last one */
 	memset(course, 0, sizeof *course);
 	course->measure_count = tkc_measures_out(t, last, out->measures);

@@ -135,12 +135,15 @@ void	chart_build_finish(t_chart_build *b);
 # define TKC_SECTION_CAP 256
 # define TKC_PATTERN_CAP 256
 # define TKC_CELL_CAP 16384
+# define TKC_PNOTE_CAP 4096
 # define TKC_USE_CAP 4096
 /* a meter's NUM and DEN, and a bar number's digits */
 # define TKC_METER_MAX 1000
 
 /* an exact position: BAR:BEAT+NUM/DEN. num 0 means no fraction (den 1).
-   A pattern's cells may make a den past 192 (a lcm), never past 3072 */
+   A pattern's cells or offsets added to a use's position may make a den
+   past 192 (a lcm), never past 36864. A block pattern's note holds its
+   offsets in the same shape with bar 0: beats from the use, not a bar */
 typedef struct s_tkc_pos
 {
 	uint32_t	bar;
@@ -194,12 +197,16 @@ typedef struct s_tkc_section
 	uint32_t	line;
 }	t_tkc_section;
 
+/* a pattern: the short form has a grid and cells; the block form (grid 0)
+   has note_count notes from note_first of t->pnotes */
 typedef struct s_tkc_pattern
 {
 	t_chart_span	name;
 	uint32_t		grid;
 	uint32_t		cell_first;
 	uint32_t		cell_count;
+	uint32_t		note_first;
+	uint32_t		note_count;
 	uint32_t		line;
 }	t_tkc_pattern;
 
@@ -247,7 +254,9 @@ typedef struct s_tkc
 	uint32_t		head_line;
 	bool			header_open;
 	bool			notes_open;
+	bool			block_open;
 	uint32_t		seen;
+	uint32_t		end_bar;
 	int64_t			rate;
 	int64_t			offset;
 	uint8_t			kind;
@@ -261,6 +270,7 @@ typedef struct s_tkc
 	t_tkc_section	*sections;
 	t_tkc_pattern	*patterns;
 	t_tkc_use		*uses;
+	t_tkc_note		*pnotes;
 	char			*cells;
 	t_tkc_bar		*bars;
 	uint32_t		note_count;
@@ -273,6 +283,7 @@ typedef struct s_tkc
 	uint32_t		pattern_count;
 	uint32_t		use_count;
 	uint32_t		cell_count;
+	uint32_t		pnote_count;
 }	t_tkc;
 
 /* the arrays a parsed chart.tkc is handed on in (what a reader sees) */
@@ -304,9 +315,10 @@ bool		tkc_uint(t_chart_span span, size_t digits, uint64_t *out);
 bool		tkc_int(t_chart_span span, int64_t *out);
 bool		tkc_decimal(t_chart_span span, double *out);
 bool		tkc_pos(t_tkc *t, t_chart_span word, t_tkc_pos *out);
+bool		tkc_offset(t_tkc *t, t_chart_span word, t_tkc_pos *out);
 int			tkc_pos_cmp(const t_tkc_pos *a, const t_tkc_pos *b);
-bool		tkc_pos_step(const t_tkc *t, const t_tkc_pos *from,
-				uint32_t i, uint32_t grid, t_tkc_pos *out);
+bool		tkc_pos_add(const t_tkc *t, const t_tkc_pos *from,
+				const t_tkc_pos *off, t_tkc_pos *out);
 
 /* chart_tkc_head.c: the header lines */
 bool	tkc_header_shaped(t_chart_span line);

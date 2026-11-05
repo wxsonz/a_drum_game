@@ -139,6 +139,24 @@ static void	tkc_event_line(t_tkc *t, t_chart_scan *scan, t_chart_span name)
 	}
 }
 
+/* `end BAR`: the chart's last bar, at most one (outside a pattern block,
+   where `end` closes the block) */
+static void	tkc_end(t_tkc *t, t_chart_scan *scan)
+{
+	t_tkc_word	word;
+	uint32_t	bar;
+
+	if (!tkc_need(t, scan, &word, "missing bar")
+		|| !tkc_bar(t, word.span, &bar) || !tkc_last(t, scan))
+		return ;
+	if (t->end_bar != 0)
+	{
+		tkc_fail(t, t->line, "two end lines", NULL);
+		return ;
+	}
+	t->end_bar = bar;
+}
+
 /* 3. `meter BAR NUM/DEN` */
 static void	tkc_meter(t_tkc *t, t_chart_scan *scan)
 {
@@ -269,7 +287,8 @@ static void	tkc_section(t_tkc *t, t_chart_scan *scan)
 }
 
 /* 6. `pattern NAME GRID CELLS...`: GRID is 1/N, the cells are d k D K . and
-   | between them means nothing */
+   | between them means nothing. `pattern NAME` alone opens a block: the
+   note lines that follow, up to `end`, are the pattern (tkc_block_line) */
 static bool	tkc_grid(t_chart_span word, uint32_t *grid)
 {
 	static const uint32_t	ok[] = {1, 2, 3, 4, 6, 8, 12, 16};
@@ -327,6 +346,11 @@ static void	tkc_pattern(t_tkc *t, t_chart_scan *scan)
 	if (!tkc_need(t, scan, &word, "missing pattern name"))
 		return ;
 	p->name = word.span;
+	if (word.span.len == 0)
+	{
+		tkc_fail(t, t->line, "the pattern's name is empty", NULL);
+		return ;
+	}
 	for (i = 0; i < t->pattern_count; i++)
 		if (t->patterns[i].name.len == p->name.len && memcmp(
 				t->patterns[i].name.ptr, p->name.ptr, p->name.len) == 0)
@@ -335,8 +359,13 @@ static void	tkc_pattern(t_tkc *t, t_chart_scan *scan)
 						&p->name);
 			return ;
 		}
-	if (!tkc_need(t, scan, &word, "missing grid 1/N"))
+	p->line = t->line;
+	if (!tkc_word(scan, &word))
+	{
+		p->note_first = t->pnote_count;
+		t->block_open = true;
 		return ;
+	}
 	if (!tkc_grid(word.span, &p->grid))
 	{
 		tkc_fail(t, t->line, "grid is 1/N, N one of 1 2 3 4 6 8 12"
@@ -344,7 +373,6 @@ static void	tkc_pattern(t_tkc *t, t_chart_scan *scan)
 		return ;
 	}
 	p->cell_first = t->cell_count;
-	p->line = t->line;
 	if (!tkc_cells(t, scan, p))
 		return ;
 	if (p->cell_count == 0)
@@ -422,6 +450,14 @@ static bool	tkc_hits(t_tkc *t, t_chart_scan *scan, t_tkc_note *n)
 	return (true);
 }
 
+/* a position, or inside a pattern block an offset in beats from the use */
+static bool	tkc_place(t_tkc *t, t_chart_span word, t_tkc_pos *out)
+{
+	if (t->block_open)
+		return (tkc_offset(t, word, out));
+	return (tkc_pos(t, word, out));
+}
+
 /* `to POS`: where a roll or balloon ends, after its start */
 static bool	tkc_to(t_tkc *t, t_chart_scan *scan, t_tkc_note *n)
 {
@@ -429,8 +465,9 @@ static bool	tkc_to(t_tkc *t, t_chart_scan *scan, t_tkc_note *n)
 
 	if (!tkc_need_is(t, scan, "to"))
 		return (false);
-	if (!tkc_need(t, scan, &word, "missing position")
-		|| !tkc_pos(t, word.span, &n->end))
+	if (!tkc_need(t, scan, &word, t->block_open
+			? "missing offset" : "missing position")
+		|| !tkc_place(t, word.span, &n->end))
 		return (false);
 	if (tkc_pos_cmp(&n->end, &n->pos) <= 0)
 	{
@@ -442,6 +479,30 @@ static bool	tkc_to(t_tkc *t, t_chart_scan *scan, t_tkc_note *n)
 	return (true);
 }
 
+/* where a note goes once read: the file's notes, or the open block's */
+static void	tkc_note_keep(t_tkc *t, const t_tkc_note *n)
+{
+	if (t->block_open)
+	{
+		if (t->pnote_count >= TKC_PNOTE_CAP)
+		{
+			tkc_fail_cap(t, t->line, "pattern notes", TKC_PNOTE_CAP);
+			return ;
+		}
+		t->pnotes[t->pnote_count] = *n;
+		t->pnote_count++;
+		t->patterns[t->pattern_count].note_count++;
+		return ;
+	}
+	if (t->note_count >= NOTE_CAP)
+	{
+		tkc_fail_cap(t, t->line, "notes", NOTE_CAP);
+		return ;
+	}
+	t->notes[t->note_count] = *n;
+	t->note_count++;
+}
+
 static void	tkc_note(t_tkc *t, t_chart_span first, t_chart_scan *scan)
 {
 	t_tkc_word	type;
@@ -449,7 +510,7 @@ static void	tkc_note(t_tkc *t, t_chart_span first, t_chart_scan *scan)
 
 	memset(&n, 0, sizeof n);
 	n.line = t->line;
-	if (!tkc_pos(t, first, &n.pos)
+	if (!tkc_place(t, first, &n.pos)
 		|| !tkc_need(t, scan, &type, "missing the note type"))
 		return ;
 	n.kind = tkc_note_kind(type.span);
@@ -464,13 +525,28 @@ static void	tkc_note(t_tkc *t, t_chart_span first, t_chart_scan *scan)
 		return ;
 	if (!tkc_last(t, scan))
 		return ;
-	if (t->note_count >= NOTE_CAP)
+	tkc_note_keep(t, &n);
+}
+
+/* a line inside a pattern block: a note line, or `end`, which closes it
+   (a block with no notes is an error, named at its `end`) */
+static void	tkc_block_line(t_tkc *t, t_chart_scan *scan, t_chart_span first)
+{
+	t_tkc_pattern	*p = &t->patterns[t->pattern_count];
+
+	if (tkc_is(first, "end"))
 	{
-		tkc_fail_cap(t, t->line, "notes", NOTE_CAP);
-		return ;
+		tkc_last(t, scan);
+		t->block_open = false;
+		if (p->note_count == 0)
+			tkc_fail(t, t->line, "the pattern has no notes", NULL);
+		t->pattern_count++;
 	}
-	t->notes[t->note_count] = n;
-	t->note_count++;
+	else if (first.len > 0 && first.ptr[0] >= '0' && first.ptr[0] <= '9')
+		tkc_note(t, first, scan);
+	else
+		tkc_fail(t, t->line, "only note lines and 'end' may be inside a"
+			" pattern block, not", &first);
 }
 
 /* 9. one line after the header: its first word says what it is. After the
@@ -483,6 +559,8 @@ static void	tkc_command(t_tkc *t, t_chart_scan *scan, t_chart_span line,
 	else if (tkc_is(first, "tempo") || tkc_is(first, "scroll")
 		|| tkc_is(first, "barline"))
 		tkc_event_line(t, scan, first);
+	else if (tkc_is(first, "end"))
+		tkc_end(t, scan);
 	else if (tkc_is(first, "meter"))
 		tkc_meter(t, scan);
 	else if (tkc_is(first, "gogo"))
@@ -511,6 +589,11 @@ void	tkc_line(t_tkc *t, t_chart_span line)
 	scan.at = 0;
 	scan.done = false;
 	tkc_word(&scan, &first);
+	if (t->block_open)
+	{
+		tkc_block_line(t, &scan, first.span);
+		return ;
+	}
 	if (t->notes_open)
 	{
 		if (first.span.len > 0 && first.span.ptr[0] >= '0'

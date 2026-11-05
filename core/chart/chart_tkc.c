@@ -36,12 +36,13 @@ static bool	tkc_alloc(t_tkc *t, t_arena *arena)
 	t->patterns = lib_arena_take(arena,
 			TKC_PATTERN_CAP * sizeof *t->patterns, 8);
 	t->uses = lib_arena_take(arena, TKC_USE_CAP * sizeof *t->uses, 8);
+	t->pnotes = lib_arena_take(arena, TKC_PNOTE_CAP * sizeof *t->pnotes, 8);
 	t->cells = lib_arena_take(arena, TKC_CELL_CAP, 1);
 	t->bars = lib_arena_take(arena, (MEASURE_CAP + 1) * sizeof *t->bars, 8);
 	return (t->notes != NULL && t->tempos != NULL && t->scrolls != NULL
 		&& t->barlines != NULL && t->gogos != NULL && t->meters != NULL
 		&& t->sections != NULL && t->patterns != NULL && t->uses != NULL
-		&& t->cells != NULL && t->bars != NULL);
+		&& t->pnotes != NULL && t->cells != NULL && t->bars != NULL);
 }
 
 /* 2. line 1 must be exactly `taiko-chart 1`; the rest of the file is what
