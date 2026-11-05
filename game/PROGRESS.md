@@ -56,33 +56,49 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Now (2026-11-05 15:18)
-The redesign is merged (587dd30). Next: our chart format .tkc (G-006,
-game/CHART_FORMAT.md) and the chart maker, in phases:
-- A. Reading .tkc
-  - chart-tkc: DONE (reader + 30 tests merged)
-  - tkc-io: DONE (tools/run and the bridge pass chart.tkc)
-  - tkc-library + tkc-play: DONE. Phase A complete: .tkc charts are found, checked, listed, played and their runs saved by chart id.
-    line, checks metadata + audio SHA-256, lists each as a difficulty
-- B. The maker: model, canvas, brush (+zoom, section rows), converters DONE. Running: maker-blocks (worker-4), chart-blocks (worker-5 + qa-2) [claude-b limited until 20:10], maker-play DONE. Then: converters learn `end`; maker-blueprints (shelves UI). (scripts/maker/, street-print, osu!lazer-like frame, the
-  human's method): maker-entry (worker-1, started: special button +
-  right-click menu on a song + library/ link in settings), then canvas,
-  brush (radial on hold Q), structure (sections, linked patterns), test
-  play, export TJA / .osu / .osz, import TJA / .osz.
-- Blueprints (the human, 2026-11-05): two shelves (this song's = .tkc
-  patterns; global = editor/blueprints/*.tkb), drag both ways, a snapped
-  translucent preview, uses spill past rows/sections with a manga-bubble
-  label, drop = linked (Alt = plain copy), each use a tinted band + name
-  tape on the lane, right-click: edit blueprint in place (all uses
-  follow), unlink here, remove, select all uses, rename. Format: pattern
-  blocks (9ad2943). chart-blocks: qa-2 tests + worker-5 core reader,
-  started; then the maker model learns blocks + maker-blueprints (UI).
-- LATER (written down, not now): layering, blueprint over blueprint.
-- editor/ -> ../taiko_editor (blueprints/, radial.json, autosave/).
-- Keys agreed: wheel scroll, Ctrl+wheel + 1-8 snap, hold Q radial (wheel
-  switches rings), F swaps don/ka, right click deletes.
-- library/ -> ../taiko_library is linked in (git-ignored, team/shared).
-- worker-2 (fumika): no code cards (it works in the main checkout).
+## Now (2026-11-05 20:20) — state for the next manager context
+Merged today: C core conversion; 1000 UPS; browser memory; the street-print
+redesign (7 pages, mockup E); .tkc format phase A (spec game/CHART_FORMAT.md,
+G-006, core reader + 46 tests, play path, browser listing, runs keyed
+tkc:<id>); the maker: model, canvas (8-bar rows, timing by ear), brush
+(hold-Q radial, zoom of all rows, rows break at sections), converters
+(TJA/.osu/.osz both ways), test play + import/export menu + autosave;
+core reads pattern blocks + quoted names + `end BAR` (chart-blocks, 46 pass).
+Running (worktrees ../taiko_game@<task>):
+- maker-blocks (worker-4, claude-b): the maker's model learns blocks,
+  quoted names, `end`, blueprint files (.tkb in editor/blueprints/), the
+  blueprint edits (from selection, place/move/unlink/remove use, rename,
+  change pattern), proof vs tools/run now that chart-blocks is on main.
+- tkc-stats (worker-1): browser shows length/BPM/notes/density/radar for
+  .tkc charts (reads the model read-only).
+- stamp-mock (worker-3): 9 PNG mockups of the source stamp (V1 rubber
+  stamp, V2 seal, V3 slanted tag x MADE HERE/TJA/OSU!), own lettering, no
+  real logos; show the human to pick.
+Next, in order:
+1. converters learn `end` (TJA import writes it for trailing bars, export
+   writes the empty bars) — small card for worker-1 after maker-blocks.
+2. maker-blueprints (UI): two shelves (song = .tkc patterns, global =
+   editor/blueprints/*.tkb), drag both ways with a snapped translucent
+   preview, spill past rows/sections with a manga-bubble label, drop =
+   linked (Alt = plain copy), each use a tinted band + name tape,
+   right-click: edit blueprint in place (dims the rest, banner, all uses
+   follow), unlink here, remove, select all uses, rename.
+3. the source stamp (after the human picks a mockup).
+4. LATER (human's idea, not now): layering, blueprint over blueprint.
+Open question to the human: copy/paste of bars, should gogo/scroll come
+along? (blueprints may answer it).
+Team notes:
+- worker-2 (fumika, Hermes) works in the MAIN checkout whatever folder it
+  starts in: no code cards until fixed (look at its Hermes config).
+- claude-b (worker-4, worker-5, qa-1, qa-2) hits its 5-hour limit; the
+  postman holds cards for limited agents; they continue by themselves.
+- A stray "report" can mark an agent done and get it cleared: if an agent
+  is limited, set run/<name>.state to limited.
+- Every agent's first message names its worktree folder (fresh).
+- library/ -> ../taiko_library, editor/ -> ../taiko_editor (both have a
+  .gdignore so Godot never imports them).
+- Godot class cache: run `godot --headless --path . --import` after new
+  class_name scripts land on main.
 
 ## Known problems
 - Two old print-only tests were already broken before the conversion and
