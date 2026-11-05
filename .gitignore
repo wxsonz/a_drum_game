@@ -26,3 +26,4 @@ tools/pin_diff
 /engine/godot/godot-cpp
 /engine/godot/bin
 /library
+/editor
