@@ -72,6 +72,11 @@ the next one; an eased one moves it to the next one's speed:
   `p = q(P - A) / q(B - A)`, where `q(...)` is a musical length in quarter
   notes (a bar of `NUM/DEN` is `4 * NUM / DEN` quarter notes): exact, and
   the same whatever the tempo.
+  It is worked out as an exact fraction (integers) and turned into a double
+  by ONE division of its reduced numerator by its reduced denominator (both
+  converted to double first): never as a difference of two doubles, which
+  drifts by an ulp with thirds. (A reader may fall back to doubles only when
+  a reduced numerator or denominator exceeds 2^53.)
 - The curve is the cubic Bézier through (0,0), (X1,Y1), (X2,Y2), (1,1).
   Find `u` with `x(u) = p` by bisection: `lo = 0, hi = 1`, 64 times:
   `m = (lo + hi) / 2`; if `x(m) < p` then `lo = m` else `hi = m`; then
