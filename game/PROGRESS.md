@@ -91,7 +91,9 @@ Decided 2026-11-05: copy/paste of bars = notes only (G-007).
 Team notes:
 - 2026-11-06: claude-b's WEEKLY limit is nearly out (the human): no new
   cards to worker-4/5, qa-1/2 until it resets. Reasoning -> worker-1
-  (fuka), worker-2 (fumika); QA -> qa-3 (agy, gemini-4-argon-high, added).
+  (fuka), worker-2 (fumika); QA -> qa-3 (agy, gemini-4-argon-high, added):
+  Argon is costly with a WEEKLY limit (the human): only core/C test cards;
+  engine-side work is proved by the worker + the manager's screenshot look.
   Cards ask for proportionate proof (fewer random docs/screenshots).
 - Hermes can hang on a model call (worker-1: 3h "waiting for model
   response"): the human presses Ctrl+C in its pane (the manager may not).
