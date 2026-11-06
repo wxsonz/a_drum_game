@@ -94,6 +94,9 @@ Running (worktrees ../taiko_game@<task>):
 - audio-decode (worker-2): stb_vorbis + dr_mp3 + dr_wav in the bridge (the
   human OKed, 2026-11-06); TaikoAudio: open/samples/peaks pyramid/onsets,
   off the frame; contract in engine/godot/CONTRACT.md.
+- sections-model (worker-3): model commands for SECTIONS: swap bars/runs
+  (lengths travel), copy bars with everything, meter shifts later bars,
+  end from the audio's length; what travels when bars move.
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
