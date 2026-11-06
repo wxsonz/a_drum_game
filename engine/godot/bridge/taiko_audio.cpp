@@ -137,6 +137,8 @@ TaikoAudio::TaikoAudio(void)
 	level_max = NULL;
 	onset_list = NULL;
 	onset_count = 0;
+	flux_env = NULL;
+	flux_count = 0;
 }
 
 TaikoAudio::~TaikoAudio(void)
@@ -167,6 +169,9 @@ void TaikoAudio::free_all(void)
 	::free(onset_list);
 	onset_list = NULL;
 	onset_count = 0;
+	::free(flux_env);
+	flux_env = NULL;
+	flux_count = 0;
 }
 
 /* ---- the min/max pyramid --------------------------------------------- */
@@ -401,6 +406,13 @@ bool TaikoAudio::find_onsets(void)
 		onset_count++;
 		last_onset = t;
 	}
+	flux_env = (float *)malloc((size_t)frames * sizeof(float));
+	if (flux_env != NULL)
+	{
+		for (t = 0; t < frames; t++)
+			flux_env[t] = (float)flux[t];
+		flux_count = frames;
+	}
 	::free(window);
 	::free(re);
 	::free(im);
@@ -530,6 +542,18 @@ PackedInt64Array TaikoAudio::onsets(void) const
 	return (out);
 }
 
+PackedFloat32Array TaikoAudio::flux(void) const
+{
+	PackedFloat32Array out;
+
+	if (flux_env == NULL || flux_count == 0)
+		return (out);
+	out.resize(flux_count);
+	memcpy(out.ptrw(), flux_env, (size_t)flux_count
+		* sizeof(float));
+	return (out);
+}
+
 void TaikoAudio::_bind_methods(void)
 {
 	ClassDB::bind_method(D_METHOD("open", "path"), &TaikoAudio::open);
@@ -541,4 +565,5 @@ void TaikoAudio::_bind_methods(void)
 	ClassDB::bind_method(D_METHOD("peaks", "level", "from", "count"),
 		&TaikoAudio::peaks);
 	ClassDB::bind_method(D_METHOD("onsets"), &TaikoAudio::onsets);
+	ClassDB::bind_method(D_METHOD("flux"), &TaikoAudio::flux);
 }

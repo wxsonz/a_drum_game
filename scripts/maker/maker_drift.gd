@@ -23,6 +23,11 @@ extends RefCounted
 const RANGE_MS := 250.0  ## the graph's top and bottom: no onset inside +-this is a gap
 
 
+## A fresh strip Control; feed it the dictionary's arrays.
+static func view() -> MakerDriftView:
+	return MakerDriftView.new()
+
+
 ## Every beat of the song and its distance to its hit. See the API note above.
 static func beats(doc: TkcDoc, onsets: PackedInt64Array, length_s: float, rate := 0) -> Dictionary:
 	var r := float(doc.rate) if rate <= 0 else float(rate)
@@ -33,6 +38,14 @@ static func beats(doc: TkcDoc, onsets: PackedInt64Array, length_s: float, rate :
 	var q := PackedFloat64Array()
 	var t := PackedFloat64Array()
 	var ms := PackedFloat64Array()
+	if os.is_empty():
+		return {"q": q, "t": t, "ms": ms}
+
+	var trend := _find_trend(doc, os, length_s)
+	var est_a: float = trend.a
+	var est_slope: float = trend.slope
+	var win := 0.035
+
 	var bar := 1
 	while bar < TkcPos.BAR_CAP:
 		var t0 := doc.time_of(Vector4i(bar, 0, 0, 1))
@@ -42,12 +55,116 @@ static func beats(doc: TkcDoc, onsets: PackedInt64Array, length_s: float, rate :
 			var bt := doc.time_of(Vector4i(bar, i, 0, 1))
 			if bt > length_s:
 				break
-			var hit := _nearest(os, bt, RANGE_MS / 1000.0)
-			q.append(doc.quarters_of(Vector4i(bar, i, 0, 1)))
+			var bq := doc.quarters_of(Vector4i(bar, i, 0, 1))
+			var expected_hit: float = bt - (est_a + est_slope * bq)
+			var hit := _nearest(os, expected_hit, win)
+			q.append(bq)
 			t.append(bt)
 			ms.append(NAN if hit < 0.0 else (bt - hit) * 1000.0)
 		bar += 1
 	return {"q": q, "t": t, "ms": ms}
+
+
+static func _find_trend(doc: TkcDoc, os: PackedFloat64Array, length_s: float) -> Dictionary:
+	var notes: Array = []
+	for n in doc.expanded():
+		if n.kind >= TkcCheck.KIND_ROLL:
+			continue
+		var nt: float = doc.time_of(n.pos)
+		if nt >= 0.0 and nt <= length_s:
+			notes.append({"t": nt, "q": doc.quarters_of(n.pos)})
+
+	var pts: Array = notes
+	if pts.size() < 10:
+		pts = []
+		var bar := 1
+		while bar < TkcPos.BAR_CAP:
+			var t0 := doc.time_of(Vector4i(bar, 0, 0, 1))
+			if t0 > length_s:
+				break
+			for i in doc.beats_in(bar):
+				var bt := doc.time_of(Vector4i(bar, i, 0, 1))
+				if bt > length_s:
+					break
+				pts.append({"t": bt, "q": doc.quarters_of(Vector4i(bar, i, 0, 1))})
+			bar += 1
+
+	if pts.is_empty():
+		return {"a": 0.0, "slope": 0.0}
+
+	var sampled: Array = []
+	var step_n: int = maxi(1, pts.size() / 100)
+	for i in range(0, pts.size(), step_n):
+		sampled.append(pts[i])
+
+	var M := sampled.size()
+	var sq := PackedFloat64Array()
+	var st := PackedFloat64Array()
+	sq.resize(M)
+	st.resize(M)
+	for i in M:
+		sq[i] = sampled[i].q
+		st[i] = sampled[i].t
+
+	var os_sz := os.size()
+	var best_a := 0.0
+	var best_slope := 0.0
+	var best_score := -1.0
+
+	for a_i in range(-40, 41):
+		var ca: float = float(a_i) * 0.0025
+		for s_i in range(-40, 41):
+			var cs: float = float(s_i) * 0.0002
+			var score := 0.0
+			for i in M:
+				var target: float = st[i] - (ca + cs * sq[i])
+				var lo := 0
+				var hi := os_sz
+				while hi - lo > 1:
+					var mid := (lo + hi) >> 1
+					if os[mid] <= target:
+						lo = mid
+					else:
+						hi = mid
+				var best_d := 0.025
+				if lo >= 0 and lo < os_sz:
+					var d := absf(os[lo] - target)
+					if d < best_d:
+						best_d = d
+				if lo + 1 < os_sz:
+					var d2 := absf(os[lo + 1] - target)
+					if d2 < best_d:
+						best_d = d2
+				if best_d < 0.025:
+					score += 1.0 - best_d / 0.025
+			score *= (1.0 - 0.04 * (absf(ca) / 0.10) - 0.04 * (absf(cs) / 0.008))
+			if score > best_score:
+				best_score = score
+				best_a = ca
+				best_slope = cs
+
+	# Refine using least squares on all points
+	var a: float = best_a
+	var slope: float = best_slope
+	var win := 0.030
+	for pass_i in 3:
+		var mq := PackedFloat64Array()
+		var mr := PackedFloat64Array()
+		for p in pts:
+			var target: float = p.t - (a + slope * p.q)
+			var hit: float = _nearest(os, target, win)
+			if hit < 0.0:
+				continue
+			mq.append(p.q)
+			mr.append((p.t - hit) * 1000.0)
+		if mq.size() < 6:
+			break
+		var line: Dictionary = fit(mr, mq)
+		a = line.a_ms / 1000.0
+		slope = line.slope_ms_q / 1000.0
+		win = 0.020
+
+	return {"a": a, "slope": slope}
 
 
 ## The straight line through the beats that have a hit: a wrong offset shows as `a_ms`

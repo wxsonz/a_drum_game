@@ -89,9 +89,12 @@ One song alive per instance; `open` frees the previous one.
   window centre (a flux peak lags the attack by up to one window).
   No tuning to any one song; the share of chart notes with an onset
   within 15 ms over 20 TJA songs is in the card's report.
-- **A7** Memory: mono 4 bytes per sample plus the pyramid (2x that)
-  ≈ 96 MB for a 3-minute 44.1 kHz song; onsets 8 bytes each. One song
-  alive at a time per instance.
+- **A7** `flux() -> PackedFloat32Array`: the spectral flux envelope
+  (computed during find_onsets, 100 frames a second: hop = rate / 100).
+- **A8** Memory: mono 4 bytes per sample plus the pyramid (2x that)
+  ≈ 96 MB for a 3-minute 44.1 kHz song; onsets 8 bytes each; flux 4 bytes
+  per 10 ms frame (≈ 72 KB for 3 minutes). One song alive at a time per
+  instance.
 
 ## Done when
 - `make -C engine/godot`, and `godot --headless --path . --script

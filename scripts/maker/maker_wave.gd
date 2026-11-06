@@ -482,25 +482,3 @@ func handle_x(cv: MakerCanvas) -> float:
 	return cv.col_x(0.0)
 
 
-# ---------- the whole song, for the helpers' places ----------
-
-## Every beat of the song with the ms to the nearest onset (signed; NAN when none is within +-250 ms)
-## and the beat's quarter note: worker-2's DRIFT draws the strip, the panel its legend.
-func drift(g: MakerGrid) -> Dictionary:
-	var q: PackedFloat64Array = PackedFloat64Array()
-	var ms: PackedFloat32Array = PackedFloat32Array()
-	if not ready():
-		return {"q": q, "ms": ms}
-	var win := 0.25 * float(rate)
-	var last := mini(g.doc.last_bar() + 2, TkcPos.BAR_CAP - 2)
-	for bar in range(1, last + 1):
-		var bl := 4.0 / float(g.bar_den[bar])
-		for i in g.beats(bar):
-			var qq := g.bar_q[bar] + float(i) * bl
-			var s := sample_at_q(g, qq)
-			if s < 0.0 or s > float(length):
-				continue
-			var hit := nearest_onset(s, win)
-			q.append(qq)
-			ms.append(NAN if hit < 0 else (float(hit) - s) * 1000.0 / float(rate))
-	return {"q": q, "ms": ms}

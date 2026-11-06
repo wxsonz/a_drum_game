@@ -29,6 +29,8 @@ class TaikoAudio : public RefCounted
 	float	**level_max;	/* per level, one max per pair */
 	int64_t	*onset_list;	/* sample positions of hits */
 	int64_t	onset_count;
+	float	*flux_env;	/* spectral flux envelope (100 fps) */
+	int64_t	flux_count;
 	String	last_error;
 
 	void		free_all(void);
@@ -50,6 +52,7 @@ public:
 	PackedFloat32Array	peaks(int64_t level, int64_t from,
 					int64_t count) const;
 	PackedInt64Array	onsets(void) const;
+	PackedFloat32Array	flux(void) const;
 };
 
 }
