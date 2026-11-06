@@ -5,6 +5,7 @@
 # include <godot_cpp/godot.hpp>
 
 # include "taiko_core.h"
+# include "taiko_audio.h"
 
 using namespace godot;
 
@@ -13,6 +14,7 @@ static void taiko_scene_init(ModuleInitializationLevel level)
 	if (level != MODULE_INITIALIZATION_LEVEL_SCENE)
 		return;
 	ClassDB::register_class<TaikoCore>();
+	ClassDB::register_class<TaikoAudio>();
 }
 
 static void taiko_scene_terminate(ModuleInitializationLevel level)

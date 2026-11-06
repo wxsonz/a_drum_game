@@ -1,12 +1,18 @@
 # CONTRACT: engine/godot/ (the bridge)
 
 ## Job
-A GDExtension class, `TaikoCore`, that wraps the five calls: it copies
+Two GDExtension classes. `TaikoCore` wraps the five calls: it copies
 commands into the core and the view out into Godot types, and writes the
-replay log. No game rules, no math (ENGINE-10).
+replay log. No game rules, no math (ENGINE-10). `TaikoAudio` decodes a
+whole song to PCM for the chart maker's TIMING mode (card audio-decode,
+human OK 2026-11-06): a waveform zoomable to single samples and hit
+onsets, without ffmpeg.
 
 ## Files
-`engine/godot/bridge/*.cpp|.h` (plain, C-like C++), `engine/godot/Makefile`,
+`engine/godot/bridge/*.cpp|.h` (plain, C-like C++),
+`engine/godot/bridge/third_party/` (vendored single-file decoders —
+stb_vorbis, dr_mp3, dr_wav; pinned commits and licences in its
+README.md; our glue there is `decoders.h|.c`), `engine/godot/Makefile`,
 `engine/godot/taiko.gdextension`, `engine/godot/get_godot_cpp.sh`
 (fetches godot-cpp into `engine/godot/godot-cpp/`, not in git; bindings
 from `godot --dump-extension-api` for Godot 4.7). Built into
@@ -39,6 +45,53 @@ from `godot --dump-extension-api` for Godot 4.7). Built into
 - **B8** `result() -> Dictionary`: empty without `has_result`; else every
   scalar, `hist`, `m_good` `m_ok` `m_bad` `m_slip` (index = measure),
   `route`, and `rows` (a Dictionary of packed arrays).
+
+## TaikoAudio (RefCounted). Whole-song PCM for the maker's TIMING mode.
+One song alive per instance; `open` frees the previous one.
+- **A1** `open(path: String) -> bool`: reads the file (plain stdio),
+  sniffs the format from the bytes (`RIFF`/`WAVE` = wav, `OggS` = ogg,
+  `ID3` or an MP3 frame sync = mp3, anything else fails), and decodes the
+  whole file to mono float32 (the mean of the channels) at the file's
+  own rate with the vendored decoders. Then builds the min/max pyramid
+  (A5) and the onsets (A6). Returns false and sets `error()` on failure.
+  `open` converts its String argument and then touches no Godot object
+  until it returns — decode, pyramid and onsets are plain C over
+  malloc'd memory — so it can run inside a WorkerThreadPool task (the
+  caller keeps the instance alive and reads the results on the main
+  thread). Measured 0.4–1.4 s for library songs of 74–289 s (ogg and
+  mp3): seconds, not frames — the caller threads it.
+- **A2** `error() -> String`: why the last `open` failed, "" if it did
+  not. Main thread only.
+- **A3** `rate() -> int` (the file's own rate), `length() -> int` (mono
+  samples). These are the same numbers a .tkc's `rate` and `offset`
+  count in (CHART_FORMAT section 2): verified against Godot's own stream
+  length for 20 library songs including both mp3s, worst difference
+  0.000008 s.
+- **A4** `samples(from: int, count: int) -> PackedFloat32Array`: the
+  exact samples `[from, from + count)`, clamped to the file. Bit-exact
+  round trip for a written float32 wav and a 16-bit wav.
+- **A5** `peaks(level: int, from: int, count: int) ->
+  PackedFloat32Array`: min/max pairs for drawing at any zoom, built once
+  at `open`. A pair at level L covers `2^(L + 1)` samples of the song
+  (level 0 pairs cover 2 samples, each level up pairs two pairs below).
+  Returns `2 * count` floats `min0, max0, min1, max1, ...` starting at
+  pair `from`; `from`/`count` are clamped. Every level is exact:
+  verified at every level against `samples()` (full for a 1.5 s sine,
+  chain over the whole pyramid plus 300 sampled pairs per level for a
+  3.8 M-sample song).
+- **A6** `onsets() -> PackedInt64Array`: sample positions of hits.
+  Spectral flux with an adaptive threshold: STFT of a Hann window (1024
+  samples, hop = rate / 100, i.e. 10 ms), magnitudes, half-wave
+  rectified difference summed over bins 2..N/2. A frame is an onset
+  when it is a local maximum over +-2 frames, above the median of the
+  flux over +-0.2 s plus a tenth of the global mean flux, and at least
+  50 ms after the previous onset; the reported sample is the frame's
+  window centre (a flux peak lags the attack by up to one window).
+  No tuning to any one song; the share of chart notes with an onset
+  within 15 ms over 20 TJA songs is in the card's report.
+- **A7** Memory: mono 4 bytes per sample plus the pyramid (2x that)
+  ≈ 96 MB for a 3-minute 44.1 kHz song; onsets 8 bytes each. One song
+  alive at a time per instance.
 
 ## Done when
 - `make -C engine/godot`, and `godot --headless --path . --script
