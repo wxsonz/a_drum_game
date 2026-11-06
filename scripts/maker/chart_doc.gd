@@ -65,6 +65,7 @@ var scrolls: Array = []
 var gogos: Array = []
 var barlines: Array = []
 var end_bar = null  ## the `end BAR` line: an int, or null (bars run to the last note's bar, or to this)
+var audio_samples = null  ## total audio samples, or null (from end_from_audio)
 var sections: Array = []
 var patterns: Array = []
 var notes: Array = []
@@ -287,6 +288,21 @@ func last_bar() -> int:
 	for n in expanded():
 		last = maxi(last, n.pos.x)
 	return last
+
+
+## The bar holding chart time `t_chart` (seconds from 1:0), from 1 to BAR_CAP - 1.
+func bar_holding_time(t_chart: float) -> int:
+	if t_chart <= 0.0:
+		return 1
+	var lo := 1
+	var hi := TkcPos.BAR_CAP - 1
+	while lo < hi:
+		var mid := (lo + hi + 1) >> 1
+		if chart_time(Vector4i(mid, 0, 0, 1)) <= t_chart:
+			lo = mid
+		else:
+			hi = mid - 1
+	return lo
 
 
 func _touch(timing := true) -> void:
@@ -745,6 +761,13 @@ func _items_why() -> String:
 			return "meter %d %d/%d is not allowed" % [m.bar, m.num, m.den]
 	if end_bar != null and not (end_bar is int and end_bar >= 1 and end_bar < TkcPos.BAR_CAP):
 		return "end is a bar from 1 to %d" % (TkcPos.BAR_CAP - 1)
+	if audio_samples != null and rate > 0:
+		var dur := float(audio_samples) / float(rate)
+		for n in notes:
+			if time_of(n.pos) > dur:
+				return "the note at %s is after the audio's end" % TkcPos.text(n.pos)
+			if n.kind >= 4 and time_of(n.end) > dur:
+				return "the roll at %s ends after the audio's end" % TkcPos.text(n.pos)
 	for b in barlines:
 		if b.pos.x < 1 or b.pos.x >= TkcPos.BAR_CAP or b.pos != Vector4i(b.pos.x, 0, 0, 1):
 			return "a barline is on a bar start from 1 to 1023"
@@ -888,6 +911,7 @@ func clone() -> TkcDoc:
 		d.set(key, get(key))
 	d.extras = extras.duplicate(true)
 	d.end_bar = end_bar
+	d.audio_samples = audio_samples
 	for key in ["tempos", "meters", "scrolls", "gogos", "barlines", "sections", "patterns", "notes"]:
 		d.set(key, (get(key) as Array).duplicate(true))
 	return d
