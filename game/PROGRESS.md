@@ -141,7 +141,7 @@ Order of cards (who is free takes the next):
      NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
   5. maker-pass DONE (13 faults, reports/maker_pass/FAULTS.md). Fixes:
      drift-fast DONE (1678493: 16-23 ms);
-     maker-fix-screen (worker-1: F1-3, F5, F6, F9-11, F13), maker-fix-rows
+     maker-fix-screen DONE (eea2c51); maker-fix-rows
      (worker-2: F7, F8, F12 rows full width). When all merged: a short
      re-check, then tell the human it's ready. Was: a whole-maker pass (screenshots of every mode beside
      its mockup, a scripted session across modes, memory over 10 minutes),
@@ -149,8 +149,7 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- maker-fix-screen (worker-1), maker-fix-rows (worker-2): the review's
-  fixes.
+- maker-fix-rows (worker-2): F7, F8, F12 (rows full width).
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
