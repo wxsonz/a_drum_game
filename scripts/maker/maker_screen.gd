@@ -443,10 +443,12 @@ func _layout() -> void:
 	# the preview is a drawer over the bottom of the rows, not a share of the frame: the canvas's own
 	# 3 rows keep their height (squeezing them would make a 15 px paper at 720p), and V gives the
 	# covered rows back. It starts at the canvas's left edge, so it is narrower than the side panel:
-	# the panel keeps its full height and its per-mode key list is never behind the lane.
-	var pw := maxf(w - SIDE_W, 120.0)
+	# the panel keeps its full height and its per-mode key list is never behind the lane. In SECTIONS
+	# it starts right of the inspector (GUT_X), so nothing of the panel is under the drawer.
+	var drawer_x := MakerSections.GUT_X if mode_name == "sections" else SIDE_W
+	var pw := maxf(w - drawer_x, 120.0)
 	var ph := minf(preview.height_at(pw) if preview != null else 0.0, content_h * 0.6)
-	preview.position = Vector2(SIDE_W, h - MakerStrip.H - ph)
+	preview.position = Vector2(drawer_x, h - MakerStrip.H - ph)
 	preview.size = Vector2(pw, ph)
 	canvas.position = Vector2(SIDE_W, CONTENT_Y)
 	# TIMING's drift band takes its height from the rows; SECTIONS' bar blocks fill the content as

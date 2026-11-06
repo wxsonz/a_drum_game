@@ -236,7 +236,7 @@ func _draw() -> void:
 # ---------- Left Panel (Macro Tools & Inspector) ----------
 
 func _panel() -> void:
-	var r := Rect2(PANEL_X, ROW_Y0 - 2.0, PANEL_W, 532.0)
+	var r := Rect2(PANEL_X, ROW_Y0 - 2.0, PANEL_W, 546.0)
 	box(r, Color(plate, 0.60), Color(paper, 0.14))
 	var x := PANEL_X + 14.0
 
@@ -292,7 +292,7 @@ func _panel() -> void:
 		_hits.append({"rect": btn_esc, "id": "cancel_drag", "arg": 0})
 	else:
 		tx("SELECTION INSPECTOR", x, ROW_Y0 + 72.0, 10, grey, UI.CAPS)
-		var sel_r := Rect2(x, ROW_Y0 + 80.0, PANEL_W - 28.0, 148.0)
+		var sel_r := Rect2(x, ROW_Y0 + 80.0, PANEL_W - 28.0, 156.0)
 		box(sel_r, Color(paper, 0.04), Color(hero, 0.8), 1.5)
 
 		var sel_cnt := sel_to - sel_from + 1
@@ -338,39 +338,39 @@ func _panel() -> void:
 		tx("+", plus_r.get_center().x, cy + 14.0, 10, paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 		_hits.append({"rect": plus_r, "id": "meter_custom", "arg": 0})
 
-		tx("CHANGING METER SHIFTS LATER BARS OVER AUDIO", x + 10.0, cy + 32.0, 7, Color(grey, 0.65), UI.CAPS)
+		tx("CHANGING METER SHIFTS LATER BARS OVER AUDIO", x + 10.0, cy + 30.0, 6, Color(grey, 0.65), UI.CAPS)
 
 		# Toggles: Barline & Go-Go
 		var tog_w := (PANEL_W - 48.0) * 0.5
 		var bl_active: bool = barline_on.get(sel_from, true)
-		var b_barline := Rect2(x + 10.0, cy + 42.0, tog_w, 20.0)
+		var b_barline := Rect2(x + 10.0, cy + 40.0, tog_w, 20.0)
 		box(b_barline, Color(paper, 0.08) if bl_active else Color(ink, 0.8), Color(paper, 0.35))
-		tx("✓ BARLINE ON" if bl_active else "✕ NO BL", b_barline.get_center().x, cy + 56.0, 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		tx("✓ BARLINE ON" if bl_active else "✕ NO BL", b_barline.get_center().x, cy + 54.0, 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 		_hits.append({"rect": b_barline, "id": "toggle_barline", "arg": 0})
 
 		var gogo_active: bool = is_gogo(sel_from)
-		var b_gogo := Rect2(x + 10.0 + tog_w + 8.0, cy + 42.0, tog_w, 20.0)
+		var b_gogo := Rect2(x + 10.0 + tog_w + 8.0, cy + 40.0, tog_w, 20.0)
 		box(b_gogo, Color(COLOR_GOGO, 0.25 if gogo_active else 0.05), Color(COLOR_GOGO, 0.9 if gogo_active else 0.3))
-		tx("★ GO-GO TIME", b_gogo.get_center().x, cy + 56.0, 8, COLOR_GOGO, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		tx("★ GO-GO TIME", b_gogo.get_center().x, cy + 54.0, 8, COLOR_GOGO, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 		_hits.append({"rect": b_gogo, "id": "toggle_gogo", "arg": 0})
 
 	# 3. Quick Action Buttons
 	var ax := x
 	var btn_w := (PANEL_W - 36.0) * 0.5
-	var btn_swap := Rect2(ax, ROW_Y0 + 232.0, btn_w, 24.0)
+	var btn_swap := Rect2(ax, ROW_Y0 + 246.0, btn_w, 24.0)
 	box(btn_swap, Color(paper, 0.06), Color(paper, 0.3))
-	tx("⇄ SWAP BARS", btn_swap.get_center().x, ROW_Y0 + 247.0, 9, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	tx("⇄ SWAP BARS", btn_swap.get_center().x, ROW_Y0 + 261.0, 9, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	_hits.append({"rect": btn_swap, "id": "btn_swap", "arg": 0})
 
-	var btn_copy := Rect2(ax + btn_w + 8.0, ROW_Y0 + 232.0, btn_w, 24.0)
+	var btn_copy := Rect2(ax + btn_w + 8.0, ROW_Y0 + 246.0, btn_w, 24.0)
 	box(btn_copy, Color(paper, 0.06), Color(paper, 0.3))
-	tx("⎘ COPY (ALT+DRAG)", btn_copy.get_center().x, ROW_Y0 + 247.0, 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	tx("⎘ COPY (ALT+DRAG)", btn_copy.get_center().x, ROW_Y0 + 261.0, 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	_hits.append({"rect": btn_copy, "id": "btn_copy", "arg": 0})
 
 	# 4. Sections Overview List
-	tx("SECTIONS IN SONG", x, ROW_Y0 + 278.0, 10, grey, UI.CAPS)
-	tx("%d SECTIONS" % doc.sections.size(), PANEL_X + PANEL_W - 14.0, ROW_Y0 + 278.0, 8, Color(grey, 0.7), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	var sy := ROW_Y0 + 288.0
+	tx("SECTIONS IN SONG", x, ROW_Y0 + 288.0, 10, grey, UI.CAPS)
+	tx("%d SECTIONS" % doc.sections.size(), PANEL_X + PANEL_W - 14.0, ROW_Y0 + 288.0, 8, Color(grey, 0.7), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	var sy := ROW_Y0 + 298.0
 	for idx in doc.sections.size():
 		var s: Dictionary = doc.sections[idx]
 		var is_cur: bool = (sel_from >= s.from and sel_to <= s.to)
