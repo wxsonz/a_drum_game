@@ -144,7 +144,8 @@ func update(delta: float) -> void:
 			played += 1
 		_ei += 1
 	while metronome and _bt <= upto:
-		if upto - _bt < LATE:
+		if (upto - _bt) / maxf(speed, 0.01) < LATE:  # wall time: LATE is in audio seconds, so
+			# at 0.25x it let a click sound up to 0.32 s of wall late (the slow click's fix)
 			(_hi if _bk == 0 else _lo).play()
 			clicks += 1
 		_next_beat()
