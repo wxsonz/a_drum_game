@@ -84,6 +84,8 @@ var grab := {}  ## a middle-button pan in hand: {px, scroll, pan}, empty for non
 
 var tool := "brush"  ## "brush", "roll" or "balloon": what a left press does
 var wave: MakerWave  ## the TIMING waveform (the screen's): lanes and the head row
+var suggest := {}  ## the SUGGEST helper's answer (bpm, offset_s) to draw faint: {} for none
+var last_snap_ms := NAN  ## the last timing drag's snap (MakerSnap.ms_of): how far its hit was, ms
 var brush: MakerBrush  ## the screen's brush, for the ghost
 var hand: MakerHand  ## the screen's hand, for what is in the way and the selection
 var shift := false  ## Shift is held (the ghost shows every note big)
@@ -694,8 +696,11 @@ func _line_near(r: int, q: float) -> float:
 	return best
 
 
-## The bar 1 or beat line drag in hand, at screen point `p`. `alt`: no snapping.
+## The bar 1 or beat line drag in hand, at screen point `p`. `alt`: no snapping. Both snap through
+## worker-2's SNAP (MakerSnap: the audio's onsets, the chart's own rate), which also answers how far
+## the hit it found is from the place the pointer named — the label the drag draws.
 func _drag_timing(p: Vector2, alt: bool) -> void:
+	drag.alt = alt
 	if drag.get("kind", "") == "bar1":
 		if not drag.moved:
 			drag.moved = true
@@ -710,11 +715,15 @@ func _drag_timing(p: Vector2, alt: bool) -> void:
 			col = pan_q + (p.x - gutter - MARGIN) / px_q
 			var r: int = drag.get("row", 0)
 			s = MakerWave.sample_at_q(grid, grid.row_q0(r) + col, int(drag.off0))
+		drag.snap_ms = NAN
 		if not alt and wave != null and wave.ready():
 			var win := maxf(float(wave.rate) * 0.03, 8.0 * _samples_per_q())
-			var hit := wave.nearest_onset(s, win)
-			if hit >= 0:
+			var place := s / float(wave.rate)
+			var hit := _snap_sample(s, win)
+			if hit != MakerSnap.NONE:
+				drag.snap_ms = MakerSnap.ms_of(grid.doc, hit, place)
 				s = float(hit)
+		last_snap_ms = drag.snap_ms
 		drag.v = int(round(s))
 		offset_drag.emit(int(drag.v), "move")
 	elif drag.get("kind", "") == "beat":
@@ -727,14 +736,18 @@ func _drag_timing(p: Vector2, alt: bool) -> void:
 		var off_s: float = drag.off_s
 		var r2: int = drag.row
 		var qp := grid.row_q0(r2) + pan_q + (p.x - gutter - MARGIN) / px_q
+		drag.qx = p.x
+		drag.snap_ms = NAN
 		if not alt and wave != null and wave.ready():
-			# the sample the pointer is over, in the chart as the drag began, then the place whose
-			# own audio time is that hit
-			var sp := (cs0 + (qp - qi) * 60.0 / bpm0 + off_s) * float(wave.rate)
+			# the place the pointer is over, in the chart as the drag began, and the hit whose own
+			# audio time is nearest it: the line is put where that hit is
+			var place := cs0 + (qp - qi) * 60.0 / bpm0 + off_s
 			var win2 := maxf(float(wave.rate) * 0.03, 8.0 * _samples_per_q())
-			var hit2 := wave.nearest_onset(sp, win2)
-			if hit2 >= 0:
+			var hit2 := _snap_sample(place * float(wave.rate), win2)
+			if hit2 != MakerSnap.NONE:
+				drag.snap_ms = MakerSnap.ms_of(grid.doc, hit2, place)
 				qp = qi + (float(hit2) / float(wave.rate) - off_s - cs0) * bpm0 / 60.0
+		last_snap_ms = drag.snap_ms
 		if qp - qi <= 1e-9:
 			return
 		# a dragged BPM lands on a thousandth, read back the way the file reads it
@@ -751,6 +764,15 @@ func _drag_timing(p: Vector2, alt: bool) -> void:
 ## the samples one quarter note is worth at the zoom in hand (a drag's snap window)
 func _samples_per_q() -> float:
 	return 60.0 / maxf(float(grid.doc.tempos[0].bpm), 0.001) * float(grid.doc.rate) / px_q
+
+
+## The hit nearest the audio sample `sample` within `win` samples, or MakerSnap.NONE: worker-2's
+## SNAP reads the wave's onsets (the bridge's TaikoAudio), in the chart's own seconds.
+func _snap_sample(sample: float, win: float) -> int:
+	if wave == null or not wave.ready():
+		return MakerSnap.NONE
+	return MakerSnap.for_time(grid.doc, wave.onsets, sample / float(wave.rate),
+		win * 1000.0 / float(wave.rate))
 
 
 func _release(event: InputEventMouseButton) -> void:
@@ -1005,6 +1027,72 @@ func _draw() -> void:
 	UI.text(self, "ENDS AT BAR 1", Vector2(14.0, 58.0), 10, Color(Palette.PRINT_GREY, 0.85), UI.CAPS)
 
 
+## The suggestion's grid, faint and dashed, in the rows it would put its beats in: worker-2's
+## SUGGEST answer (bpm, offset_s), drawn under the chart's own lines so the two read together.
+## Nothing is changed by it: ACCEPT is the only way in.
+func _paint_suggest(ci: Control) -> void:
+	if mode != "timing" or suggest.is_empty() or grid == null:
+		return
+	var bpm := float(suggest.get("bpm", 0.0))
+	if bpm <= 0.0:
+		return
+	var off := float(suggest.get("offset_s", 0.0))
+	var first := maxi(floori(scroll), 0)
+	var last := mini(first + view_rows, grid.nrows)
+	for r in range(first, last):
+		var y := _row_y(float(r))
+		if y > size.y or y + row_h < head_h:
+			continue
+		for bar in range(grid.row_first_bar(r), grid.row_last_bar(r) + 1):
+			var bl := 4.0 / float(grid.bar_den[bar])
+			for b in grid.beats(bar):
+				var q := grid.bar_q[bar] + float(b) * bl
+				var at := grid.locate(off + q * 60.0 / bpm)
+				if int(at.x) != r:  # the suggested beat lands in another row (or off the chart)
+					continue
+				var x := col_x(at.y)
+				if x < gutter or x > size.x:
+					continue
+				var yy := y + 3.0
+				while yy < y + rh - 3.0:
+					ci.draw_line(Vector2(x, yy), Vector2(x, yy + 3.0),
+						Color(Palette.PRINT_PAPER, 0.26 if b == 0 else 0.14), 1.0)
+					yy += 7.0
+
+
+## The label beside a dragged bar or beat line: the hit it snapped to and how far that hit is from
+## the place the pointer named (MakerSnap.ms_of: signed ms, + = the hit is later). Alt drags are
+## free, and a place with no hit in reach says that.
+func _paint_drag_label(ci: Control) -> void:
+	if drag.is_empty() or not drag.get("moved", false):
+		return
+	if drag.get("kind", "") != "bar1" and drag.get("kind", "") != "beat":
+		return
+	var x := float(drag.get("qx", NAN))
+	if is_nan(x) or x < gutter:
+		return
+	var label := "NO HIT IN REACH"
+	if drag.has("snap_ms") and not is_nan(float(drag.snap_ms)):
+		label = "SNAPPED TO THE HIT  %+d ms" % int(round(float(drag.snap_ms)))
+	elif drag.get("alt", false):
+		label = "FREE  (ALT)"
+	# the lane the line is in: its row's paper, or the head row for a bar-1 drag above row 1
+	var y := 0.0
+	var h := head_h
+	if drag.has("row"):
+		var r := int(drag.row)
+		if r < 0 or r >= grid.nrows:
+			return
+		y = _row_y(float(r))
+		h = rh
+	var w := UI.tw(label, 9, UI.CAPS) + 14.0
+	var lx := clampf(x + 8.0, gutter + 4.0, size.x - w - 4.0)
+	var ly := y + h - 22.0
+	ci.draw_rect(Rect2(lx, ly, w, 15.0), Palette.PRINT_INK)
+	ci.draw_rect(Rect2(lx, ly, w, 15.0), Color(hero, 0.9), false, 1.0)
+	UI.text(ci, label, Vector2(lx + 7.0, ly + 11.0), 9, Palette.PRINT_PAPER, UI.CAPS)
+
+
 func _paint(ci: Control) -> void:
 	if grid == null:
 		return
@@ -1012,10 +1100,14 @@ func _paint(ci: Control) -> void:
 	var paper := Palette.PRINT_PAPER
 	var ink := Palette.PRINT_INK
 	_paint_head(ci)
+	# the suggestion's grid, under the chart's own lines (TIMING only); the chart's everything else
+	_paint_suggest(ci)
 	# the selection and the brush's ghost, under the cursor
 	MakerGhost.paint(ci, self)
 	MakerUses.paint(ci, self)
 	MakerTimeline.paint_overlay(ci, self)
+	# a bar or beat line being dragged: how far the hit it snapped to is
+	_paint_drag_label(ci)
 	# the cursor: a thin line down the row with the position beside it
 	if cur_row >= 0 and ghost_on:
 		var y := _row_y(float(cur_row))

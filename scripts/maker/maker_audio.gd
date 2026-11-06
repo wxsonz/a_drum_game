@@ -20,6 +20,7 @@ var length := 0.0  ## seconds of audio
 var rest_t := 0.0  ## where the playhead rests when not playing
 var speed := 1.0
 var metronome := false
+var click_off := false  ## TIMING's own slow click sounds the beats: this one stays silent
 var playing := false
 var clock := SongClock.new()
 
@@ -127,6 +128,16 @@ func set_metronome(on: bool) -> void:
 		_seek_beats(_cut)
 
 
+## TIMING's slow click (MakerClick) is sounding the beats: this one is held silent, so a beat is
+## not clicked twice, and the beat cursor goes back on the clock when the hold is lifted.
+func set_click_off(off: bool) -> void:
+	if off == click_off:
+		return
+	click_off = off
+	if playing:
+		_seek_beats(clock.now())
+
+
 ## once per frame
 func update(delta: float) -> void:
 	if not playing:
@@ -143,7 +154,7 @@ func update(delta: float) -> void:
 			(_drums[_ev_k[_ei]] as AudioStreamPlayer).play()
 			played += 1
 		_ei += 1
-	while metronome and _bt <= upto:
+	while metronome and not click_off and _bt <= upto:
 		if (upto - _bt) / maxf(speed, 0.01) < LATE:  # wall time: LATE is in audio seconds, so
 			# at 0.25x it let a click sound up to 0.32 s of wall late (the slow click's fix)
 			(_hi if _bk == 0 else _lo).play()

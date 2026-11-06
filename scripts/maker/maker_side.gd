@@ -17,6 +17,7 @@ signal act(id: String, arg: int)
 
 const TOOLS := ["brush", "roll", "balloon"]  ## what the NOTES tool buttons pick, by arg
 const METERS := [[4, 4], [3, 4], [2, 4], [6, 8]]  ## the SECTIONS meter chips, by arg
+const DRIFT_LEGEND_H := 14.5  ## one row of the TIMING panel's drift lesson, px
 
 var info := {}  ## what the screen fills, see refresh()
 var hover := ""
@@ -180,40 +181,53 @@ func _timing() -> void:
 		UI.fit(add_label, wide - 12.0, 9, UI.CAPS), false, 9)
 	y += 40.0
 	# 5. the suggestion (nothing changes until it is accepted)
-	_head("SUGGESTED", y)
-	y += 20.0
+	_head("SUGGESTED", y, str(info.get("suggest_span", "")))
+	y += 18.0
 	var sug: Dictionary = info.get("suggest", {})
 	if sug.is_empty():
-		for line in UI.wrap(str(info.get("helper_note", "WAITING FOR ITS PIECE")), wide - 4.0, 8, UI.CAPS):
+		var why := str(info.get("suggest_why", ""))
+		if why == "":
+			why = "MEASURING THE SONG" if str(info.get("wave_state", "")) == "decoding" \
+				else "NOTHING MEASURED YET"
+		for line in UI.wrap(why, wide - 4.0, 8, UI.CAPS):
 			UI.text(self, line, Vector2(x, y), 8, Color(Palette.PRINT_GREY, 0.65), UI.CAPS)
 			y += 11.0
-		y += 12.0
+		y += 10.0
 	else:
 		var sv := "%.2f BPM" % float(sug.get("bpm", 0.0))
-		UI.text(self, sv, Vector2(x, y), 18, Color(Palette.PRINT_PAPER, 0.75), UI.NUM)
+		UI.text(self, sv, Vector2(x, y + 4.0), 16, Color(Palette.PRINT_PAPER, 0.78), UI.NUM)
 		UI.text(self, "%.3f s" % float(sug.get("offset_s", 0.0)),
-			Vector2(x + UI.tw(sv, 18, UI.NUM) + 10.0, y), 11, Color(Palette.PRINT_GREY, 0.9), UI.NUM)
-		y += 8.0
-		_btn("accept", 0, Rect2(x, y, wide, 20.0), "ACCEPT", false, 10)
-		y += 24.0
-	# 6. the drift lesson
+			Vector2(x + UI.tw(sv, 16, UI.NUM) + 8.0, y + 4.0), 10, Color(Palette.PRINT_GREY, 0.9), UI.NUM)
+		y += 17.0
+		UI.text(self, UI.fit("CONF %d%% · %d/%d · %s" % [
+			int(round(float(sug.get("confidence", 0.0)) * 100.0)), int(sug.get("matched", 0)),
+			int(sug.get("total", 0)), str(info.get("suggest_from", ""))],
+			wide, 7, UI.CAPS), Vector2(x, y), 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+		y += 11.0
+		_btn("accept", 0, Rect2(x, y, wide, 18.0), "ACCEPT", false, 9)
+		y += 23.0
+		UI.text(self, UI.fit("NOTHING CHANGES UNTIL ACCEPTED", wide, 6, UI.CAPS),
+			Vector2(x, y), 6, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+		y += 14.0
+	# 6. the drift lesson (never pushed off the panel's foot by a long suggestion)
+	y = minf(y, size.y - (3.0 * DRIFT_LEGEND_H + 40.0))
 	_head("DRIFT", y, "±250 ms")
-	y += 16.0
+	y += 12.0
 	var lessons := [[[0.0, 0.0, 0.0, 0.0, 0.0], "ON ZERO: RIGHT"],
 		[[0.6, 0.6, 0.6, 0.6, 0.6], "FLAT: OFFSET"],
 		[[0.7, 0.45, 0.2, -0.05, -0.3], "SLOPE: BPM"]]
 	for row in lessons:
-		draw_rect(Rect2(x, y, 46.0, 13.0), Color(Palette.PRINT_PAPER, 0.05))
-		draw_rect(Rect2(x, y, 46.0, 13.0), Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
-		draw_line(Vector2(x, y + 6.5), Vector2(x + 46.0, y + 6.5), Color(Palette.PRINT_PAPER, 0.22), 1.0)
+		draw_rect(Rect2(x, y, 46.0, 12.0), Color(Palette.PRINT_PAPER, 0.05))
+		draw_rect(Rect2(x, y, 46.0, 12.0), Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
+		draw_line(Vector2(x, y + 6.0), Vector2(x + 46.0, y + 6.0), Color(Palette.PRINT_PAPER, 0.22), 1.0)
 		var pts := PackedVector2Array()
 		for k in 5:
-			pts.append(Vector2(x + 4.0 + k * 9.5, y + 6.5 - float(row[0][k]) * 5.0))
+			pts.append(Vector2(x + 4.0 + k * 9.5, y + 6.0 - float(row[0][k]) * 5.0))
 		draw_polyline(pts, _hero(), 1.2, true)
-		UI.cut_text(self, row[1], x + 52.0, y + 10.0, wide - 52.0, 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
-		y += 17.0
+		UI.cut_text(self, row[1], x + 52.0, y + 9.0, wide - 52.0, 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+		y += DRIFT_LEGEND_H
 	# 7. the zoom, and how deep it is
-	y += 9.0
+	y += 6.0
 	_head("ZOOM", y, "NO LIMIT")
 	y += 14.0
 	UI.text(self, str(info.get("zoom_text", "1×")), Vector2(x, y + 12.0), 15, Palette.PRINT_PAPER, UI.NUM)

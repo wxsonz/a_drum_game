@@ -125,7 +125,12 @@ var _hits_end := TkcPos.NONE  ## ... and where the balloon being typed ends
 var carry := {}  ## what is dragged: {src: "song" | "global" | "selection" | "use", name, notes, tint, ...}; empty for nothing
 var _bp_ctx := {}  ## what an open blueprint menu, question or name field is about
 var _sug := {}  ## the SUGGEST helper's answer for this chart ({bpm, offset_s, ...}), {} for none
-var _drift_piece: Control = null  ## worker-2's DRIFT strip (maker_drift.gd), when its file is there
+var _sug_span := {}  ## the span it measured: {t0, t1, pos, bpm, label, from}
+var _sug_why := ""  ## why SUGGEST refused, for the panel
+var _drift_piece: Control = null  ## worker-2's DRIFT strip (maker_drift.gd's view) under the rows
+var _drift_cost_us := 0  ## what the last drift measurement and repaint cost, us
+var click: MakerClick  ## TIMING's own metronome at a slow speed (worker-2's MakerClick)
+var _click_on := false  ## the slow click is sounding (its beat list is rebuilt when it starts)
 
 
 func _ready() -> void:
@@ -134,6 +139,8 @@ func _ready() -> void:
 	audio = MakerAudio.new()
 	add_child(audio)
 	audio.ended.connect(_on_ended)
+	click = MakerClick.new()  # TIMING's own click, in the slowed song's own time
+	add_child(click)
 	wave = MakerWave.new()
 	top = MakerTop.new()
 	top.act.connect(_on_top)
@@ -151,7 +158,7 @@ func _ready() -> void:
 	canvas.carry_move.connect(_carry_move)
 	canvas.carry_drop.connect(_carry_drop)
 	canvas.carry_cancel.connect(_carry_cancel)
-	canvas.view_moved.connect(func(): strip.set_view(canvas.scroll, canvas.view_rows))
+	canvas.view_moved.connect(_on_view_moved)
 	canvas.zoom_delta.connect(_zoom_delta)
 	canvas.offset_drag.connect(_on_offset_drag)
 	canvas.tempo_drag.connect(_on_tempo_drag)
@@ -307,6 +314,9 @@ func begin(s: MakerSession) -> void:
 	s.edit.clear_history()
 	grid = MakerGrid.new(s.doc, stream_len)
 	audio.setup(s.doc, grid, s.stream)
+	if click != null:
+		click.setup(s.doc, audio)
+		click.set_on(false)
 	snap = 4
 	hero = MakerLook.hero(s.doc.level)
 	hand = MakerHand.new(s.edit)
@@ -353,6 +363,9 @@ func _drop_session() -> void:
 	if session == null:
 		return
 	audio.stop()
+	if click != null:
+		click.set_on(false)
+		_click_on = false
 	if wave != null:
 		wave.close()  # one song alive: leaving the maker frees the PCM
 	_close_field()
@@ -485,8 +498,11 @@ func _process(delta: float) -> void:
 	if session.doc.revision != _seen_rev:
 		_changed()
 	audio.update(delta)
+	_update_click()
 	if wave != null and wave.update():  # the song finished decoding: the lanes can draw it
 		canvas.refresh(true)
+		_refresh_suggest()
+		_refresh_drift()
 		_update_side()
 	var t := audio.now()
 	if audio.playing or t != _shown_t:
@@ -501,6 +517,7 @@ func _process(delta: float) -> void:
 			top.set_clock(_time_text(t), _bar_text(t))
 	if canvas.step(delta):
 		strip.set_view(canvas.scroll, canvas.view_rows)
+		_drift_view_window()
 	if preview.visible:  # the lane at the cursor, or the song's time while it plays
 		preview.moment(_preview_t(), audio.playing)
 	_tick_timers(delta)
@@ -561,6 +578,7 @@ func _changed() -> void:
 	_keep_use_sel()
 	canvas.refresh()
 	_refresh_suggest()
+	_refresh_drift()
 	_update_shelf()
 	_update_side()
 	if sections != null and mode_name == "sections":
@@ -679,6 +697,7 @@ func _toggle_play(from_rest := false) -> void:
 	if bar_n > 0 and not from_rest:
 		t = session.doc.time_of(Vector4i(bar_n, 0, 0, 1))
 	audio.play_from(t)
+	_update_click()
 	_follow_row = -1
 	_follow(t)
 	_update_info()
@@ -697,6 +716,7 @@ func _seek(t: float) -> void:
 	t = clampf(t, 0.0, audio.length)
 	if audio.playing:
 		audio.play_from(t)
+		_update_click()
 	else:
 		audio.rest_t = t
 	_follow_row = int(grid.locate(t).x)
@@ -774,9 +794,17 @@ func _on_offset_drag(samples: int, phase: String) -> void:
 			_cmd(session.edit.set_header("offset", samples))
 		"end":
 			session.edit.end_group()
-			_say("bar 1 at %s · offset %s smp" % [_time_text(float(samples) / float(session.doc.rate)),
-				UI.grouped(samples)])
+			_say("bar 1 at %s · offset %s smp%s" % [_time_text(float(samples) / float(session.doc.rate)),
+				UI.grouped(samples), _snap_text()])
 	_update_side()
+
+
+## The drag's snap, for its toast: "" when the line did not land on a hit (+ = the hit is later).
+func _snap_text() -> String:
+	var ms := float(canvas.last_snap_ms) if canvas != null else NAN
+	if is_nan(ms):
+		return ""
+	return " · snapped to the hit %+d ms" % int(round(ms))
 
 
 ## A beat line dragged: the tempo of the span it is in, so the beat lands where it was let go.
@@ -791,7 +819,7 @@ func _on_tempo_drag(pos: Vector4i, bpm: float, phase: String) -> void:
 			_cmd(session.edit.set_tempo(pos, bpm))
 		"end":
 			session.edit.end_group()
-			_say("tempo %s BPM from %s" % [TkcDoc.fmt_decimal(bpm), TkcPos.text(pos)])
+			_say("tempo %s BPM from %s%s" % [TkcDoc.fmt_decimal(bpm), TkcPos.text(pos), _snap_text()])
 	_update_side()
 
 
@@ -841,27 +869,53 @@ func _apply_tap() -> void:
 		_update_card()
 
 
-## ACCEPT: the suggestion becomes the chart's tempo and offset, as one undo step. Nothing changes
-## before this press (the helper only measures).
+## ACCEPT: the suggestion becomes the chart's timing, as ONE undo step (TkcEdit.run rolls the whole
+## thing back if one change is refused). Nothing changes before this press: SUGGEST only measures.
+## For bar 1's own span that is the BPM and the offset. Under a later tempo line the answer's offset
+## is still bar 1's, so the span takes its BPM and that line is moved by the same ms — the way the
+## canvas's beat-line drag moves it, re-timing the span before it (that span's BPM is what puts the
+## line where it is).
 func _accept_suggestion() -> void:
 	if _sug.is_empty():
-		_say("nothing suggested yet (TIMING-HELPERS' SUGGEST)")
+		_say("nothing to accept: " + (_sug_why if _sug_why != "" else "no suggestion measured yet"))
 		return
 	var d := session.doc
 	var bpm := TkcDoc.norm_decimal(float(_sug.get("bpm", 0.0)))
-	var smp := int(round(float(_sug.get("offset_s", 0.0)) * float(d.rate)))
 	if bpm <= 0.0:
 		_say("the suggestion has no tempo")
 		return
-	session.edit.begin_group("accept the suggestion")
-	var why := session.edit.set_tempo(TkcPos.START, bpm)
-	if why == "":
-		why = session.edit.set_header("offset", smp)
-	session.edit.end_group()
+	var pos: Vector4i = _sug_span.get("pos", TkcPos.START)
+	var smp := int(round(float(_sug.get("offset_s", 0.0)) * float(d.rate)))
+	var ops: Array = []
+	var what := ""
+	if pos == TkcPos.START:
+		ops = [{"k": "tempo", "pos": TkcPos.START, "v": bpm},
+			{"k": "header", "key": "offset", "v": smp}]
+		what = "%s BPM · offset %s smp" % [TkcDoc.fmt_decimal(bpm), UI.grouped(smp)]
+	else:
+		var shift := int(round((float(_sug.get("offset_s", 0.0)) - float(d.offset) / float(d.rate))
+			* 1000.0))
+		var prev := -1
+		for i in d.tempos.size():
+			if d.tempos[i].pos == pos and i > 0:
+				prev = i - 1
+		if prev < 0:
+			_say("the span's tempo line is not in the chart any more")
+			return
+		var ppos: Vector4i = d.tempos[prev].pos
+		var t_line := d.time_of(pos)
+		var span_s := t_line - d.time_of(ppos)
+		var q_span := d.quarters_of(pos) - d.quarters_of(ppos)
+		var bpm_prev := q_span * 60.0 / maxf(span_s + float(shift) / 1000.0, 0.001)
+		ops = [{"k": "tempo", "pos": ppos, "v": TkcDoc.norm_decimal(bpm_prev)},
+			{"k": "tempo", "pos": pos, "v": bpm}]
+		what = "%s BPM from bar %d · its line moved %+d ms (bar 1's offset is untouched)" % [
+			TkcDoc.fmt_decimal(bpm), pos.x, shift]
+	var why := session.edit.run("accept the suggestion", ops)
 	if why != "":
 		_say("not accepted: " + why)
 		return
-	_say("accepted: %s BPM · offset %s smp" % [TkcDoc.fmt_decimal(bpm), UI.grouped(smp)])
+	_say("accepted: " + what)
 
 
 func _undo() -> void:
@@ -923,6 +977,7 @@ func _set_mode(m: String, say := true) -> void:
 	_layout()
 	if m == "sections" and sections != null:
 		sections.refresh()
+	_update_click()
 	_update_side()
 	_update_info()
 	if say and mode == "edit" and was != m:
@@ -972,6 +1027,7 @@ func _on_top(id: String, arg: int) -> void:
 		shelf.queue_redraw()
 		strip.hero = hero
 		strip.layer.queue_redraw()
+		_drift_kit()
 		_update_info()
 		_update_side()
 
@@ -997,11 +1053,13 @@ func _on_side(id: String, arg: int) -> void:
 			_tap()
 		"metro":
 			audio.set_metronome(not audio.metronome)
+			_update_click()
 			page.set_look(hero, snap, audio.metronome)
 			_update_info()
 			_update_side()
 		"speed":
 			audio.set_speed(SPEEDS.get(arg, 1.0))
+			_update_click()
 			_update_info()
 			_update_side()
 		"bar1":
@@ -1051,12 +1109,10 @@ func _toggle_gogo(bar: int) -> void:
 
 # ---------- the side panel's card ----------
 
-## TIMING's four helpers are worker-2's own files (task timing-helpers): this wires the ones that have
-## landed. They are not here yet, so each place says so:
-##   maker_snap.gd     nearest onset to a sample   (MakerWave asks it; the bridge's onsets answer when it is absent)
-##   maker_drift.gd    the drift strip              (a Control in the band under the rows)
-##   maker_suggest.gd  a BPM and offset from the onsets  (the panel's ACCEPT line)
-##   maker_click.gd    the metronome at 0.25/0.5/0.75x   (MakerAudio's clicks already run at the speed)
+## TIMING's four helpers are worker-2's own files (task timing-helpers). SNAP and SUGGEST are
+## static: the drags call the one, the panel the other. DRIFT's view is a Control in the band under
+## the rows (its arrays and colours are fed here). CLICK is made once in _ready, as the TIMING
+## mode's own metronome at a slow speed.
 func _wire_helpers() -> void:
 	if _drift_piece != null:
 		_drift_piece.queue_free()
@@ -1064,29 +1120,132 @@ func _wire_helpers() -> void:
 	if session == null:
 		return
 	var sc = MakerWave.helper("res://scripts/maker/maker_drift.gd")
-	if sc != null and sc.can_instantiate():
-		var c = sc.new()
-		if c is Control:
-			c.visible = false
-			add_child(c)
-			_drift_piece = c
-			if c.has_method("setup"):
-				c.call("setup", session.doc, grid, wave)
+	if sc == null:
+		return  # the piece is not there: the rows take the band's height
+	var view: Control = MakerDrift.MakerDriftView.new()
+	view.visible = false
+	add_child(view)
+	_drift_piece = view
+	_drift_kit()
 
 
-## The suggestion the panel shows (nothing changes until ACCEPT is pressed): worker-2's SUGGEST when
-## its file is there, nothing otherwise.
+## The DRIFT strip's colours: the kit's own, handed over to worker-2's view (its colours are
+## properties, so it compiles and draws with no autoload in reach).
+func _drift_kit() -> void:
+	if _drift_piece == null:
+		return
+	_drift_piece.set("hero", hero)
+	_drift_piece.set("paper", Palette.PRINT_PAPER)
+	_drift_piece.set("ink", Palette.PRINT_INK)
+	_drift_piece.set("grey", Palette.PRINT_GREY)
+	_drift_piece.set("plate", Palette.PRINT_PLATE)
+	_drift_piece.queue_redraw()
+
+
+## The span SUGGEST measures: the tempo line in force at the cursor's bar, from its own time to the
+## next line's (or the song's end). A chart with one tempo suggests for the whole song.
+func _suggest_span() -> Dictionary:
+	var d := session.doc
+	var end_s := float(wave.length) / float(wave.rate)
+	if d.tempos.size() <= 1:
+		return {"t0": 0.0, "t1": end_s, "pos": TkcPos.START, "bpm": float(d.tempos[0].bpm),
+			"label": "THE SONG"}
+	var bar := maxi(canvas.hover_bar(), 1)
+	var bi := 0
+	for i in d.tempos.size():
+		if int(d.tempos[i].pos.x) <= bar:
+			bi = i
+	var t0 := d.time_of(d.tempos[bi].pos)
+	var t1 := end_s
+	var last_bar := d.last_bar()
+	if bi + 1 < d.tempos.size():
+		t1 = d.time_of(d.tempos[bi + 1].pos)
+		last_bar = maxi(int(d.tempos[bi + 1].pos.x) - 1, int(d.tempos[bi].pos.x))
+	return {"t0": t0, "t1": t1, "pos": d.tempos[bi].pos, "bpm": float(d.tempos[bi].bpm),
+		"label": "BARS %d–%d" % [int(d.tempos[bi].pos.x), last_bar]}
+
+
+## The suggestion the panel shows (nothing changes until ACCEPT is pressed): worker-2's SUGGEST over
+## the span under the cursor (or the whole song when the chart has one tempo). Measured only: the
+## answer is what the panel draws, the rows draw faint, and ACCEPT applies.
 func _refresh_suggest() -> void:
 	_sug = {}
-	if session == null or wave == null or not wave.ready() or grid == null:
+	_sug_why = ""
+	_sug_span = {}
+	if canvas != null:
+		canvas.suggest = {}
+		canvas.layer.queue_redraw()
+	if session == null or wave == null or not wave.ready() or grid == null or canvas == null:
 		return
-	var sc = MakerWave.helper("res://scripts/maker/maker_suggest.gd")
-	if sc == null:
+	var d := session.doc
+	var sp := _suggest_span()
+	var onsets := PackedFloat64Array()
+	onsets.resize(wave.onsets.size())
+	for i in wave.onsets.size():
+		onsets[i] = float(wave.onsets[i]) / float(wave.rate)
+	var notes := MakerSuggest.chart_notes(d, float(sp.t0), float(sp.t1))
+	var r := MakerSuggest.suggest(onsets, float(sp.t0), float(sp.t1), notes, float(sp.bpm),
+		float(d.offset) / float(d.rate))
+	sp["from"] = "THE NOTES" if notes.size() >= MakerSuggest.MIN_NOTES else "THE ONSETS"
+	_sug_span = sp
+	if not bool(r.get("ok", false)):
+		_sug_why = str(r.get("why", "no suggestion"))
 		return
-	if sc.has_method("suggest"):
-		var r = sc.call("suggest", session.doc, grid, wave.onsets, wave.rate)
-		if r is Dictionary and r.has("bpm"):
-			_sug = r
+	_sug = r
+	canvas.suggest = {"bpm": float(r.bpm), "offset_s": float(r.offset_s)}
+
+
+## The DRIFT strip, remeasured from the chart in hand: worker-2's beats() walks every beat of the
+## song once, a binary search over the onsets for each (a 5-minute song is ~600 of them: well under
+## a millisecond), and only the 54 px band is repainted. Called after every timing edit.
+func _refresh_drift() -> void:
+	if _drift_piece == null or session == null or wave == null or not wave.ready():
+		return
+	var t0 := Time.get_ticks_usec()
+	var length_s := float(wave.length) / float(wave.rate)
+	var d := MakerDrift.beats(session.doc, wave.onsets, length_s, wave.rate)
+	_drift_piece.set("ms", d["ms"])
+	_drift_piece.set("q", d["q"])
+	_drift_piece.set("t", d["t"])
+	_drift_piece.set("length_s", length_s)
+	_drift_kit()
+	_drift_view_window()
+	_drift_cost_us = Time.get_ticks_usec() - t0
+
+
+## The bracket at the strip's foot: the bars the rows have on screen.
+func _drift_view_window() -> void:
+	if _drift_piece == null or grid == null or canvas == null:
+		return
+	var r0 := clampi(floori(canvas.scroll), 0, grid.nrows - 1)
+	var r1 := clampi(int(ceil(canvas.scroll + float(canvas.view_rows))) - 1, 0, grid.nrows - 1)
+	_drift_piece.set("view_t0", grid.t_of_q(grid.row_q0(r0)))
+	_drift_piece.set("view_t1", grid.t_of_q(grid.row_q0(r1) + grid.row_span(r1)))
+	_drift_piece.queue_redraw()
+
+
+## TIMING's slow click: at 0.25x / 0.5x / 0.75x the METRO is worker-2's MakerClick, riding the
+## clock that is being heard; MakerAudio's own click is held silent meanwhile, so a beat is not
+## clicked twice. At 1x (and in every other mode) the maker's own metronome sounds as it always did.
+## The click is given the chart again every time it starts (a play, a seek), so its beat list and
+## its cursor start from the clock's own place — its `step` drops what is already behind, by design.
+func _update_click() -> void:
+	if click == null or audio == null or session == null:
+		return
+	var slow := mode == "edit" and mode_name == "timing" and audio.metronome \
+		and not is_equal_approx(audio.speed, 1.0)
+	audio.set_click_off(slow)
+	var on := slow and audio.playing
+	if on and not _click_on:
+		click.setup(session.doc, audio)
+	_click_on = on
+	click.set_on(on)
+
+
+## the rows moved: the strip at the foot and the drift band's bracket follow them
+func _on_view_moved() -> void:
+	strip.set_view(canvas.scroll, canvas.view_rows)
+	_drift_view_window()
 
 
 func _update_side() -> void:
@@ -1105,7 +1264,10 @@ func _update_side() -> void:
 		"wave_state": wave.state if wave != null else "none",
 		"wave_why": wave.why if wave != null else "",
 		"suggest": _sug,
-		"helper_note": "TIMING-HELPERS HAS NOT LANDED IT YET",
+		"suggest_why": _sug_why,
+		"suggest_span": str(_sug_span.get("label", "")),
+		"suggest_from": str(_sug_span.get("from", "")),
+		"drift_us": _drift_cost_us,
 		"picked": hand.picked.size(), "clip": hand.clip.size(),
 		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm),
 		"offset_s": "%.3f s" % (float(d.offset) / float(d.rate)),
