@@ -274,6 +274,10 @@ func brush(pos: Vector4i, snap: int, cells: String, replace := false) -> String:
 		var q := TkcPos.add(pos, i, snap, beats)
 		if TkcPos.is_none(q):
 			return "the brush runs past bar %d" % (TkcPos.BAR_CAP - 1)
+		if doc.end_bar != null and q.x > doc.end_bar:
+			return "the note at %s is after the end at bar %d" % [TkcPos.text(q), doc.end_bar]
+		if doc.audio_samples != null and doc.rate > 0 and doc.time_of(q) > float(doc.audio_samples) / float(doc.rate):
+			return "the note at %s is after the audio's end" % TkcPos.text(q)
 		if not replace and note_at(q) != null:
 			return "there is already a note at %s" % TkcPos.text(q)
 		ops.append({"k": "note", "pos": q, "note": TkcDoc.note(q, kind)})
@@ -525,7 +529,51 @@ func plan_move_barline(from: int, to: int) -> Dictionary:
 
 ## `end BAR`: the chart's bars run to BAR, or to the last note's bar if that is later.
 func set_end(bar: int) -> String:
+	for n in doc.notes:
+		if n.pos.x > bar:
+			return "the note at %s is after bar %d" % [TkcPos.text(n.pos), bar]
+		if n.kind >= 4 and n.end.x > bar:
+			return "the roll at %s ends after bar %d" % [TkcPos.text(n.pos), bar]
+	doc._ensure_xp()
+	for n in doc._xp:
+		if n.pos.x > bar:
+			return "pattern %s used at %s has a note at %s after bar %d" % [
+				n.src, TkcPos.text(n.at), TkcPos.text(n.pos), bar]
+		if n.kind >= 4 and n.end.x > bar:
+			return "pattern %s used at %s has a roll ending at %s after bar %d" % [
+				n.src, TkcPos.text(n.at), TkcPos.text(n.end), bar]
 	return run("set end", [{"k": "end", "bar": bar}])
+
+
+## Sets the end bar from the audio's length in samples: the bar holding the last sample.
+## Notes after the audio's end are refused everywhere notes are added.
+func end_from_audio(samples: int, rate: int = -1, offset: Variant = null) -> String:
+	if samples < 0:
+		return "samples cannot be negative"
+	var r: int = doc.rate if rate <= 0 else rate
+	if r <= 0:
+		return "rate is a sample rate above 0"
+	var off: int = doc.offset if offset == null else int(offset)
+	var s_last := maxi(0, samples - 1)
+	var t_last := (float(s_last) - float(off)) / float(r)
+	var bar := doc.bar_holding_time(t_last)
+	var dur := float(samples) / float(r)
+	for n in doc.notes:
+		if doc.time_of(n.pos) > dur or n.pos.x > bar:
+			return "the note at %s is after the audio's end" % TkcPos.text(n.pos)
+		if n.kind >= 4:
+			if doc.time_of(n.end) > dur or n.end.x > bar:
+				return "the roll at %s ends after the audio's end" % TkcPos.text(n.pos)
+	doc._ensure_xp()
+	for n in doc._xp:
+		if doc.time_of(n.pos) > dur or n.pos.x > bar:
+			return "pattern %s used at %s has a note at %s after the audio's end" % [
+				n.src, TkcPos.text(n.at), TkcPos.text(n.pos)]
+		if n.kind >= 4:
+			if doc.time_of(n.end) > dur or n.end.x > bar:
+				return "pattern %s used at %s has a roll ending at %s after the audio's end" % [
+					n.src, TkcPos.text(n.at), TkcPos.text(n.end)]
+	return run("set end from audio", [{"k": "end", "bar": bar, "samples": samples}])
 
 
 func remove_end() -> String:
@@ -777,6 +825,8 @@ func paste_bars(clip: Dictionary, at_bar: int, replace := false) -> String:
 	var ops: Array = []
 	if at_bar < 1 or at_bar + span - 1 >= TkcPos.BAR_CAP:
 		return "the bars would run past bar %d" % (TkcPos.BAR_CAP - 1)
+	if doc.end_bar != null and at_bar + span - 1 > doc.end_bar:
+		return "the bars would run past the end at bar %d" % doc.end_bar
 	if replace:
 		for n in doc.notes:
 			if n.pos.x >= at_bar and n.pos.x < at_bar + span:
@@ -802,6 +852,116 @@ func paste_bars(clip: Dictionary, at_bar: int, replace := false) -> String:
 			if op.k == "note" and note_at(op.pos) != null:
 				return "there is already a note at %s" % TkcPos.text(op.pos)
 	return run("paste bars", ops)
+
+
+# ---------- sections mode: swap and copy whole bars ----------
+
+## Swaps bar `a` and bar `b` (each takes its contents and its length with it; bars between shift
+## by the difference in length). One undo step.
+func swap_bars(a: int, b: int) -> String:
+	return swap_runs(a, a, b, b)
+
+
+## Swaps two runs of bars: a1..a2 and b1..b2. Each bar takes its contents and length with it.
+## One undo step.
+func swap_runs(a1: int, a2: int, b1: int, b2: int) -> String:
+	return run("swap runs" if a1 != a2 or b1 != b2 else "swap bars", [
+		{"k": "swap_runs", "a1": a1, "a2": a2, "b1": b1, "b2": b2}
+	])
+
+
+## In SECTIONS mode: copies a bar or a run of bars to `dst_bar`, carrying EVERYTHING in the bar:
+## notes, pattern uses, scroll keys and curves, go-go, barline, meter. Pasting over bars replaces
+## what was there. One undo step. Takes (from, to, dst_bar) or (src_range, dst_bar).
+func copy_bars_all(src_a: Variant, src_b: Variant = null, dst_bar: Variant = null) -> String:
+	var from_bar := 0
+	var to_bar := 0
+	var dst := 0
+	if dst_bar != null:
+		from_bar = int(src_a)
+		to_bar = int(src_b)
+		dst = int(dst_bar)
+	elif src_a is Vector2i:
+		from_bar = src_a.x
+		to_bar = src_a.y
+		dst = int(src_b)
+	elif src_a is Array and (src_a as Array).size() >= 2:
+		from_bar = int(src_a[0])
+		to_bar = int(src_a[1])
+		dst = int(src_b)
+	else:
+		return "copy_bars_all takes (from, to, dst_bar) or (src_range, dst_bar)"
+
+	var span := to_bar - from_bar + 1
+	var dst_end := dst + span - 1
+	if from_bar < 1 or to_bar < from_bar or to_bar >= TkcPos.BAR_CAP or dst < 1 or dst_end >= TkcPos.BAR_CAP:
+		return "bars run from 1 to %d" % (TkcPos.BAR_CAP - 1)
+	if doc.end_bar != null and (to_bar > doc.end_bar or dst_end > doc.end_bar):
+		return "the bars would run past the end at bar %d" % doc.end_bar
+
+	for n in doc.notes:
+		if n.kind >= 4 and n.pos.x >= from_bar and n.pos.x <= to_bar and n.end.x > to_bar:
+			return "the roll at %s ends in bar %d, outside the copied bars (%d-%d)" % [
+				TkcPos.text(n.pos), n.end.x, from_bar, to_bar]
+
+	var err := TkcCheck.Err.new()
+	err.lines = false
+	var beats := doc.beats_table()
+	for p in doc.patterns:
+		for at in p.uses:
+			if at.x >= from_bar and at.x <= to_bar:
+				var temp: Array = []
+				TkcCheck.expand_use(p, at, beats, temp, 0, err)
+				for en in temp:
+					var ex: int = en.end.x if en.kind >= 4 else en.pos.x
+					if en.pos.x > to_bar or ex > to_bar:
+						return "pattern %s (used at %s) spills past bar %d: cannot copy across its boundary" % [
+							p.name, TkcPos.text(at), to_bar]
+
+	for i in doc.scrolls.size():
+		var s: Dictionary = doc.scrolls[i]
+		if s.has("curve") and i + 1 < doc.scrolls.size():
+			var p1: int = s.pos.x
+			var p2: int = doc.scrolls[i + 1].pos.x
+			if (p1 >= from_bar and p1 <= to_bar and p2 > to_bar) or (p1 < from_bar and p2 >= from_bar and p2 <= to_bar):
+				return "the eased scroll at %s runs to %s across the edge of the copied bars" % [
+					TkcPos.text(s.pos), TkcPos.text(doc.scrolls[i + 1].pos)]
+
+	for g in doc.gogos:
+		var gf: int = g.from.x
+		var gt: int = g.to.x if (g.to.y > 0 or g.to.z > 0) else g.to.x - 1
+		if (gf <= to_bar and gt > to_bar and gf >= from_bar) or (gf < from_bar and gt >= from_bar and gt <= to_bar):
+			return "the go-go at %s-%s spans the edge of the copied bars: trim it to the bar edge first" % [
+				TkcPos.text(g.from), TkcPos.text(g.to)]
+
+	for sec in doc.sections:
+		if (sec.from < dst and sec.to >= dst and sec.to <= dst_end) or (sec.from >= dst and sec.from <= dst_end and sec.to > dst_end):
+			return "section '%s' (bars %d-%d) crosses the boundary of the replaced destination bars: adjust it first" % [
+				sec.label, sec.from, sec.to]
+
+	var src_slice := TkcOps._slice_state(doc, from_bar, to_bar)
+	var op := {
+		"k": "copy_bars",
+		"src_from": from_bar,
+		"src_to": to_bar,
+		"dst": dst,
+		"src_slice": src_slice,
+	}
+	return run("copy bars all", [op])
+
+
+## Clip containing everything in the bar range [from, to] for SECTIONS mode.
+func copy_bars_all_clip(from: int, to: int) -> Dictionary:
+	return {
+		"from": from,
+		"to": to,
+		"slice": TkcOps._slice_state(doc, from, to),
+	}
+
+
+## Pastes a SECTIONS mode clip (everything in the bar) at `at_bar`. Replaces what was there.
+func paste_bars_all(clip: Dictionary, at_bar: int) -> String:
+	return copy_bars_all(clip.from, clip.to, at_bar)
 
 
 # ---------- copy and paste of single notes ----------
@@ -864,11 +1024,19 @@ func paste_notes(clip: Array, at: Vector4i) -> String:
 		var q := TkcPos.add(at, c.off.x, c.off.y, beats)
 		if TkcPos.is_none(q):
 			return "the notes would run past bar %d" % (TkcPos.BAR_CAP - 1)
+		if doc.end_bar != null and q.x > doc.end_bar:
+			return "the note at %s is after the end at bar %d" % [TkcPos.text(q), doc.end_bar]
+		if doc.audio_samples != null and doc.rate > 0 and doc.time_of(q) > float(doc.audio_samples) / float(doc.rate):
+			return "the note at %s is after the audio's end" % TkcPos.text(q)
 		var e := TkcPos.NONE
 		if c.kind >= 4:
 			e = TkcPos.add(at, c.end_off.x, c.end_off.y, beats)
 			if TkcPos.is_none(e):
 				return "the roll would run past bar %d" % (TkcPos.BAR_CAP - 1)
+			if doc.end_bar != null and e.x > doc.end_bar:
+				return "the roll at %s ends after the end at bar %d" % [TkcPos.text(q), doc.end_bar]
+			if doc.audio_samples != null and doc.rate > 0 and doc.time_of(e) > float(doc.audio_samples) / float(doc.rate):
+				return "the roll at %s ends after the audio's end" % TkcPos.text(q)
 		ops.append({"k": "note", "pos": q, "note": TkcDoc.note(q, c.kind, e, c.hits)})
 	for op in ops:  # a spot taken is refused with its position, not by the change's wording
 		if note_at(op.pos) != null:

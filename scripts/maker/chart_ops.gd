@@ -52,6 +52,12 @@ static func apply(d: TkcDoc, op: Dictionary) -> Dictionary:
 			return _header(d, op)
 		"extras":
 			return _extras(d, op)
+		"swap_runs":
+			return _swap_runs(d, op)
+		"copy_bars":
+			return _copy_bars(d, op)
+		"replace_slice":
+			return _replace_slice(d, op)
 	return _no("unknown change '%s'" % str(op.k))
 
 
@@ -100,10 +106,28 @@ static func _missing_note(d: TkcDoc, p: Vector4i) -> String:
 	return "there is no note at %s" % TkcPos.text(p)
 
 
+static func _note_end_why(d: TkcDoc, p: Vector4i, kind: int, end: Vector4i) -> String:
+	if d.audio_samples != null and d.rate > 0:
+		var dur := float(d.audio_samples) / float(d.rate)
+		if d.time_of(p) > dur:
+			return "the note at %s is after the audio's end" % TkcPos.text(p)
+		if kind >= 4 and d.time_of(end) > dur:
+			return "the roll at %s ends after the audio's end" % TkcPos.text(p)
+	if d.end_bar != null:
+		if p.x > d.end_bar:
+			return "the note at %s is after the end at bar %d" % [TkcPos.text(p), d.end_bar]
+		if kind >= 4 and end.x > d.end_bar:
+			return "the roll at %s ends after the end at bar %d" % [TkcPos.text(p), d.end_bar]
+	return ""
+
+
 ## Why `n` cannot be the explicit note at its position, or "". `replacing`: a note is there
 ## already (index i of the sorted notes) and `n` takes its place.
 static func note_why(d: TkcDoc, n: Dictionary, replacing: bool, i: int) -> String:
 	var why := d._note_shape_why(n)
+	if why != "":
+		return why
+	why = _note_end_why(d, n.pos, n.kind, n.end)
 	if why != "":
 		return why
 	d._ensure_xp()
@@ -290,15 +314,31 @@ static func _barline(d: TkcDoc, op: Dictionary) -> Dictionary:
 
 static func _end(d: TkcDoc, op: Dictionary) -> Dictionary:
 	var was = d.end_bar
+	var was_samples = d.audio_samples
 	var bar = op.bar
 	if bar == null:
-		if was == null:
+		if was == null and was_samples == null:
 			return _no("the chart has no end line")
 	elif not bar is int or bar < 1 or bar >= TkcPos.BAR_CAP:
 		return _no("the end is a bar from 1 to %d" % (TkcPos.BAR_CAP - 1))
+	if bar != null:
+		for n in d.notes:
+			if n.pos.x > bar:
+				return _no("the note at %s is after bar %d" % [TkcPos.text(n.pos), bar])
+			if n.kind >= 4 and n.end.x > bar:
+				return _no("the roll at %s ends after bar %d" % [TkcPos.text(n.pos), bar])
+		d._ensure_xp()
+		for n in d._xp:
+			if n.pos.x > bar:
+				return _no("pattern %s used at %s has a note at %s after bar %d" % [
+					n.src, TkcPos.text(n.at), TkcPos.text(n.pos), bar])
+			if n.kind >= 4 and n.end.x > bar:
+				return _no("pattern %s used at %s has a roll ending at %s after bar %d" % [
+					n.src, TkcPos.text(n.at), TkcPos.text(n.end), bar])
 	d.end_bar = bar
+	d.audio_samples = op.get("samples", null)
 	d._touch(false)
-	return _ok({"k": "end", "bar": was})
+	return _ok({"k": "end", "bar": was, "samples": was_samples})
 
 
 # ---------- meters ----------
@@ -336,6 +376,24 @@ static func _meter(d: TkcDoc, op: Dictionary) -> Dictionary:
 	d._beats = PackedInt32Array()
 	d._xp_ok = false
 	var why := d.structure_why()  # every position, every pattern's cells, against the new bars
+	if why == "" and d.audio_samples != null and d.rate > 0:
+		var dur := float(d.audio_samples) / float(d.rate)
+		for n in d.notes:
+			if d.time_of(n.pos) > dur:
+				why = "changing meter shifts the note at %s after the audio's end" % TkcPos.text(n.pos)
+				break
+			if n.kind >= 4 and d.time_of(n.end) > dur:
+				why = "changing meter shifts the roll at %s after the audio's end" % TkcPos.text(n.pos)
+				break
+		if why == "":
+			d._ensure_xp()
+			for n in d._xp:
+				if d.time_of(n.pos) > dur:
+					why = "changing meter shifts pattern note at %s after the audio's end" % TkcPos.text(n.pos)
+					break
+				if n.kind >= 4 and d.time_of(n.end) > dur:
+					why = "changing meter shifts pattern roll at %s after the audio's end" % TkcPos.text(n.pos)
+					break
 	if why != "":
 		d.meters = saved
 		d._beats = PackedInt32Array()
@@ -543,6 +601,10 @@ static func _use(d: TkcDoc, op: Dictionary) -> Dictionary:
 	if not TkcCheck.expand_use(p, at, d.beats_table(), temp, 0, err):
 		return _no("pattern %s used at %s runs past bar %d" % [op.name, TkcPos.text(at), TkcPos.BAR_CAP - 1]
 			if err.text.contains("measures") else err.text)
+	for n in temp:
+		var why_end := _note_end_why(d, n.pos, n.kind, n.end)
+		if why_end != "":
+			return _no("pattern %s used at %s: %s" % [op.name, TkcPos.text(at), why_end])
 	d._ensure_xp()
 	if d.notes.size() + d._xp.size() + temp.size() > TkcCheck.NOTE_CAP:
 		return _no("the chart has the most notes it may (%d)" % TkcCheck.NOTE_CAP)
@@ -641,3 +703,464 @@ static func _extras(d: TkcDoc, op: Dictionary) -> Dictionary:
 	d.extras = (op.v as Array).duplicate(true)
 	d._touch(false)
 	return _ok({"k": "extras", "v": old})
+
+
+# ---------- slices, swap_runs and copy_bars (SECTIONS mode) ----------
+
+static func _slice_state(d: TkcDoc, from_bar: int, to_bar: int) -> Dictionary:
+	var state := {
+		"from": from_bar,
+		"to": to_bar,
+		"meters": d.meters.duplicate(true),
+		"notes": [],
+		"uses": {},
+		"scrolls": [],
+		"gogos": [],
+		"barlines": [],
+		"sections": [],
+	}
+	for n in d.notes:
+		if n.pos.x >= from_bar and n.pos.x <= to_bar:
+			state.notes.append(n.duplicate())
+	for p in d.patterns:
+		var u_list: Array = []
+		for at in p.uses:
+			if at.x >= from_bar and at.x <= to_bar:
+				u_list.append(at)
+		if not u_list.is_empty():
+			state.uses[p.name] = u_list
+	for s in d.scrolls:
+		if s.pos.x >= from_bar and s.pos.x <= to_bar:
+			state.scrolls.append(s.duplicate(true))
+	for g in d.gogos:
+		var gf: int = g.from.x
+		var gt: int = g.to.x if (g.to.y > 0 or g.to.z > 0) else g.to.x - 1
+		if gf >= from_bar and gt <= to_bar:
+			state.gogos.append(g.duplicate())
+	for b in d.barlines:
+		if b.pos.x >= from_bar and b.pos.x <= to_bar:
+			state.barlines.append(b.duplicate())
+	for sec in d.sections:
+		if sec.from >= from_bar and sec.from <= to_bar:
+			state.sections.append(sec.duplicate())
+	return state
+
+
+static func _apply_slice_state(d: TkcDoc, state: Dictionary) -> void:
+	var from_bar: int = state.from
+	var to_bar: int = state.to
+	d.meters = (state.meters as Array).duplicate(true)
+	var i := 0
+	while i < d.notes.size():
+		if d.notes[i].pos.x >= from_bar and d.notes[i].pos.x <= to_bar:
+			d.notes.remove_at(i)
+		else:
+			i += 1
+	for p in d.patterns:
+		var k := 0
+		while k < p.uses.size():
+			if p.uses[k].x >= from_bar and p.uses[k].x <= to_bar:
+				p.uses.remove_at(k)
+			else:
+				k += 1
+	var j := 0
+	while j < d.scrolls.size():
+		if d.scrolls[j].pos.x >= from_bar and d.scrolls[j].pos.x <= to_bar:
+			d.scrolls.remove_at(j)
+		else:
+			j += 1
+	var m := 0
+	while m < d.gogos.size():
+		var gf: int = d.gogos[m].from.x
+		var gt: int = d.gogos[m].to.x if (d.gogos[m].to.y > 0 or d.gogos[m].to.z > 0) else d.gogos[m].to.x - 1
+		if gf >= from_bar and gt <= to_bar:
+			d.gogos.remove_at(m)
+		else:
+			m += 1
+	var l := 0
+	while l < d.barlines.size():
+		if d.barlines[l].pos.x >= from_bar and d.barlines[l].pos.x <= to_bar:
+			d.barlines.remove_at(l)
+		else:
+			l += 1
+	var s_idx := 0
+	while s_idx < d.sections.size():
+		if d.sections[s_idx].from >= from_bar and d.sections[s_idx].from <= to_bar:
+			d.sections.remove_at(s_idx)
+		else:
+			s_idx += 1
+
+	for n in state.notes:
+		d.notes.append(n.duplicate())
+	TkcPos.sort_by(d.notes, "pos")
+	for pname in state.uses:
+		var p = d.pattern_named(pname)
+		if p != null:
+			for at in state.uses[pname]:
+				p.uses.append(at)
+			p.uses.sort_custom(func(a, b): return TkcPos.cmp(a, b) < 0)
+	for s in state.scrolls:
+		d.scrolls.append(s.duplicate(true))
+	TkcPos.sort_by(d.scrolls, "pos")
+	for g in state.gogos:
+		d.gogos.append(g.duplicate())
+	TkcPos.sort_by(d.gogos, "from")
+	for b in state.barlines:
+		d.barlines.append(b.duplicate())
+	TkcPos.sort_by(d.barlines, "pos")
+	for sec in state.sections:
+		d.sections.append(sec.duplicate())
+	d.sections.sort_custom(func(a, b): return a.from < b.from)
+	d._beats = PackedInt32Array()
+	d._xp_ok = false
+	d._touch()
+
+
+static func _replace_slice(d: TkcDoc, op: Dictionary) -> Dictionary:
+	var from_bar: int = op.from
+	var to_bar: int = op.to
+	var cur := _slice_state(d, from_bar, to_bar)
+	_apply_slice_state(d, op.state)
+	return _ok({"k": "replace_slice", "from": from_bar, "to": to_bar, "state": cur})
+
+
+static func _swap_runs(d: TkcDoc, op: Dictionary) -> Dictionary:
+	var a1: int = op.a1
+	var a2: int = op.a2
+	var b1: int = op.b1
+	var b2: int = op.b2
+	if a1 > b1:
+		var t1 := a1; var t2 := a2
+		a1 = b1; a2 = b2
+		b1 = t1; b2 = t2
+	if a1 == b1 and a2 == b2:
+		return _ok({"k": "swap_runs", "a1": a1, "a2": a2, "b1": b1, "b2": b2})
+	if a1 < 1 or a2 < a1 or a2 >= TkcPos.BAR_CAP or b1 < 1 or b2 < b1 or b2 >= TkcPos.BAR_CAP:
+		return _no("bars run from 1 to %d" % (TkcPos.BAR_CAP - 1))
+	if a2 >= b1:
+		return _no("the bar runs overlap: bars %d-%d and %d-%d" % [a1, a2, b1, b2])
+	if d.end_bar != null and b2 > d.end_bar:
+		return _no("bars run past the end at bar %d" % d.end_bar)
+
+	var n_a := a2 - a1 + 1
+	var n_b := b2 - b1 + 1
+	var n_c := b1 - a2 - 1
+	var c1 := a2 + 1
+	var c2 := b1 - 1
+
+	var crosses := func(f: int, t: int, r1: int, r2: int) -> bool:
+		return maxi(f, r1) <= mini(t, r2) and (f < r1 or t > r2)
+
+	for n in d.notes:
+		if n.kind >= 4:
+			var nf: int = n.pos.x
+			var nt: int = n.end.x
+			if crosses.call(nf, nt, a1, a2):
+				return _no("the roll at %s ends in bar %d, outside the moved bars (%d-%d)" % [
+					TkcPos.text(n.pos), n.end.x, a1, a2])
+			if crosses.call(nf, nt, b1, b2):
+				return _no("the roll at %s ends in bar %d, outside the moved bars (%d-%d)" % [
+					TkcPos.text(n.pos), n.end.x, b1, b2])
+			if n_a != n_b and n_c > 0 and crosses.call(nf, nt, c1, c2):
+				return _no("the roll at %s ends in bar %d, outside the moved bars" % [TkcPos.text(n.pos), n.end.x])
+
+	var err := TkcCheck.Err.new()
+	err.lines = false
+	var beats := d.beats_table()
+	for p in d.patterns:
+		for at in p.uses:
+			var temp: Array = []
+			TkcCheck.expand_use(p, at, beats, temp, 0, err)
+			var max_b: int = at.x
+			for en in temp:
+				var ex: int = en.end.x if en.kind >= 4 else en.pos.x
+				max_b = maxi(max_b, maxi(en.pos.x, ex))
+			if crosses.call(at.x, max_b, a1, a2):
+				return _no("pattern %s (used at %s) spills past bar %d: cannot move across its boundary" % [
+					p.name, TkcPos.text(at), a2])
+			if crosses.call(at.x, max_b, b1, b2):
+				return _no("pattern %s (used at %s) spills past bar %d: cannot move across its boundary" % [
+					p.name, TkcPos.text(at), b2])
+			if n_a != n_b and n_c > 0 and crosses.call(at.x, max_b, c1, c2):
+				return _no("pattern %s (used at %s) spills past bar %d: cannot move across its boundary" % [
+					p.name, TkcPos.text(at), c2])
+
+	for i in d.scrolls.size():
+		var s: Dictionary = d.scrolls[i]
+		if s.has("curve") and i + 1 < d.scrolls.size():
+			var p1: int = s.pos.x
+			var p2: int = d.scrolls[i + 1].pos.x
+			var cross_a: bool = crosses.call(p1, p2, a1, a2)
+			var cross_b: bool = crosses.call(p1, p2, b1, b2)
+			var cross_c: bool = n_a != n_b and n_c > 0 and crosses.call(p1, p2, c1, c2)
+			if cross_a or cross_b or cross_c:
+				return _no("the eased scroll at %s runs to %s across the edge of the moved bars: make it a step, or move both keys" % [
+					TkcPos.text(s.pos), TkcPos.text(d.scrolls[i + 1].pos)])
+
+
+
+	var map_bar := func(k: int) -> int:
+		if k >= a1 and k <= a2:
+			return a1 + n_b + n_c + (k - a1)
+		elif k >= c1 and k <= c2:
+			return a1 + n_b + (k - c1)
+		elif k >= b1 and k <= b2:
+			return a1 + (k - b1)
+		return k
+
+	var src_bar := func(k_prime: int) -> int:
+		if k_prime >= a1 and k_prime < a1 + n_b:
+			return b1 + (k_prime - a1)
+		elif k_prime >= a1 + n_b and k_prime < a1 + n_b + n_c:
+			return c1 + (k_prime - (a1 + n_b))
+		elif k_prime >= a1 + n_b + n_c and k_prime <= b2:
+			return a1 + (k_prime - (a1 + n_b + n_c))
+		return k_prime
+
+	var old_m := {}
+	for bar in range(a1, b2 + 2):
+		if bar < TkcPos.BAR_CAP:
+			old_m[bar] = d.meter_at(bar)
+	for t in d.tempos:
+		if t.pos.x >= a1 and t.pos.x <= b2:
+			var s_b: int = src_bar.call(t.pos.x)
+			var nm: Vector2i = old_m[s_b]
+			if t.pos.y >= nm.x:
+				return _no("tempo at %s would be past the end of bar %d (%d beats)" % [
+					TkcPos.text(t.pos), t.pos.x, nm.x])
+
+	var saved := _slice_state(d, a1, b2)
+
+	var new_m := {}
+	for bar in range(a1, b2 + 1):
+		var s_b: int = src_bar.call(bar)
+		new_m[bar] = old_m[s_b]
+	if b2 + 1 < TkcPos.BAR_CAP:
+		new_m[b2 + 1] = old_m[b2 + 1]
+
+	var mi := 0
+	while mi < d.meters.size():
+		if d.meters[mi].bar >= a1 and d.meters[mi].bar <= mini(b2 + 1, TkcPos.BAR_CAP - 1):
+			d.meters.remove_at(mi)
+		else:
+			mi += 1
+
+	var prev_meter := Vector2i(4, 4)
+	if a1 > 1:
+		prev_meter = d.meter_at(a1 - 1)
+	for bar in range(a1, b2 + 1):
+		var cur_m: Vector2i = new_m[bar]
+		if cur_m != prev_meter:
+			d.meters.append({"bar": bar, "num": cur_m.x, "den": cur_m.y})
+			prev_meter = cur_m
+	if b2 + 1 < TkcPos.BAR_CAP:
+		var cur_m: Vector2i = new_m[b2 + 1]
+		if cur_m != prev_meter:
+			d.meters.append({"bar": b2 + 1, "num": cur_m.x, "den": cur_m.y})
+
+	d.meters.sort_custom(func(x, y): return x.bar < y.bar)
+
+	for n in d.notes:
+		if n.pos.x >= a1 and n.pos.x <= b2:
+			var dest_x: int = map_bar.call(n.pos.x)
+			var shift: int = dest_x - n.pos.x
+			n.pos = Vector4i(dest_x, n.pos.y, n.pos.z, n.pos.w)
+			if n.kind >= 4:
+				n.end = Vector4i(n.end.x + shift, n.end.y, n.end.z, n.end.w)
+	TkcPos.sort_by(d.notes, "pos")
+
+	for p in d.patterns:
+		for ui in p.uses.size():
+			if p.uses[ui].x >= a1 and p.uses[ui].x <= b2:
+				p.uses[ui] = Vector4i(map_bar.call(p.uses[ui].x), p.uses[ui].y, p.uses[ui].z, p.uses[ui].w)
+		p.uses.sort_custom(func(x, y): return TkcPos.cmp(x, y) < 0)
+
+	for s in d.scrolls:
+		if s.pos.x >= a1 and s.pos.x <= b2:
+			s.pos = Vector4i(map_bar.call(s.pos.x), s.pos.y, s.pos.z, s.pos.w)
+	TkcPos.sort_by(d.scrolls, "pos")
+
+	for b in d.barlines:
+		if b.pos.x >= a1 and b.pos.x <= b2:
+			b.pos = Vector4i(map_bar.call(b.pos.x), 0, 0, 1)
+	TkcPos.sort_by(d.barlines, "pos")
+
+
+
+	d._beats = PackedInt32Array()
+	d._xp_ok = false
+	d._touch()
+	var why := d.structure_why()
+	if why == "" and d.audio_samples != null and d.rate > 0:
+		var dur := float(d.audio_samples) / float(d.rate)
+		for n in d.notes:
+			if d.time_of(n.pos) > dur:
+				why = "the note at %s is after the audio's end" % TkcPos.text(n.pos)
+				break
+			if n.kind >= 4 and d.time_of(n.end) > dur:
+				why = "the roll at %s ends after the audio's end" % TkcPos.text(n.pos)
+				break
+	if why != "":
+		_apply_slice_state(d, saved)
+		return _no(why)
+
+	return _ok({"k": "replace_slice", "from": a1, "to": b2, "state": saved})
+
+
+static func _copy_bars(d: TkcDoc, op: Dictionary) -> Dictionary:
+	var from_bar: int = op.src_from
+	var to_bar: int = op.src_to
+	var dst: int = op.dst
+	var src_slice: Dictionary = op.src_slice
+	var span := to_bar - from_bar + 1
+	var dst_end := dst + span - 1
+	var shift := dst - from_bar
+
+	if dst < 1 or dst_end >= TkcPos.BAR_CAP:
+		return _no("bars run from 1 to %d" % (TkcPos.BAR_CAP - 1))
+	if d.end_bar != null and dst_end > d.end_bar:
+		return _no("the bars would run past the end at bar %d" % d.end_bar)
+
+	var dst_slice := _slice_state(d, dst, dst_end)
+
+	# Read source meters
+	var src_m := {}
+	for b in range(from_bar, to_bar + 1):
+		var m := Vector2i(4, 4)
+		for e in src_slice.meters:
+			if e.bar > b:
+				break
+			m = Vector2i(e.num, e.den)
+		src_m[b] = m
+
+	var old_after_dst := d.meter_at(dst_end + 1) if dst_end + 1 < TkcPos.BAR_CAP else Vector2i(4, 4)
+
+	# Remove destination items
+	var i := 0
+	while i < d.notes.size():
+		if d.notes[i].pos.x >= dst and d.notes[i].pos.x <= dst_end:
+			d.notes.remove_at(i)
+		else:
+			i += 1
+	for p in d.patterns:
+		var k := 0
+		while k < p.uses.size():
+			if p.uses[k].x >= dst and p.uses[k].x <= dst_end:
+				p.uses.remove_at(k)
+			else:
+				k += 1
+	var j := 0
+	while j < d.scrolls.size():
+		if d.scrolls[j].pos.x >= dst and d.scrolls[j].pos.x <= dst_end:
+			d.scrolls.remove_at(j)
+		else:
+			j += 1
+	var m_idx := 0
+	while m_idx < d.gogos.size():
+		var gf: int = d.gogos[m_idx].from.x
+		var gt: int = d.gogos[m_idx].to.x if (d.gogos[m_idx].to.y > 0 or d.gogos[m_idx].to.z > 0) else d.gogos[m_idx].to.x - 1
+		if gf >= dst and gt <= dst_end:
+			d.gogos.remove_at(m_idx)
+		else:
+			m_idx += 1
+	var l := 0
+	while l < d.barlines.size():
+		if d.barlines[l].pos.x >= dst and d.barlines[l].pos.x <= dst_end:
+			d.barlines.remove_at(l)
+		else:
+			l += 1
+	var s_idx := 0
+	while s_idx < d.sections.size():
+		if d.sections[s_idx].from >= dst and d.sections[s_idx].from <= dst_end:
+			d.sections.remove_at(s_idx)
+		else:
+			s_idx += 1
+
+	# Update meters for [dst, dst_end]
+	var mi := 0
+	while mi < d.meters.size():
+		if d.meters[mi].bar >= dst and d.meters[mi].bar <= mini(dst_end + 1, TkcPos.BAR_CAP - 1):
+			d.meters.remove_at(mi)
+		else:
+			mi += 1
+
+	var prev_m := d.meter_at(dst - 1) if dst > 1 else Vector2i(4, 4)
+	for bar in range(dst, dst_end + 1):
+		var s_bar := from_bar + (bar - dst)
+		var cur_m: Vector2i = src_m[s_bar]
+		if cur_m != prev_m:
+			d.meters.append({"bar": bar, "num": cur_m.x, "den": cur_m.y})
+			prev_m = cur_m
+	if dst_end + 1 < TkcPos.BAR_CAP:
+		if old_after_dst != prev_m:
+			d.meters.append({"bar": dst_end + 1, "num": old_after_dst.x, "den": old_after_dst.y})
+
+	d.meters.sort_custom(func(x, y): return x.bar < y.bar)
+
+	# Insert shifted items from src_slice
+	for n in src_slice.notes:
+		var q := Vector4i(n.pos.x + shift, n.pos.y, n.pos.z, n.pos.w)
+		var e := Vector4i(n.end.x + shift, n.end.y, n.end.z, n.end.w) if n.kind >= 4 else TkcPos.NONE
+		d.notes.append(TkcDoc.note(q, n.kind, e, n.hits))
+	TkcPos.sort_by(d.notes, "pos")
+
+	for pname in src_slice.uses:
+		var p = d.pattern_named(pname)
+		if p != null:
+			for at in src_slice.uses[pname]:
+				p.uses.append(Vector4i(at.x + shift, at.y, at.z, at.w))
+			p.uses.sort_custom(func(x, y): return TkcPos.cmp(x, y) < 0)
+
+	for s in src_slice.scrolls:
+		var item: Dictionary = s.duplicate(true)
+		item.pos = Vector4i(s.pos.x + shift, s.pos.y, s.pos.z, s.pos.w)
+		d.scrolls.append(item)
+	TkcPos.sort_by(d.scrolls, "pos")
+
+	for b in src_slice.barlines:
+		d.barlines.append({"pos": Vector4i(b.pos.x + shift, 0, 0, 1), "on": b.on})
+	TkcPos.sort_by(d.barlines, "pos")
+
+	for g in src_slice.gogos:
+		var n_from := Vector4i(g.from.x + shift, g.from.y, g.from.z, g.from.w)
+		var n_to := Vector4i(g.to.x + shift, g.to.y, g.to.z, g.to.w)
+		var overlaps := false
+		for ex in d.gogos:
+			if TkcPos.cmp(ex.to, n_from) > 0 and TkcPos.cmp(ex.from, n_to) < 0:
+				overlaps = true
+				break
+		if not overlaps:
+			d.gogos.append({"from": n_from, "to": n_to})
+	TkcPos.sort_by(d.gogos, "from")
+
+	for sec in src_slice.sections:
+		var n_from: int = sec.from + shift
+		var n_to: int = sec.to + shift
+		var overlaps := false
+		for ex in d.sections:
+			if ex.to >= n_from and ex.from <= n_to:
+				overlaps = true
+				break
+		if not overlaps:
+			d.sections.append({"label": sec.label, "from": n_from, "to": n_to})
+	d.sections.sort_custom(func(x, y): return x.from < y.from)
+
+	d._beats = PackedInt32Array()
+	d._xp_ok = false
+	d._touch()
+
+	var why := d.structure_why()
+	if why == "" and d.audio_samples != null and d.rate > 0:
+		var dur := float(d.audio_samples) / float(d.rate)
+		for n in d.notes:
+			if d.time_of(n.pos) > dur:
+				why = "the note at %s is after the audio's end" % TkcPos.text(n.pos)
+				break
+			if n.kind >= 4 and d.time_of(n.end) > dur:
+				why = "the roll at %s ends after the audio's end" % TkcPos.text(n.pos)
+				break
+	if why != "":
+		_apply_slice_state(d, dst_slice)
+		return _no(why)
+
+	return _ok({"k": "replace_slice", "from": dst, "to": dst_end, "state": dst_slice})
