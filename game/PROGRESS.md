@@ -114,19 +114,22 @@ built and merged, on every mail:
 - Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
   low/medium, new features beyond the modes, layering, rule changes.
 Order of cards (who is free takes the next):
-  1. modes-frame (worker-1) + audio-decode (worker-2) + sections-model
-     (worker-3) [running]
-  2. timing-mode (worker-1, after modes-frame AND audio-decode): waveform in
+  1. modes-frame DONE (9c3c518); audio-decode (worker-2) + sections-model
+     (worker-3, fixing: sections/go-go stay in a swap) [running];
+     blueprint-mode (worker-1) [running]
+  2. timing-mode (worker-2, it knows TaikoAudio; after audio-decode).
+     TIMING's strip shows only tempo changes (today it still shows the
+     speed graph, meters, go-go: remove them there): waveform in
      the rows from TaikoAudio.peaks, head row above bar 1, zoom to sample
      dots (~100 samples at the deepest), drag bar-1 line / beat lines to set
      offset (snapped to samples) and BPM, hit markers (TaikoAudio.onsets)
      with snap (a key frees), drift graph, suggest (faint, ACCEPT), slow
      click track, tempo changes. Mockups maker_mode_1_*.
-  3. sections-mode (worker-2, after modes-frame AND sections-model): bar
+  3. sections-mode (worker-3, it knows the model; after sections-model): bar
      blocks sized by meter, section + go-go bands, swap by drag, copy with
      everything (Alt), multi-select, meter inspector, partial last bar from
      the audio's end. Mockups maker_mode_3_*.
-  4. blueprint-mode (worker-3, after modes-frame): pattern alone in its lane
+  4. blueprint-mode (worker-1) [running]: pattern alone in its lane
      with its own snaps, play alone at the song's tempo, where-used list
      (click = jump in NOTES), edit there (all uses follow), rename/delete;
      NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
@@ -136,10 +139,7 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- modes-frame (worker-1): the maker's mode frame (approved mockups,
-  reports/mockups/maker_mode_*.png): plain rectangles, mode bar F1-F4/Tab,
-  mode line with the transport, today's tools sorted into the four modes,
-  hooks for the waveform, head row, bar blocks and BLUEPRINT mode.
+- blueprint-mode (worker-1): BLUEPRINT mode per its mockup.
 - audio-decode (worker-2): stb_vorbis + dr_mp3 + dr_wav in the bridge (the
   human OKed, 2026-11-06); TaikoAudio: open/samples/peaks pyramid/onsets,
   off the frame; contract in engine/godot/CONTRACT.md.
