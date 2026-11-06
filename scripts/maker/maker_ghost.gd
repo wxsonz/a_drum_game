@@ -37,8 +37,6 @@ static func label(cv: MakerCanvas) -> String:
 		if c.copy:
 			return "COPY OF %s AT %s  ·  PLAIN NOTES" % [str(c.name).to_upper(), TkcPos.text(cv.cur_pos)]
 		return "%s AT %s  ·  LINKED USE  ·  ALT: COPY" % [str(c.name).to_upper(), TkcPos.text(cv.cur_pos)]
-	if cv.editing != "" and cv.cur_zone == null and d.is_empty():
-		return "%s  ·  NOT INSIDE A USE OF %s" % [TkcPos.text(cv.cur_pos), cv.editing.to_upper()]
 	if not d.is_empty() and d.kind == "span":
 		var word := "BALLOON" if cv.tool == "balloon" else ("BIG ROLL" if cv.shift else "ROLL")
 		var s := "%s  %s → %s" % [word, TkcPos.text(d.a), TkcPos.text(d.b)]
@@ -74,7 +72,7 @@ static func _brush(ci: Control, cv: MakerCanvas) -> void:
 			continue
 		var big: bool = c.kind == TkcCheck.KIND_DON_BIG or c.kind == TkcCheck.KIND_KA_BIG
 		var rad := minf(cv.note_r * (1.45 if big else 1.0), room)
-		var bad: bool = c.why != "" or (cv.editing != "" and cv.cur_zone == null)
+		var bad: bool = c.why != ""
 		var col := Color(Palette.PRINT_GREY, 0.55) if bad else Color(_color_of(c.kind), 0.58)
 		ci.draw_circle(xy, rad, col, true, -1.0, true)
 		ci.draw_arc(xy, rad, 0.0, TAU, 28, Color(paper, 0.85), 1.6 if rad >= 6.0 else 1.0, true)

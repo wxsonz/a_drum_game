@@ -92,9 +92,7 @@ func _draw() -> void:
 		draw_rect(Rect2(from_x, top, w - from_x, cv.rh), Color(ink, 0.6))
 		if xe > 0.0:
 			draw_line(Vector2(xe, top), Vector2(xe, bot), Color(paper, 0.5), 1.0)
-	# 4b. blueprints: the rest of the chart dims while one is edited; each use is a tinted band
-	if cv.editing != "":
-		draw_rect(Rect2(-mg, lane_top, w + mg, bot - lane_top), Color(ink, 0.5))
+	# 4b. blueprints: each use is a tinted band under its notes, its name tape over them
 	MakerUses.bands(self, cv, r, q0, px, w, lane_top, bot)
 	# 5. the ruler: bar numbers and the timing marks
 	var tint := Color(paper, 0.78)
@@ -127,7 +125,7 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 	var doc := g.doc
 	for n in in_row:
 		var qs: float = g.q_of_pos(n.pos)
-		var a := 0.3 if (cv.editing != "" and n.get("src", "") != cv.editing) else 1.0  # dimmed while a blueprint is edited
+		var a := 1.0
 		if n.kind >= TkcCheck.KIND_ROLL:
 			var qt: float = g.q_of_pos(n.end)
 			var xa := clampf((qs - q0) * px, 0.0, w)
