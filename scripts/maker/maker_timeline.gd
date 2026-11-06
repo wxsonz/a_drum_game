@@ -27,9 +27,7 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 		return
 	var g := cv.grid
 	var doc := g.doc
-	var q0 := g.row_q0(r)
-	var px := cv.px_q
-	var w := g.row_span(r) * px
+	var w := cv.row_w(r)
 	var top := t.strip_top()
 	var mg := MakerCanvas.MARGIN
 	var paper := Palette.PRINT_PAPER
@@ -45,7 +43,7 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 		ci.draw_rect(Rect2(-mg, top + t.gy0() - 6.0, w + mg, t.gy1() - t.gy0() + 12.0), Color(0, 0, 0, 0.22))
 	var bars := PackedVector2Array()
 	for bar in range(g.row_first_bar(r), g.row_last_bar(r) + 1):
-		var x := (g.bar_q[bar] - q0) * px
+		var x := cv.bx_of_q(g.bar_q[bar], r)
 		bars.append(Vector2(x, top))
 		bars.append(Vector2(x, top + sh))
 	bars.append(Vector2(w, top))
@@ -98,14 +96,15 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 			UI.text(ci, it.text, Vector2(rc4.position.x + 6.0, rc4.position.y + 12.0), 10, text_col, UI.CAPS)
 	# 5. the speed graph
 	if part.graph:
-		_graph(ci, cv, t, r, items, q0, px, w, top)
+		_graph(ci, cv, t, r, items, w, top)
 
 
-static func _graph(ci: CanvasItem, cv: MakerCanvas, t: MakerTime, r: int, items: Array, q0: float, px: float, w: float, top: float) -> void:
+static func _graph(ci: CanvasItem, cv: MakerCanvas, t: MakerTime, r: int, items: Array, w: float, top: float) -> void:
 	var paper := Palette.PRINT_PAPER
 	var ink := Palette.PRINT_INK
 	var hero := cv.hero
 	var doc := cv.grid.doc
+	var q0 := cv.grid.row_q0(r)
 	# the line: sampled, with a jump at each step key
 	var xs: Array = []
 	var step := maxf(2.0, w / 900.0)
@@ -121,7 +120,7 @@ static func _graph(ci: CanvasItem, cv: MakerCanvas, t: MakerTime, r: int, items:
 	xs.sort()
 	var pts := PackedVector2Array()
 	for xv in xs:
-		pts.append(Vector2(xv, top + t.y_of_speed(t.speed_at_q(q0 + float(xv) / px))))
+		pts.append(Vector2(xv, top + t.y_of_speed(t.speed_at_q(q0 + cv.col_of_bx(float(xv), r)))))
 	if pts.size() >= 2:
 		ci.draw_polyline(pts, Color(hero, 0.35), 5.0, true)
 		ci.draw_polyline(pts, hero, 2.0, true)
@@ -130,7 +129,7 @@ static func _graph(ci: CanvasItem, cv: MakerCanvas, t: MakerTime, r: int, items:
 		if it.kind == "h1" or it.kind == "h2":
 			var k: int = it.idx + (0 if it.kind == "h1" else 1)
 			var s: Dictionary = doc.scrolls[k]
-			var ax := (t.key_q(k) - q0) * px
+			var ax := cv.bx_of_q(t.key_q(k), r)
 			var ay := top + t.y_of_speed(s.x)
 			var seg := _clip_x(Vector2(ax, ay), Vector2(it.x, it.y), -MakerCanvas.MARGIN, w)
 			if not seg.is_empty():

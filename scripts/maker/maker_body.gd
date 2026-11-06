@@ -3,9 +3,10 @@ extends Control
 ## The rest of one row of the canvas: the paper with its bars, beats and snap lines, the bar numbers
 ## and timing marks in the ruler band, go-go time, and the notes (a roll or balloon is a bar that
 ## runs on into the next row if it does). Its left edge is the row's first bar and it is as wide as
-## the row's bars at the canvas's zoom, so at zoom it is wider than the screen: the canvas moves it
-## under a clip to pan every row together, and redraws it only when the chart, the snap, the zoom or
-## the row it shows changes. Notes are as big as the room to their neighbours lets them be.
+## the lane at the canvas's zoom (every row spans the lane, the canvas's row_w), so at zoom it is
+## wider than the screen: the canvas moves it under a clip to pan every row together, and redraws
+## it only when the chart, the snap, the zoom or the row it shows changes. Notes are as big as the
+## room to their neighbours lets them be.
 ## Metrics and data come from the MakerCanvas that owns it.
 
 var cv: MakerCanvas
@@ -34,8 +35,7 @@ func _draw() -> void:
 	var bot := top + cv.rh
 	var lane_top := top + cv.ruler_h
 	var q0 := g.row_q0(r)
-	var px := cv.px_q  # px per quarter note: the same for every row
-	var w := g.row_span(r) * px
+	var w := cv.row_w(r)  # the lane's full width at the zoom in hand
 	var first := g.row_first_bar(r)
 	var last := g.row_last_bar(r)
 	var lean := UI.SLANT * cv.rh
@@ -47,13 +47,13 @@ func _draw() -> void:
 	draw_rect(Rect2(-mg, top, w + cv.pad_r + mg, bot - top), Palette.PRINT_PLATE)
 	draw_rect(Rect2(-mg, lane_top, w + mg, bot - lane_top), Color(0, 0, 0, 0.22))
 	# 1b. the lane's background (TIMING's waveform draws here; empty until that card lands)
-	_paint_lane_bg(r, q0, px, w, lane_top, bot)
+	_paint_lane_bg(r, w, lane_top, bot)
 	# 2. go-go time (a bar thing: SECTIONS and TIMING show it, NOTES does not)
 	for gg in (doc.gogos if cv.time != null and cv.time.parts().gogo else []):
 		var a: float = g.q_of_pos(gg.from)
 		var b: float = g.q_of_pos(gg.to)
-		var xa := clampf((a - q0) * px, 0.0, w)
-		var xb := clampf((b - q0) * px, 0.0, w)
+		var xa := clampf(cv.bx_of_q(a, r), 0.0, w)
+		var xb := clampf(cv.bx_of_q(b, r), 0.0, w)
 		if xb > xa:
 			draw_rect(Rect2(xa, top, xb - xa, cv.rh), Color(MakerLook.GOGO, 0.16))
 	# 3. the lines: bars, beats, snap
@@ -66,7 +66,7 @@ func _draw() -> void:
 		var bl := 4.0 / float(g.bar_den[bar])
 		for i in g.beats(bar):
 			var qb := bq + float(i) * bl
-			var x := (qb - q0) * px
+			var x := cv.bx_of_q(qb, r)
 			if i == 0:
 				bars.append(Vector2(x, top))
 				bars.append(Vector2(x, bot))
@@ -75,7 +75,7 @@ func _draw() -> void:
 				beat_l.append(Vector2(x, bot))
 			if snap > 1:
 				for j in range(1, snap):
-					var xs := x + float(j) / float(snap) * bl * px
+					var xs := cv.bx_of_q(qb + float(j) / float(snap) * bl, r)
 					snap_l.append(Vector2(xs, lane_top))
 					snap_l.append(Vector2(xs, bot))
 	bars.append(Vector2(w, top))
@@ -86,21 +86,21 @@ func _draw() -> void:
 	draw_multiline(beat_l, Color(paper, 0.42), 1.0)
 	draw_multiline(bars, Color(paper, 0.95), 2.0)
 	# 4. past the end of the audio
-	var xe := (g.q_of_t(g.audio_len) - q0) * px
+	var xe := cv.bx_of_q(g.q_of_t(g.audio_len), r)
 	if xe < w:
 		var from_x := maxf(xe, 0.0)
 		draw_rect(Rect2(from_x, top, w - from_x, cv.rh), Color(ink, 0.6))
 		if xe > 0.0:
 			draw_line(Vector2(xe, top), Vector2(xe, bot), Color(paper, 0.5), 1.0)
 	# 4b. blueprints: each use is a tinted band under its notes, its name tape over them
-	MakerUses.bands(self, cv, r, q0, px, w, lane_top, bot)
+	MakerUses.bands(self, cv, r, q0, w, lane_top, bot)
 	# 5. the ruler: bar numbers and the timing marks
 	var tint := Color(paper, 0.78)
 	for bar in range(first, last + 1):
-		UI.text(self, str(bar), Vector2((g.bar_q[bar] - q0) * px + 5.0, top + cv.ruler_h - 6.0), UI.LABEL, tint, UI.CAPS)
+		UI.text(self, str(bar), Vector2(cv.bx_of_q(g.bar_q[bar], r) + 5.0, top + cv.ruler_h - 6.0), UI.LABEL, tint, UI.CAPS)
 	# (tempo, meter and scroll changes are in the timing strip under the paper)
 	# 6. the notes
-	_notes(r, q0, px, w, lane_top, bot)
+	_notes(r, q0, w, lane_top, bot)
 	# 7. the timing strip under the paper
 	MakerTimeline.paint(self, cv, r)
 
@@ -108,15 +108,15 @@ func _draw() -> void:
 ## The lane's background, over the row's paper and under its bar grid, in this body's own
 ## coordinates: TIMING's waveform (MakerWave), from the peaks at the zoom's level. Nothing in the
 ## other modes (the lane is a plain dark band there).
-func _paint_lane_bg(r: int, q0: float, px: float, w: float, lane_top: float, bot: float) -> void:
+func _paint_lane_bg(r: int, w: float, lane_top: float, bot: float) -> void:
 	if cv.mode != "timing" or cv.wave == null:
 		return
-	cv.wave.paint_lane(self, cv, r, q0, px, w, lane_top, bot)
+	cv.wave.paint_lane(self, cv, r, w, lane_top, bot)
 
 
 ## the notes of the row: rolls and balloons first, then the hits, each hit as big as the room to
 ## its neighbours allows
-func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float) -> void:
+func _notes(r: int, q0: float, w: float, lane_top: float, bot: float) -> void:
 	var g := cv.grid
 	var paper := Palette.PRINT_PAPER
 	var ink := Palette.PRINT_INK
@@ -131,15 +131,15 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 		var a := 1.0
 		if n.kind >= TkcCheck.KIND_ROLL:
 			var qt: float = g.q_of_pos(n.end)
-			var xa := clampf((qs - q0) * px, 0.0, w)
-			var xb := clampf((qt - q0) * px, 0.0, w)
+			var xa := clampf(cv.bx_of_q(qs, r), 0.0, w)
+			var xb := clampf(cv.bx_of_q(qt, r), 0.0, w)
 			var body := MakerLook.BALLOON if n.kind == TkcCheck.KIND_BALLOON else MakerLook.ROLL
 			var half := rr * (1.25 if n.kind == TkcCheck.KIND_ROLL_BIG else 0.85)
 			if xb > xa:
 				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(body, 0.85 * a))
 				draw_rect(Rect2(xa, cy - half, xb - xa, half * 2.0), Color(ink, 0.9 * a), false, 1.5)
-			if qs >= q0 and (qs - q0) * px <= w:
-				var xs := (qs - q0) * px
+			if qs >= q0 and cv.bx_of_q(qs, r) <= w:
+				var xs := cv.bx_of_q(qs, r)
 				draw_circle(Vector2(xs, cy), half + 2.0, Color(body, a), true, -1.0, true)
 				draw_arc(Vector2(xs, cy), half + 2.0, 0.0, TAU, 28, Color(paper, a), 2.0, true)
 				if n.kind == TkcCheck.KIND_BALLOON:
@@ -147,9 +147,9 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 				if speeds:
 					_speed_tag(xs, cy + half + 17.0, doc.scroll_at(n.pos), INF)
 			continue
-		if qs < q0 - 1e-9 or (qs - q0) * px > w + 1.0:
+		if qs < q0 - 1e-9 or cv.bx_of_q(qs, r) > w + 1.0:
 			continue
-		heads.append([n, (qs - q0) * px, a])
+		heads.append([n, cv.bx_of_q(qs, r), a])
 	for k in heads.size():
 		var n: Dictionary = heads[k][0]
 		var xs: float = heads[k][1]

@@ -15,7 +15,7 @@ static var _bubble_box: StyleBoxFlat
 
 # ---------- in a row's body ----------
 
-static func bands(ci: CanvasItem, cv: MakerCanvas, r: int, q0: float, px: float, w: float, lane_top: float, bot: float) -> void:
+static func bands(ci: CanvasItem, cv: MakerCanvas, r: int, q0: float, w: float, lane_top: float, bot: float) -> void:
 	if r >= cv.row_uses.size():
 		return
 	var g := cv.grid
@@ -28,8 +28,8 @@ static func bands(ci: CanvasItem, cv: MakerCanvas, r: int, q0: float, px: float,
 		if c.is_empty():
 			continue
 		var tint := MakerLook.tint(u.pi)
-		var xa := clampf(float(c[0]) * px, -mg + 3.0, w + 4.0)
-		var xb := clampf(float(c[1]) * px, -mg + 3.0, w + 4.0)
+		var xa := clampf(float(c[0]), -mg + 3.0, w + 4.0)
+		var xb := clampf(float(c[1]), -mg + 3.0, w + 4.0)
 		ci.draw_rect(Rect2(xa, top, xb - xa, h), Color(tint, 0.2))
 		ci.draw_line(Vector2(xa, top), Vector2(xb, top), Color(tint, 0.8), 2.0)
 		ci.draw_line(Vector2(xa, top + h), Vector2(xb, top + h), Color(tint, 0.8), 2.0)
@@ -65,7 +65,7 @@ static func paint(ci: CanvasItem, cv: MakerCanvas) -> void:
 ## the name tape at a use's start, on the lane's upper edge, left where a note's width puts the band's edge
 static func _tape(ci: CanvasItem, cv: MakerCanvas, u: Dictionary, r: int) -> void:
 	var tint := MakerLook.tint(u.pi)
-	var x := cv.col_x(cv.grid.col_of_pos(u.at, r)) - cv.note_r - 5.0
+	var x := cv.col_x(cv.grid.col_of_pos(u.at, r), r) - cv.note_r - 5.0
 	var y := cv._row_y(float(r)) + cv.ruler_h + 5.0
 	var label := UI.fit(str(u.name).to_upper(), 150.0, 10, UI.CAPS)
 	var w := UI.tw(label, 10, UI.CAPS) + 16.0
@@ -84,7 +84,7 @@ static func _bubble(ci: CanvasItem, cv: MakerCanvas, u: Dictionary, r: int) -> v
 	var tint := MakerLook.tint(u.pi)
 	var label := "…  " + UI.fit(str(u.name), 150.0, 11, UI.BOLD)
 	var w := UI.tw(label, 11, UI.BOLD) + 30.0
-	var x := maxf(cv.col_x(0.0), cv.gutter + 2.0) + 4.0
+	var x := maxf(cv.col_x(0.0, r), cv.gutter + 2.0) + 4.0
 	var y := cv._row_y(float(r)) + cv.ruler_h + 3.0
 	if x > cv.size.x:
 		return
@@ -120,6 +120,6 @@ static func _selected(ci: CanvasItem, cv: MakerCanvas, first: int, last: int) ->
 			if c.is_empty():
 				continue
 			var top := cv._row_y(float(r)) + cv.ruler_h + 1.0
-			var rect := Rect2(cv.col_x(float(c[0])), top, cv.col_x(float(c[1])) - cv.col_x(float(c[0])), cv.rh - cv.ruler_h - 2.0)
+			var rect := Rect2(cv.bx_x(float(c[0]), r), top, cv.bx_x(float(c[1]), r) - cv.bx_x(float(c[0]), r), cv.rh - cv.ruler_h - 2.0)
 			ci.draw_rect(rect, Color(Palette.PRINT_INK, 0.9), false, 5.0)
 			ci.draw_rect(rect, cv.hero, false, 2.5)

@@ -5,8 +5,8 @@ extends RefCounted
 ## (`layout`), what is under a point (`hit`), and what a press, a drag, a click or a right click does.
 ## Drawing is MakerTimeline's. Every change is a TkcEdit command: a drag is one undo step (live_*).
 ##
-## Coordinates: an item's `rect` is in its row's BODY coordinates (x = quarter notes from the row's first
-## bar times px_q, y from the top of the row), the same as MakerBody draws in; `to_canvas` moves it.
+## Coordinates: an item's `rect` is in its row's BODY coordinates (x = the canvas's bx_of_q, y
+## from the top of the row), the same as MakerBody draws in; `to_canvas` moves it.
 ##
 ## The strip asks the screen for what it cannot do itself, with signals: a typed value (`ask_value`), a
 ## menu (`ask_menu`) and a line to say (`say`).
@@ -175,8 +175,7 @@ func layout(r: int) -> Array:
 	var doc := g.doc
 	var items: Array = []
 	var q0 := g.row_q0(r)
-	var px := cv.px_q
-	var w := g.row_span(r) * px
+	var w := cv.row_w(r)
 	var first := g.row_first_bar(r)
 	var last := g.row_last_bar(r)
 	var p0 := Vector4i(first, 0, 0, 1)
@@ -187,8 +186,8 @@ func layout(r: int) -> Array:
 	for s in (doc.sections if part.sections else []):
 		if s.to < first or s.from > last:
 			continue
-		var xa := (g.bar_q[maxi(s.from, first)] - q0) * px
-		var xb := (g.bar_q[mini(s.to, last) + 1] - q0) * px
+		var xa := cv.bx_of_q(g.bar_q[maxi(s.from, first)], r)
+		var xb := cv.bx_of_q(g.bar_q[mini(s.to, last) + 1], r)
 		var rc := Rect2(xa, top + MakerTimeline.SEC_Y, xb - xa, MakerTimeline.SEC_H)
 		items.append({"kind": "section", "row": r, "rect": rc, "from": s.from, "to": s.to, "label": s.label, "head": s.from >= first})
 		if s.to <= last:
@@ -199,8 +198,8 @@ func layout(r: int) -> Array:
 			continue
 		var a: float = g.q_of_pos(gg.from)
 		var b: float = g.q_of_pos(gg.to)
-		var xa := clampf((a - q0) * px, 0.0, w)
-		var xb := clampf((b - q0) * px, 0.0, w)
+		var xa := clampf(cv.bx_of_q(a, r), 0.0, w)
+		var xb := clampf(cv.bx_of_q(b, r), 0.0, w)
 		var y := top + MakerTimeline.GOGO_Y
 		items.append({"kind": "gogo", "row": r, "rect": Rect2(xa, y, maxf(xb - xa, 1.0), MakerTimeline.GOGO_H), "from": gg.from, "to": gg.to})
 		if TkcPos.cmp(gg.from, p0) >= 0:
@@ -214,19 +213,19 @@ func layout(r: int) -> Array:
 		var i1 := TkcPos.lower_bound(doc.tempos, "pos", p1)
 		for i in range(i0, i1):
 			var t: Dictionary = doc.tempos[i]
-			flags.append({"kind": "tempo", "x": (g.q_of_pos(t.pos) - q0) * px, "pos": t.pos, "bpm": t.bpm, "order": 0,
+			flags.append({"kind": "tempo", "x": cv.bx_of_q(g.q_of_pos(t.pos), r), "pos": t.pos, "bpm": t.bpm, "order": 0,
 				"text": "%s BPM" % TkcDoc.fmt_decimal(t.bpm)})
 	if part.meter:
 		for m in doc.meters:
 			if m.bar >= first and m.bar <= last:
-				flags.append({"kind": "meter", "x": (g.bar_q[m.bar] - q0) * px, "bar": m.bar, "num": m.num, "den": m.den, "order": 1,
+				flags.append({"kind": "meter", "x": cv.bx_of_q(g.bar_q[m.bar], r), "bar": m.bar, "num": m.num, "den": m.den, "order": 1,
 					"text": "%d/%d" % [m.num, m.den]})
 	if part.barline:
 		var b0 := TkcPos.lower_bound(doc.barlines, "pos", p0)
 		var b1 := TkcPos.lower_bound(doc.barlines, "pos", p1)
 		for i in range(b0, b1):
 			var bl: Dictionary = doc.barlines[i]
-			flags.append({"kind": "barline", "x": (g.bar_q[bl.pos.x] - q0) * px, "bar": bl.pos.x, "on": bl.on, "order": 2,
+			flags.append({"kind": "barline", "x": cv.bx_of_q(g.bar_q[bl.pos.x], r), "bar": bl.pos.x, "on": bl.on, "order": 2,
 				"text": "BARLINE ON" if bl.on else "BARLINE OFF"})
 	flags.sort_custom(func(a, b): return a.x < b.x or (a.x == b.x and a.order < b.order))
 	var next_x := -1e9
@@ -245,7 +244,7 @@ func layout(r: int) -> Array:
 	var k := maxi(k0, 0)
 	while part.graph and k < doc.scrolls.size() and _kq[k] <= k_end + 1e-9:
 		var s: Dictionary = doc.scrolls[k]
-		var xk := (_kq[k] - q0) * px
+		var xk := cv.bx_of_q(_kq[k], r)
 		if _kq[k] >= q0 - 1e-9 and (TkcPos.cmp(s.pos, p1) < 0):
 			var yk := top + y_of_speed(s.x)
 			keys.append({"kind": "key", "row": r, "idx": k, "pos": s.pos, "x": xk, "y": yk, "speed": s.x, "rect": Rect2(xk - 7.0, yk - 7.0, 14.0, 14.0)})
@@ -254,9 +253,9 @@ func layout(r: int) -> Array:
 			var qa := _kq[k]
 			var qb := _kq[k + 1]
 			for h in 2:
-				var hx := (qa + (qb - qa) * float(s.curve[h * 2])) - q0
+				var hq := qa + (qb - qa) * float(s.curve[h * 2])
 				var sp: float = s.x + (nx.x - s.x) * float(s.curve[h * 2 + 1])
-				var hxp := hx * px
+				var hxp := cv.bx_of_q(hq, r)
 				if hxp >= -4.0 and hxp <= w + 4.0:
 					var hy := top + y_of_speed(sp)
 					handles.append({"kind": "h1" if h == 0 else "h2", "row": r, "idx": k, "pos": s.pos, "pos_b": nx.pos, "x": hxp, "y": hy,
@@ -297,7 +296,7 @@ func hit(p: Vector2) -> Dictionary:
 	if ly < top or ly > top + strip_h():
 		return {}
 	var lx := p.x - cv.gutter - (MakerCanvas.MARGIN - cv.pan_q * cv.px_q)
-	if lx < -MakerCanvas.MARGIN or lx > cv.grid.row_span(r) * cv.px_q + 4.0:
+	if lx < -MakerCanvas.MARGIN or lx > cv.row_w(r) + 4.0:
 		return {}
 	var items := layout(r)
 	var pt := Vector2(lx, ly)
@@ -334,7 +333,7 @@ func hit(p: Vector2) -> Dictionary:
 
 ## is a graph point (strip item "none") within a few pixels of the line?
 func near_line(h: Dictionary) -> bool:
-	var q: float = cv.grid.row_q0(h.row) + h.lx / cv.px_q
+	var q: float = cv.grid.row_q0(h.row) + cv.col_of_bx(h.lx, h.row)
 	var y := strip_top() + y_of_speed(speed_at_q(q))
 	return absf(h.ly - y) <= 10.0
 
@@ -342,19 +341,19 @@ func near_line(h: Dictionary) -> bool:
 ## the exact position a pointer is at (the snapped place in the row under it)
 func pos_at(p: Vector2) -> Vector4i:
 	var r := clampi(floori(cv.scroll + (p.y - cv.head_h) / cv.row_h), 0, cv.grid.nrows - 1)
-	return cv.grid.snap_at(r, cv.pan_q + (p.x - cv.gutter - MakerCanvas.MARGIN) / cv.px_q, cv.snap)
+	return cv.grid.snap_at(r, cv.x_col(p.x, r), cv.snap)
 
 
 func bar_at(p: Vector2) -> int:
 	var r := clampi(floori(cv.scroll + (p.y - cv.head_h) / cv.row_h), 0, cv.grid.nrows - 1)
-	var col := clampf(cv.pan_q + (p.x - cv.gutter - MakerCanvas.MARGIN) / cv.px_q, 0.0, cv.grid.row_span(r) - 0.001)
+	var col := clampf(cv.x_col(p.x, r), 0.0, cv.grid.row_span(r) - 0.001)
 	return clampi(cv.grid.bar_of_q(cv.grid.row_q0(r) + col), cv.grid.row_first_bar(r), cv.grid.row_last_bar(r))
 
 
 ## quarter notes from bar 1 at a pointer (in the row under it)
 func q_at(p: Vector2) -> float:
 	var r := clampi(floori(cv.scroll + (p.y - cv.head_h) / cv.row_h), 0, cv.grid.nrows - 1)
-	var col := clampf(cv.pan_q + (p.x - cv.gutter - MakerCanvas.MARGIN) / cv.px_q, 0.0, cv.grid.row_span(r))
+	var col := clampf(cv.x_col(p.x, r), 0.0, cv.grid.row_span(r))
 	return cv.grid.row_q0(r) + col
 
 

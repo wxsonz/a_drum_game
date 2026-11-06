@@ -210,9 +210,10 @@ func samples_per_px(g: MakerGrid, q: float, px_q: float) -> float:
 # ---------- the lane ----------
 
 ## A row's lane background: the waveform of the audio the row's bars cover, in the body's
-## coordinates (`w` px wide, the lane between `top` and `bot`). Nothing when no song is open.
-func paint_lane(ci: CanvasItem, cv: MakerCanvas, r: int, q0: float, px_q: float, w: float,
-		top: float, bot: float) -> void:
+## coordinates (`w` px wide, the lane between `top` and `bot`), on the row's own x scale (the
+## canvas's bx_of_q: musical length in the other modes, time in TIMING). Nothing when no song is
+## open.
+func paint_lane(ci: CanvasItem, cv: MakerCanvas, r: int, w: float, top: float, bot: float) -> void:
 	if state == "decoding":
 		UI.text(ci, "DECODING… %s" % path.get_file(), Vector2(8.0, (top + bot) * 0.5 + 4.0), UI.SMALL,
 			Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
@@ -220,18 +221,22 @@ func paint_lane(ci: CanvasItem, cv: MakerCanvas, r: int, q0: float, px_q: float,
 	if not ready():
 		return
 	# the visible part of the lane, in the body's own x (the body starts at column q0)
-	var x0 := maxf(cv.pan_q * px_q - MakerCanvas.MARGIN, 0.0)
+	var x0 := maxf(cv.pan_q * cv.px_q - MakerCanvas.MARGIN, 0.0)
 	var x1 := minf(x0 + (cv.size.x - cv.gutter) + MakerCanvas.MARGIN, w)
 	if x1 <= x0:
 		return
-	paint_span(ci, cv.grid, q0, 0.0, px_q, x0, x1, top, bot, hold_offset, true)
+	var q0 := cv.grid.row_q0(r)
+	var fwd := func(q: float) -> float: return cv.bx_of_q(q, r)
+	var inv := func(x: float) -> float: return q0 + cv.col_of_bx(x, r)
+	paint_span(ci, cv.grid, fwd, inv, x0, x1, top, bot, hold_offset, true)
 
 
-## The waveform between x `x0` and `x1`, drawn over `[top, bot]`. The x axis is the chart's own: the
-## column at x is `q0 + (x - bx0) / px_q`, where `bx0` is the body x of column `q0` (0 inside a row,
-## the lane's left edge for the head row). `off` overrides the chart's offset (a drag freezes it);
-## `ruler` draws the sample numbers under it when the window is narrow enough to name samples.
-func paint_span(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0: float, x1: float,
+## The waveform between x `x0` and `x1`, drawn over `[top, bot]`. `fwd` maps a place (quarter notes
+## from bar 1) to x and `inv` is its inverse: the row's own scale (the musical modes stretch the
+## quarters, TIMING the time — the waveform's own axis), the head row's window, or bar 1's. `off`
+## overrides the chart's offset (a drag freezes it); `ruler` draws the sample numbers under it when
+## the window is narrow enough to name samples.
+func paint_span(ci: CanvasItem, g: MakerGrid, fwd: Callable, inv: Callable, x0: float, x1: float,
 		top: float, bot: float, off := -1, ruler := false) -> void:
 	if not ready():
 		return
@@ -239,26 +244,26 @@ func paint_span(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float
 	var mid := (top + bot) * 0.5
 	var hs := (bot - top) * 0.46 / maxf(peak, 0.02)
 	var npx := maxi(int(ceil(x1 - x0)), 1)
-	var sa := sample_at_q(g, q0 + (x0 - bx0) / px_q, off)
-	var sb := sample_at_q(g, q0 + (x1 - bx0) / px_q, off)
+	var sa := sample_at_q(g, float(inv.call(x0)), off)
+	var sb := sample_at_q(g, float(inv.call(x1)), off)
 	var s_first := maxf(minf(sa, sb), 0.0)
 	var s_last := maxf(maxf(sa, sb), 0.0)
 	var spp := absf(sb - sa) / float(npx)
 	# 1. one dot per sample, joined, when the lane spans only a few samples a pixel
 	if absf(sb - sa) < RULER_UNDER:
-		_dots(ci, g, q0, bx0, px_q, x0, x1, mid, hs, off)
+		_dots(ci, g, fwd, inv, x0, x1, mid, hs, off)
 	else:
-		_columns(ci, g, q0, bx0, px_q, x0, x1, mid, hs, spp, s_first, s_last, off)
+		_columns(ci, g, inv, x0, x1, mid, hs, spp, s_first, s_last, off)
 	if ruler and absf(sb - sa) < RULER_UNDER:
-		_ruler(ci, g, q0, bx0, px_q, x0, x1, bot, off, paper)
+		_ruler(ci, g, fwd, inv, x0, x1, bot, off, paper)
 	# 2. the lane's ends: where the audio starts, and where it stops
 	var s_end := float(length)
 	if s_first > 0.0 and s_first < s_end:
-		var xx := _x_of_sample(g, q0, bx0, px_q, s_first, off)
+		var xx := _x_of_sample(g, fwd, s_first, off)
 		if xx >= x0 - 1.0 and xx <= x1 + 1.0:
 			ci.draw_line(Vector2(xx, top), Vector2(xx, bot), Color(paper, 0.45), 1.0)
 	if s_last >= s_end - 1.0:
-		var xe := _x_of_sample(g, q0, bx0, px_q, s_end, off)
+		var xe := _x_of_sample(g, fwd, s_end, off)
 		if xe >= x0 - 2.0 and xe <= x1 + 2.0:
 			var from_x := maxf(xe, x0)
 			ci.draw_rect(Rect2(from_x, top, maxf(x1 - from_x, 0.0), bot - top), Color(0, 0, 0, 0.35))
@@ -266,7 +271,7 @@ func paint_span(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float
 
 ## min/max pairs per pixel column: one peaks() call for the visible range, at the level the zoom
 ## needs (a pair is about a pixel).
-func _columns(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0: float, x1: float,
+func _columns(ci: CanvasItem, g: MakerGrid, inv: Callable, x0: float, x1: float,
 		mid: float, hs: float, spp: float, s_first: float, s_last: float, off: int) -> void:
 	var level := clampi(int(floor(log(maxf(spp, 1.0)) / log(2.0))) - 1, 0, maxi(_top, 0))
 	var pairs := PackedFloat32Array()
@@ -289,8 +294,8 @@ func _columns(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, 
 	var npx := maxi(int(ceil(x1 - x0)), 1)
 	for i in npx:
 		var x := x0 + float(i)
-		var sa := sample_at_q(g, q0 + (x - bx0) / px_q, off)
-		var sb := sample_at_q(g, q0 + (x + 1.0 - bx0) / px_q, off)
+		var sa := sample_at_q(g, float(inv.call(x)), off)
+		var sb := sample_at_q(g, float(inv.call(x + 1.0)), off)
 		if sb <= 0.0 or sa >= float(length):
 			continue
 		sa = maxf(sa, 0.0)
@@ -314,10 +319,10 @@ func _columns(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, 
 
 
 ## The exact samples, one dot each, joined: what the deepest zoom shows.
-func _dots(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0: float, x1: float,
+func _dots(ci: CanvasItem, g: MakerGrid, fwd: Callable, inv: Callable, x0: float, x1: float,
 		mid: float, hs: float, off: int) -> void:
-	var sa := sample_at_q(g, q0 + (x0 - bx0) / px_q, off)
-	var sb := sample_at_q(g, q0 + (x1 - bx0) / px_q, off)
+	var sa := sample_at_q(g, float(inv.call(x0)), off)
+	var sb := sample_at_q(g, float(inv.call(x1)), off)
 	if sb < 0.0 or sa > float(length):
 		return
 	var from := maxi(int(floor(minf(sa, sb))) - 1, 0)
@@ -329,7 +334,7 @@ func _dots(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0:
 	var paper := Palette.PRINT_PAPER
 	var pts := PackedVector2Array()
 	for i in s.size():
-		var x := _x_of_sample(g, q0, bx0, px_q, float(from + i), off)
+		var x := _x_of_sample(g, fwd, float(from + i), off)
 		if x < x0 - 2.0 or x > x1 + 2.0:
 			continue
 		pts.append(Vector2(x, mid - float(s[i]) * hs))
@@ -340,10 +345,10 @@ func _dots(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0:
 
 
 ## A number every so many samples under the lane, and a tick at each.
-func _ruler(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0: float, x1: float,
+func _ruler(ci: CanvasItem, g: MakerGrid, fwd: Callable, inv: Callable, x0: float, x1: float,
 		bot: float, off: int, paper: Color) -> void:
-	var sa := sample_at_q(g, q0 + (x0 - bx0) / px_q, off)
-	var sb := sample_at_q(g, q0 + (x1 - bx0) / px_q, off)
+	var sa := sample_at_q(g, float(inv.call(x0)), off)
+	var sb := sample_at_q(g, float(inv.call(x1)), off)
 	var span := absf(sb - sa)
 	if span < 1.0:
 		return
@@ -361,7 +366,7 @@ func _ruler(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0
 	var guard := 0
 	while s <= maxf(sa, sb) and guard < 400:
 		guard += 1
-		var x := _x_of_sample(g, q0, bx0, px_q, s, off)
+		var x := _x_of_sample(g, fwd, s, off)
 		if x >= x0 - 1.0 and x <= x1 + 1.0:
 			ci.draw_line(Vector2(x, bot - 7.0), Vector2(x, bot), Color(paper, 0.5), 1.0)
 			var label := UI.grouped(int(s))
@@ -370,13 +375,12 @@ func _ruler(ci: CanvasItem, g: MakerGrid, q0: float, bx0: float, px_q: float, x0
 		s += step
 
 
-## the body x of a sample inside a span drawn from x0 to x1 (the chart's own time is not linear in
-## x when a tempo change sits inside the span, so `q_of_t` does the work)
-func _x_of_sample(g: MakerGrid, q0: float, bx0: float, px_q: float, s: float, off: int) -> float:
+## the body x of a sample on a span's mapping (`fwd`): its chart time through q_of_t
+func _x_of_sample(g: MakerGrid, fwd: Callable, s: float, off: int) -> float:
 	var o: int = g.doc.offset if off < 0 else off
 	var t := s / float(g.doc.rate) - float(o) / float(g.doc.rate)  # chart seconds
 	var q := g.q_of_t(t + float(g.doc.offset) / float(g.doc.rate))
-	return bx0 + (q - q0) * px_q
+	return float(fwd.call(q))
 
 
 # ---------- the head row ----------
@@ -398,10 +402,14 @@ func paint_head(ci: CanvasItem, cv: MakerCanvas, top: float, bot: float, off := 
 	var grey := Palette.PRINT_GREY
 	var o: int = g.doc.offset if off < 0 else off
 	# the head row is its own window: column 0 (bar 1) is the lane's right end, and the lane reaches
-	# back a row's worth of bars to the left
+	# back a row's worth of bars to the left. Its scale is the canvas's reference (px_q); before bar 1
+	# there is one tempo, so that is time-linear too.
 	var bx0 := cv.head_right()
+	var pxh := cv.px_q
+	var fwd := func(q: float) -> float: return bx0 + q * pxh
+	var inv := func(x: float) -> float: return (x - bx0) / pxh
 	var xb := bx0  # bar 1's line
-	var x0 := maxf(bx0 - MakerCanvas.HEAD_SPAN * cv.px_q, cv.gutter + MakerCanvas.MARGIN)
+	var x0 := maxf(bx0 - MakerCanvas.HEAD_SPAN * pxh, cv.gutter + MakerCanvas.MARGIN)
 	var x1 := minf(xb, cv.size.x)
 	# 1. the lane's plate, and its dark face
 	ci.draw_rect(Rect2(cv.gutter + MakerCanvas.MARGIN - 16.0, top, maxf(x1 - cv.gutter, 8.0) + 24.0, bot - top),
@@ -412,7 +420,7 @@ func paint_head(ci: CanvasItem, cv: MakerCanvas, top: float, bot: float, off := 
 		return
 	# 2. the audio before bar 1, and the silence before the song
 	var before := sample_at_q(g, 0.0, o)  # the sample bar 1 sits at
-	var xa := _x_of_sample(g, 0.0, bx0, cv.px_q, 0.0, o)
+	var xa := _x_of_sample(g, fwd, 0.0, o)
 	if xa > x0:
 		ci.draw_rect(Rect2(x0, top + 3.0, minf(xa, x1) - x0, bot - top - 6.0), Color(ink, 0.6))
 		if xa <= x1:
@@ -423,10 +431,10 @@ func paint_head(ci: CanvasItem, cv: MakerCanvas, top: float, bot: float, off := 
 			if xa - x0 >= 80.0:
 				UI.text(ci, "AUDIO 0.000", Vector2(maxf(xa - 6.0, x0 + 40.0), top + 13.0), 8,
 					Color(paper, 0.6), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	paint_span(ci, g, 0.0, bx0, cv.px_q, x0, x1, top + 5.0, bot - 5.0, o, false)
+	paint_span(ci, g, fwd, inv, x0, x1, top + 5.0, bot - 5.0, o, false)
 	# 3. the onsets there, as small ticks at the lane's foot
 	for s in onsets:
-		var x := _x_of_sample(g, 0.0, bx0, cv.px_q, float(s), o)
+		var x := _x_of_sample(g, fwd, float(s), o)
 		if x < x0 or x > x1:
 			continue
 		ci.draw_line(Vector2(x, bot - 12.0), Vector2(x, bot - 5.0), Color(paper, 0.8), 1.0)
@@ -451,7 +459,7 @@ func paint_head(ci: CanvasItem, cv: MakerCanvas, top: float, bot: float, off := 
 	if first_note >= 0.0:
 		var hit := nearest_onset_before(before, 0.15 * float(rate))
 		if hit >= 0.0:
-			var hx := _x_of_sample(g, 0.0, bx0, cv.px_q, float(hit), o)
+			var hx := _x_of_sample(g, fwd, float(hit), o)
 			if hx >= x0 and hx <= x1 and absf(float(hit) - float(before)) < 0.5 * float(rate):
 				var ms := int(round((float(hit) - float(before)) * 1000.0 / float(rate)))
 				if absi(ms) >= 2:
@@ -483,6 +491,6 @@ func _first_note_sample(g: MakerGrid, off: int) -> float:
 func handle_x(cv: MakerCanvas) -> float:
 	if cv.head_h <= 0.0:
 		return NAN
-	return cv.col_x(0.0)
+	return cv.head_right()
 
 

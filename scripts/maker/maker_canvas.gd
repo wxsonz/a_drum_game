@@ -5,11 +5,13 @@ extends Control
 ## row is drawn again only when its data changes); the playhead, the cursor, the brush's ghost and the
 ## tap card are painted every frame on one MakerLayer over them.
 ##
-## Zoom: every row is stretched along the time axis at once (ZOOMS, 1x .. 8x of what fits the
-## screen), so rows get wider than the screen and all pan sideways together by one offset `pan_q`
-## (quarter notes from each row's first bar): bar columns stay lined up from row to row. Notes keep
-## their size. Panning moves the bodies under a clip, it redraws nothing; zooming redraws each row
-## once. The zoom keeps the column under the mouse where it was.
+## Zoom: every row spans the lane's full width whatever its bars add up to, and the zoom stretches
+## every row along its time axis at once (ZOOMS, 1x .. 8x of what fits the screen), so rows get
+## wider than the screen and all pan sideways together by one offset `pan_q`, in the reference
+## scale `px_q` (the widest row's, and the head row's): at the same pan every row shows the same
+## fraction of itself. Notes keep their size. Panning moves the bodies under a clip, it redraws
+## nothing; zooming redraws each row once. The zoom keeps the reference column under the mouse
+## where it was.
 ##
 ## Mouse: the cursor follows the mouse and shows the snapped position under it. The wheel scrolls
 ## rows, Shift+wheel pans, Ctrl+wheel steps the snap, Alt+wheel the zoom. A click on a row's ruler
@@ -94,8 +96,9 @@ var notes_ok := true  ## the mode's brush, rolls and selection: off in SECTIONS 
 var drag: Dictionary = {}  ## the drag in hand: {kind: "hold" | "span" | "select" | "ruler", a, b, px}
 var zoom_i := 0
 var zoom := 1.0
-var px_q := 29.0  ## px per quarter note, the same for every row
-var pan_q := 0.0  ## the column at the left edge, quarter notes from a row's first bar
+var px_q := 29.0  ## px per quarter note of the REFERENCE row (the widest, and the head row's):
+## the pan and the zoom maths run in it. A row's own scale comes from row_px / row_px_s below.
+var pan_q := 0.0  ## the column at the left edge, in the reference scale
 var pan_target := 0.0
 
 # the metrics every row reads
@@ -222,7 +225,7 @@ func _set_scale() -> void:
 	pan_target = clampf(pan_target, _min_pan(), _max_pan())
 
 
-## quarter notes the rows show at a time
+## quarter notes of the reference row (the widest) the rows show at a time
 func view_q() -> float:
 	return grid_w / px_q
 
@@ -411,7 +414,7 @@ func _place() -> void:
 		row.show_row(r if row.visible else -1)
 		if row.visible:
 			var lean := UI.SLANT * rh
-			body.size = Vector2(grid.row_span(r) * px_q + pad_r + lean + 4.0, row_h)
+			body.size = Vector2(row_w(r) + pad_r + lean + 4.0, row_h)
 		body.position = Vector2(MARGIN - pan_q * px_q, y)
 		body.show_row(r if row.visible else -1)
 
@@ -492,9 +495,70 @@ func head_right() -> float:
 	return gutter + MARGIN + grid_w
 
 
-## the x of a column (quarter notes from a row's first bar) at the current zoom and pan
-func col_x(col: float) -> float:
-	return gutter + MARGIN + (col - pan_q) * px_q
+## The scale: every row spans the lane's full width (grid_w at 1x, times the zoom), whatever its
+## bars add up to — no dead area at a row's end. NOTES (and BLUEPRINT's uses, SECTIONS) stretch the
+## row's musical length, so a beat is the same width along a row; TIMING stretches the row's TIME
+## (the waveform's axis), so a tempo change inside a row bends the beat widths but the samples stay
+## put. `px_q` stays the reference scale (the widest row's, and the head row's).
+
+## the width of a row's body (px at the zoom in hand)
+func row_w(r: int) -> float:
+	return grid_w * zoom
+
+
+## px per quarter note in row r (the musical modes: the row's bars over the lane)
+func row_px(r: int) -> float:
+	return row_w(r) / maxf(grid.row_span(r), 1e-6)
+
+
+## the chart seconds row r's bars span (TIMING's scale)
+func row_time(r: int) -> float:
+	return grid.chart_s(grid.row_q0(r) + grid.row_span(r)) - grid.chart_s(grid.row_q0(r))
+
+
+## px per chart second in row r (TIMING)
+func row_px_s(r: int) -> float:
+	return row_w(r) / maxf(row_time(r), 1e-9)
+
+
+## body-local x of column `col` (quarter notes from row r's first bar)
+func bx_of_col(col: float, r: int) -> float:
+	if mode == "timing":
+		return (grid.chart_s(grid.row_q0(r) + col) - grid.chart_s(grid.row_q0(r))) * row_px_s(r)
+	return col * row_px(r)
+
+
+## body-local x of a place q (quarter notes from bar 1) in row r
+func bx_of_q(q: float, r: int) -> float:
+	return bx_of_col(q - grid.row_q0(r), r)
+
+
+## the column (quarter notes from the row's first bar) at body-local x in row r
+func col_of_bx(x: float, r: int) -> float:
+	if mode == "timing":
+		var t := grid.chart_s(grid.row_q0(r)) + x / row_px_s(r)
+		return grid.q_of_t(t + float(grid.doc.offset) / float(grid.doc.rate)) - grid.row_q0(r)
+	return x / row_px(r)
+
+
+## the x (canvas coordinates) of a column in row r at the current zoom and pan
+func col_x(col: float, r: int) -> float:
+	return gutter + MARGIN + bx_of_col(col, r) - pan_q * px_q
+
+
+## the column at canvas x in row r (raw: it may sit outside the row)
+func x_col(x: float, r: int) -> float:
+	return col_of_bx(x - gutter - MARGIN + pan_q * px_q, r)
+
+
+## the body-local x a canvas x is at in row r
+func bx_at(x: float, r: int) -> float:
+	return x - col_x(0.0, r)
+
+
+## the canvas x of a body-local x in row r
+func bx_x(x: float, r: int) -> float:
+	return col_x(0.0, r) + x
 
 
 ## where a position is drawn (x, the y of its row's middle); NAN when it is not on screen
@@ -503,7 +567,7 @@ func xy_of(p: Vector4i) -> Vector2:
 	var y := row_cy(r)
 	if y < -row_h or y > size.y + row_h:
 		return Vector2(NAN, NAN)
-	var x := col_x(grid.col_of_pos(p, r))
+	var x := col_x(grid.col_of_pos(p, r), r)
 	if x < gutter - 40.0 or x > size.x + 40.0:
 		return Vector2(NAN, NAN)
 	return Vector2(x, y)
@@ -522,12 +586,12 @@ func note_at_point(p: Vector2) -> Variant:
 	var best_d := INF
 	for n in row_notes[cur_row]:
 		var qs: float = grid.q_of_pos(n.pos)
-		var x := col_x(qs - q0)
+		var x := col_x(qs - q0, cur_row)
 		var d := INF
 		if n.kind >= TkcCheck.KIND_ROLL:
 			var qt: float = grid.q_of_pos(n.end)
-			var xa := col_x(maxf(qs, q0) - q0)
-			var xb := col_x(minf(qt, q0 + span) - q0)
+			var xa := col_x(maxf(qs, q0) - q0, cur_row)
+			var xb := col_x(minf(qt, q0 + span) - q0, cur_row)
 			if p.x >= xa - 3.0 and p.x <= xb + 3.0:
 				d = 0.0 if p.x >= xa and p.x <= xb else 3.0
 		elif qs >= q0 - 1e-9 and qs < q0 + span - 1e-9:
@@ -653,7 +717,7 @@ func _head_press(event: InputEventMouseButton) -> bool:
 func _line_press(event: InputEventMouseButton) -> bool:
 	if _in_ruler(event.position) or cur_row < 0:
 		return false
-	var q := grid.row_q0(cur_row) + pan_q + (event.position.x - gutter - MARGIN) / px_q
+	var q := grid.row_q0(cur_row) + x_col(event.position.x, cur_row)
 	var line := _line_near(cur_row, q)
 	if is_nan(line):
 		return false
@@ -681,7 +745,9 @@ func _line_press(event: InputEventMouseButton) -> bool:
 	return true
 
 
-## The bar or beat line nearest quarter note `q` in row `r`, within LINE_GRAB px; NAN for none.
+## The bar or beat line nearest quarter note `q` in row `r`, within LINE_GRAB px of the row's own
+## scale (the distance is measured in x, not quarters — a row's px per quarter is its own); NAN for
+## none.
 func _line_near(r: int, q: float) -> float:
 	var best := NAN
 	var bd := INF
@@ -689,7 +755,7 @@ func _line_near(r: int, q: float) -> float:
 		var bl := 4.0 / float(grid.bar_den[bar])
 		for i in grid.beats(bar):
 			var qb := grid.bar_q[bar] + float(i) * bl
-			var d := absf(qb - q) * px_q
+			var d := absf(bx_of_q(qb, r) - bx_of_q(q, r))
 			if d <= LINE_GRAB and d < bd:
 				bd = d
 				best = qb
@@ -711,8 +777,8 @@ func _drag_timing(p: Vector2, alt: bool) -> void:
 		if drag.has("bx"):  # the head row: column 0 is its right end
 			col = (p.x - float(drag.bx)) / px_q
 			s = MakerWave.sample_at_q(grid, col, int(drag.off0))
-		else:  # bar 1's line inside a row: the rows' own pan
-			col = pan_q + (p.x - gutter - MARGIN) / px_q
+		else:  # bar 1's line inside a row: the row's own scale
+			col = x_col(p.x, int(drag.get("row", 0)))
 			var r: int = drag.get("row", 0)
 			s = MakerWave.sample_at_q(grid, grid.row_q0(r) + col, int(drag.off0))
 		drag.snap_ms = NAN
@@ -735,7 +801,7 @@ func _drag_timing(p: Vector2, alt: bool) -> void:
 		var cs0: float = drag.cs0
 		var off_s: float = drag.off_s
 		var r2: int = drag.row
-		var qp := grid.row_q0(r2) + pan_q + (p.x - gutter - MARGIN) / px_q
+		var qp := grid.row_q0(r2) + x_col(p.x, r2)
 		drag.qx = p.x
 		drag.snap_ms = NAN
 		if not alt and wave != null and wave.ready():
@@ -800,8 +866,15 @@ func _release(event: InputEventMouseButton) -> void:
 			if d.moved:
 				offset_drag.emit(int(d.get("v", 0)), "end")
 			elif wave != null:
-				var s := MakerWave.sample_at_q(grid, grid.row_q0(int(d.get("row", 0))) + pan_q
-					+ (event.position.x - gutter - MARGIN) / px_q, int(d.get("off0", 0)))
+				# the same mapping the drag drew with: the head row's own window, or the row's scale
+				var s: float
+				if d.has("bx"):
+					s = MakerWave.sample_at_q(grid, (event.position.x - float(d.bx)) / px_q,
+						int(d.get("off0", 0)))
+				else:
+					var rb: int = int(d.get("row", 0))
+					s = MakerWave.sample_at_q(grid, grid.row_q0(rb) + x_col(event.position.x, rb),
+						int(d.get("off0", 0)))
 				seek.emit(maxf(s / float(wave.rate), 0.0))
 		"beat":
 			if d.moved:
@@ -877,7 +950,7 @@ func _update_cursor(p: Vector2) -> void:
 		return
 	if ay - (float(r) - scroll) * row_h > row_gap * 0.5 + rh:  # under the paper: the timing strip, not a place for notes
 		return
-	var col := pan_q + (p.x - gutter - MARGIN) / px_q
+	var col := x_col(p.x, r)
 	if col < -0.15 or col > grid.row_span(r) + 0.15:
 		return
 	cur_row = r
@@ -957,17 +1030,17 @@ func in_selection(p: Vector4i) -> bool:
 		and TkcPos.cmp(p, hand.sel_a) >= 0 and TkcPos.cmp(p, hand.sel_b) <= 0
 
 
-## the place a use covers in a row, as columns (quarter notes from the row's first bar), with the
-## room a note's width needs at both ends: [from, to], or [] when it is not in the row
+## the place a use covers in a row, as body-local x with the room a note's width needs at both
+## ends: [from, to], or [] when it is not in the row
 func use_cols(u: Dictionary, r: int) -> Array:
-	var q0 := grid.row_q0(r)
 	var span := grid.row_span(r)
-	var qa := grid.q_of_pos(u.at) - q0
-	var qz := grid.q_of_pos(u.z) - q0
+	var qa := grid.q_of_pos(u.at) - grid.row_q0(r)
+	var qz := grid.q_of_pos(u.z) - grid.row_q0(r)
 	if qz < 0.0 or qa > span:
 		return []
-	var pad := (note_r + 5.0) / px_q
-	return [maxf(qa, 0.0) - (pad if qa >= 0.0 else 0.0), minf(qz, span) + (pad if qz <= span else 0.0)]
+	var pad := note_r + 5.0
+	return [bx_of_col(maxf(qa, 0.0), r) - (pad if qa >= 0.0 else 0.0),
+		bx_of_col(minf(qz, span), r) + (pad if qz <= span else 0.0)]
 
 
 ## the use under a point (the note's own use when `n` is a pattern note, else the topmost band
@@ -980,11 +1053,11 @@ func use_at_point(p: Vector2, n) -> Variant:
 	_update_cursor(p)
 	if cur_row < 0:
 		return null
-	var col := pan_q + (p.x - gutter - MARGIN) / px_q
+	var bx := bx_at(p.x, cur_row)
 	var found = null
 	for u in row_uses[cur_row]:
 		var c := use_cols(u, cur_row)
-		if not c.is_empty() and col >= c[0] and col <= c[1]:
+		if not c.is_empty() and bx >= c[0] and bx <= c[1]:
 			found = u
 	return found
 
@@ -1050,7 +1123,7 @@ func _paint_suggest(ci: Control) -> void:
 				var at := grid.locate(off + q * 60.0 / bpm)
 				if int(at.x) != r:  # the suggested beat lands in another row (or off the chart)
 					continue
-				var x := col_x(at.y)
+				var x := col_x(at.y, r)
 				if x < gutter or x > size.x:
 					continue
 				var yy := y + 3.0
@@ -1111,7 +1184,7 @@ func _paint(ci: Control) -> void:
 	# the cursor: a thin line down the row with the position beside it
 	if cur_row >= 0 and ghost_on:
 		var y := _row_y(float(cur_row))
-		var x := col_x(cur_col)
+		var x := col_x(cur_col, cur_row)
 		ci.draw_line(Vector2(x, y), Vector2(x, y + rh), Color(hero, 0.9), 2.0)
 		var label := UI.fit(MakerGhost.label(self), minf(size.x - gutter - 40.0, 520.0), UI.LABEL, UI.CAPS)
 		var lw := UI.tw(label, UI.LABEL, UI.CAPS) + 14.0
@@ -1123,7 +1196,7 @@ func _paint(ci: Control) -> void:
 	# the playhead: the hero, a bold line down the row it is in with a flag on top
 	var at := grid.locate(playhead_t)
 	var py := _row_y(at.x)
-	var px := col_x(at.y)
+	var px := col_x(at.y, int(at.x))
 	if py > -row_h and py < size.y and px > gutter - 8.0 and px < size.x + 8.0:
 		ci.draw_rect(Rect2(px - 1.5, py, 3.0, rh), hero)
 		ci.draw_colored_polygon(PackedVector2Array([Vector2(px - 7.0, py), Vector2(px + 7.0, py), Vector2(px, py + 10.0)]), hero)

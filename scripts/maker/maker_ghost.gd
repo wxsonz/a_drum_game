@@ -58,7 +58,8 @@ static func _brush(ci: Control, cv: MakerCanvas) -> void:
 	var cells := cv.brush.cells_for(cv.shift)
 	var laid := cv.hand.laid(cv.cur_pos, cv.snap, cells)
 	var bar := clampi(cv.cur_pos.x, 1, TkcPos.BAR_CAP - 1)
-	var cell_px := 4.0 / float(cv.grid.bar_den[bar]) / float(cv.snap) * cv.px_q
+	var cell_q := 4.0 / float(cv.grid.bar_den[bar]) / float(cv.snap)
+	var cell_px := cv.bx_of_col(cell_q, cv.cur_row)
 	var gap := INF  # cells between the nearest two notes: they may not overlap
 	for k in range(1, laid.size()):
 		gap = minf(gap, float(laid[k].i - laid[k - 1].i))
@@ -172,8 +173,8 @@ static func _bands(ci: Control, cv: MakerCanvas, a: Vector4i, b: Vector4i, draw:
 	for r in range(maxi(floori(cv.scroll) - 1, ra), mini(floori(cv.scroll) + cv.view_rows + 2, rb + 1)):
 		if r >= g.nrows:
 			break
-		var xa := cv.col_x(g.col_of_pos(a, r)) if r == ra else cv.col_x(0.0)
-		var xb := cv.col_x(g.col_of_pos(b, r)) if r == rb else cv.col_x(g.row_span(r))
+		var xa := cv.col_x(g.col_of_pos(a, r), r) if r == ra else cv.col_x(0.0, r)
+		var xb := cv.col_x(g.col_of_pos(b, r), r) if r == rb else cv.col_x(g.row_span(r), r)
 		var top := cv._row_y(float(r)) + cv.ruler_h
 		draw.call(Rect2(xa, top, xb - xa, cv.rh - cv.ruler_h))
 
