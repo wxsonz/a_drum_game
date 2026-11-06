@@ -105,10 +105,13 @@ func _draw() -> void:
 	MakerTimeline.paint(self, cv, r)
 
 
-## The lane's background, over the row's paper and under its bar grid: the TIMING waveform is drawn
-## here (its lane background), in this body's own coordinates. Empty until that card lands.
+## The lane's background, over the row's paper and under its bar grid, in this body's own
+## coordinates: TIMING's waveform (MakerWave), from the peaks at the zoom's level. Nothing in the
+## other modes (the lane is a plain dark band there).
 func _paint_lane_bg(r: int, q0: float, px: float, w: float, lane_top: float, bot: float) -> void:
-	pass
+	if cv.mode != "timing" or cv.wave == null:
+		return
+	cv.wave.paint_lane(self, cv, r, q0, px, w, lane_top, bot)
 
 
 ## the notes of the row: rolls and balloons first, then the hits, each hit as big as the room to
@@ -117,7 +120,7 @@ func _notes(r: int, q0: float, px: float, w: float, lane_top: float, bot: float)
 	var g := cv.grid
 	var paper := Palette.PRINT_PAPER
 	var ink := Palette.PRINT_INK
-	var rr: float = cv.note_r
+	var rr: float = cv.note_r * (0.66 if cv.mode == "timing" else 1.0)  # over the waveform: smaller
 	var cy := (lane_top + bot) * 0.5
 	var in_row: Array = cv.row_notes[r] if r < cv.row_notes.size() else []
 	var heads: Array = []  # [note, x, alpha] for every hit in this row, in order

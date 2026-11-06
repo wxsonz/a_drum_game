@@ -286,12 +286,13 @@ func _first_key_touching(q0: float) -> int:
 ## The strip item under a canvas point, or {kind: "none", track, row, lx, ly} for an empty place in a
 ## strip, or {} when the point is not in a strip.
 func hit(p: Vector2) -> Dictionary:
-	if cv.grid == null or p.x < cv.gutter or p.x > cv.size.x or p.y < 0.0 or p.y > cv.size.y:
+	if cv.grid == null or p.x < cv.gutter or p.x > cv.size.x or p.y < cv.head_h or p.y > cv.size.y:
 		return {}
-	var r := floori(cv.scroll + p.y / cv.row_h)
+	var ay := p.y - cv.head_h
+	var r := floori(cv.scroll + ay / cv.row_h)
 	if r < 0 or r >= cv.grid.nrows:
 		return {}
-	var ly := p.y - (float(r) - cv.scroll) * cv.row_h
+	var ly := ay - (float(r) - cv.scroll) * cv.row_h
 	var top := strip_top()
 	if ly < top or ly > top + strip_h():
 		return {}
@@ -340,19 +341,19 @@ func near_line(h: Dictionary) -> bool:
 
 ## the exact position a pointer is at (the snapped place in the row under it)
 func pos_at(p: Vector2) -> Vector4i:
-	var r := clampi(floori(cv.scroll + p.y / cv.row_h), 0, cv.grid.nrows - 1)
+	var r := clampi(floori(cv.scroll + (p.y - cv.head_h) / cv.row_h), 0, cv.grid.nrows - 1)
 	return cv.grid.snap_at(r, cv.pan_q + (p.x - cv.gutter - MakerCanvas.MARGIN) / cv.px_q, cv.snap)
 
 
 func bar_at(p: Vector2) -> int:
-	var r := clampi(floori(cv.scroll + p.y / cv.row_h), 0, cv.grid.nrows - 1)
+	var r := clampi(floori(cv.scroll + (p.y - cv.head_h) / cv.row_h), 0, cv.grid.nrows - 1)
 	var col := clampf(cv.pan_q + (p.x - cv.gutter - MakerCanvas.MARGIN) / cv.px_q, 0.0, cv.grid.row_span(r) - 0.001)
 	return clampi(cv.grid.bar_of_q(cv.grid.row_q0(r) + col), cv.grid.row_first_bar(r), cv.grid.row_last_bar(r))
 
 
 ## quarter notes from bar 1 at a pointer (in the row under it)
 func q_at(p: Vector2) -> float:
-	var r := clampi(floori(cv.scroll + p.y / cv.row_h), 0, cv.grid.nrows - 1)
+	var r := clampi(floori(cv.scroll + (p.y - cv.head_h) / cv.row_h), 0, cv.grid.nrows - 1)
 	var col := clampf(cv.pan_q + (p.x - cv.gutter - MakerCanvas.MARGIN) / cv.px_q, 0.0, cv.grid.row_span(r))
 	return cv.grid.row_q0(r) + col
 

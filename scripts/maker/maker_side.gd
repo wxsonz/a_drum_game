@@ -120,6 +120,9 @@ func _keys(y: float) -> void:
 
 # ---------- TIMING ----------
 
+## The mockup's panel: the tempo and the offset big and editable, TAP and METRO with the slow clicks,
+## where the tempo changes go (and the list of them), the suggestion (nothing changes until it is
+## accepted) and the drift lesson the helpers fill in.
 func _timing() -> void:
 	var x := _x0()
 	var wide := _wide()
@@ -150,30 +153,82 @@ func _timing() -> void:
 		var sw := (wide - 12.0) / 3.0
 		_btn("speed", s, Rect2(sx, y, sw, 18.0), label, is_equal_approx(float(info.get("speed", 1.0)), float(s) / 100.0), 9)
 		sx += sw + 6.0
-	y += 26.0
-	_btn("bar1", 0, Rect2(x, y, wide, 22.0), "SET BAR 1 HERE", false)
-	y += 32.0
-	# 4. where the tempo changes are
+	y += 34.0
+	# 4. the tempo changes, and where a new one goes
 	var ch: Array = info.get("tempo_changes", [])
-	_head("TEMPO CHANGES", y, "%d" % ch.size())
-	y += 14.0
+	_head("TEMPO CHANGES", y, "%d" % (ch.size() + 1))
+	y += 2.0
+	y += 16.0
+	var r0 := Rect2(x, y, wide, 16.0)
+	_hits.append([r0, "tempo", 0])
+	UI.text(self, "BAR 1", Vector2(x + 2.0, y + 11.0), 9, Palette.PRINT_PAPER, UI.CAPS)
+	UI.text(self, "%s BPM" % bpm, Vector2(x + wide - 2.0, y + 11.0), 9, Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+	y += 17.0
 	for i in ch.size():
 		var t: Dictionary = ch[i]
 		var r := Rect2(x, y, wide, 14.0)
-		if hover == "tempo" and hover_arg == i:
+		if hover == "tempo" and hover_arg == i + 1:
 			draw_rect(r, Color(Palette.PRINT_PAPER, 0.1))
-		_hits.append([r, "tempo", i])
+		_hits.append([r, "tempo", i + 1])
 		UI.text(self, "BAR %d" % int(t.bar), Vector2(x + 2.0, y + 10.0), 9, Palette.PRINT_PAPER, UI.CAPS)
 		UI.text(self, "%s BPM" % TkcDoc.fmt_decimal(t.bpm), Vector2(x + wide - 2.0, y + 10.0), 9,
 			Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += 15.0
-	y += 10.0
-	# 5. what the waveform card will bring here
-	var note := "DRIFT, THE SUGGESTION AND THE LANE'S WAVEFORM COME WITH THE WAVEFORM CARD"
-	for line in UI.wrap(note, wide, 9, UI.CAPS):
-		UI.text(self, line, Vector2(x, y), 9, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+	# the bar the cursor is on: where a tempo change would go
+	var add_label := "+ TEMPO AT BAR %d" % maxi(int(info.get("cur_bar", 0)), 1)
+	_btn("tempo_add", maxi(int(info.get("cur_bar", 0)), 1), Rect2(x, y + 3.0, wide, 18.0),
+		UI.fit(add_label, wide - 12.0, 9, UI.CAPS), false, 9)
+	y += 40.0
+	# 5. the suggestion (nothing changes until it is accepted)
+	_head("SUGGESTED", y)
+	y += 20.0
+	var sug: Dictionary = info.get("suggest", {})
+	if sug.is_empty():
+		for line in UI.wrap(str(info.get("helper_note", "WAITING FOR ITS PIECE")), wide - 4.0, 8, UI.CAPS):
+			UI.text(self, line, Vector2(x, y), 8, Color(Palette.PRINT_GREY, 0.65), UI.CAPS)
+			y += 11.0
 		y += 12.0
-	_keys(y + 8.0)
+	else:
+		var sv := "%.2f BPM" % float(sug.get("bpm", 0.0))
+		UI.text(self, sv, Vector2(x, y), 18, Color(Palette.PRINT_PAPER, 0.75), UI.NUM)
+		UI.text(self, "%.3f s" % float(sug.get("offset_s", 0.0)),
+			Vector2(x + UI.tw(sv, 18, UI.NUM) + 10.0, y), 11, Color(Palette.PRINT_GREY, 0.9), UI.NUM)
+		y += 8.0
+		_btn("accept", 0, Rect2(x, y, wide, 20.0), "ACCEPT", false, 10)
+		y += 24.0
+	# 6. the drift lesson
+	_head("DRIFT", y, "±250 ms")
+	y += 16.0
+	var lessons := [[[0.0, 0.0, 0.0, 0.0, 0.0], "ON ZERO: RIGHT"],
+		[[0.6, 0.6, 0.6, 0.6, 0.6], "FLAT: OFFSET"],
+		[[0.7, 0.45, 0.2, -0.05, -0.3], "SLOPE: BPM"]]
+	for row in lessons:
+		draw_rect(Rect2(x, y, 46.0, 13.0), Color(Palette.PRINT_PAPER, 0.05))
+		draw_rect(Rect2(x, y, 46.0, 13.0), Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
+		draw_line(Vector2(x, y + 6.5), Vector2(x + 46.0, y + 6.5), Color(Palette.PRINT_PAPER, 0.22), 1.0)
+		var pts := PackedVector2Array()
+		for k in 5:
+			pts.append(Vector2(x + 4.0 + k * 9.5, y + 6.5 - float(row[0][k]) * 5.0))
+		draw_polyline(pts, _hero(), 1.2, true)
+		UI.cut_text(self, row[1], x + 52.0, y + 10.0, wide - 52.0, 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+		y += 17.0
+	# 7. the zoom, and how deep it is
+	y += 9.0
+	_head("ZOOM", y, "NO LIMIT")
+	y += 14.0
+	UI.text(self, str(info.get("zoom_text", "1×")), Vector2(x, y + 12.0), 15, Palette.PRINT_PAPER, UI.NUM)
+	var span := float(info.get("smp_span", 0.0))
+	var depth := ("%s SMP" % UI.grouped(int(round(span)))) if span < 4000.0 else ""
+	UI.text(self, depth, Vector2(x + wide, y + 11.0), 9, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	y += 22.0
+	if str(info.get("wave_why", "")) != "":
+		for line in UI.wrap(str(info.get("wave_why", "")), wide, 8, UI.CAPS):
+			UI.text(self, line, Vector2(x, y), 8, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
+			y += 11.0
+	elif str(info.get("wave_state", "")) == "decoding":
+		UI.text(self, "DECODING THE SONG…", Vector2(x, y), 9, _hero(), UI.CAPS)
+		y += 12.0
+	_keys(y + 6.0)
 
 
 # ---------- NOTES ----------

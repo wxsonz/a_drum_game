@@ -42,12 +42,20 @@ signal carry_move(gpos: Vector2, alt: bool)  ## the pointer moved while somethin
 signal carry_drop(gpos: Vector2, alt: bool)
 signal carry_cancel
 signal view_moved  ## a middle-button pan moved the rows (the strip at the bottom follows)
+signal zoom_delta(factor: float, anchor_x: float)  ## TIMING's wheel: multiply the zoom, about this x
+signal offset_drag(samples: int, phase: String)  ## bar 1 dragged: "begin", "move", "end" (offset in samples)
+signal tempo_drag(pos: Vector4i, bpm: float, phase: String)  ## a beat line dragged: that span's BPM
 
 const VIEW_ROW_H := 112.0 + MakerTimeline.H + MakerTimeline.GAP  ## about how tall a row (paper and timing strip) wants to be, px at TIMING's strip
 const ZOOMS := [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]  ## the time axis stretched this many times
 const MARGIN := 16.0  ## px of paper left of each row's first bar, so a note on the downbeat is whole
 const DRAG_PX := 5.0  ## a Shift+press that moves further than this is a selection, not a click
 const PAPER_H := 112.0  ## a row's lane and its ruler, without the strip under it
+const HEAD_SPAN := 32.0  ## quarter notes the head row reaches back before bar 1 (8 bars)
+const HEAD_H := 66.0  ## the head row above row 1 in TIMING: the audio before bar 1, px
+const LINE_GRAB := 5.0  ## px either side of a bar or beat line that a press takes as that line
+const ZOOM_MAX := 400000.0  ## px per quarter note at the deepest zoom (~100 samples across the lane)
+const ZOOM_STEP := 1.35  ## the wheel's factor per notch in TIMING (without limit)
 
 var grid: MakerGrid
 var mode := "timing"  ## the mode in hand (MakerModes): which parts the strip has, and how tall it is
@@ -75,6 +83,7 @@ var time: MakerTime  ## the timing strips under the rows
 var grab := {}  ## a middle-button pan in hand: {px, scroll, pan}, empty for none
 
 var tool := "brush"  ## "brush", "roll" or "balloon": what a left press does
+var wave: MakerWave  ## the TIMING waveform (the screen's): lanes and the head row
 var brush: MakerBrush  ## the screen's brush, for the ghost
 var hand: MakerHand  ## the screen's hand, for what is in the way and the selection
 var shift := false  ## Shift is held (the ghost shows every note big)
@@ -150,13 +159,14 @@ func setup(g: MakerGrid) -> void:
 
 ## The mode in hand (MakerModes): the strip's parts and height under each row, and whether the
 ## brush works here. The view (scroll, pan, zoom, snap) and the selection stay where they are: the
-## same bars stay on screen, a mode only changes the lens on them.
+## same bars stay on screen, a mode only changes the lens on them. TIMING gets the head row.
 func set_mode(m: String) -> void:
 	if m == mode:
 		return
 	cancel_drag()
 	mode = m
 	notes_ok = MakerModes.notes_ok(m)
+	head_h = HEAD_H if m == "timing" else 0.0
 	if time != null:
 		time.relayout()
 	relayout()
@@ -167,8 +177,9 @@ func relayout() -> void:
 	if size.x < 10.0 or size.y < 10.0:
 		return
 	var strip := MakerModes.strip_h(mode) + MakerTimeline.GAP
-	view_rows = maxi(3, int(round(size.y / (PAPER_H + strip))))
-	row_h = size.y / float(view_rows)
+	head_h = HEAD_H if mode == "timing" else 0.0
+	view_rows = maxi(3, int(round(maxf(size.y - head_h, 40.0) / (PAPER_H + strip))))
+	row_h = maxf(size.y - head_h, 40.0) / float(view_rows)
 	row_gap = 10.0
 	rh = row_h - row_gap - strip  ## the notes' paper: the mode's strip is under it
 	ruler_h = 22.0
@@ -197,6 +208,7 @@ func relayout() -> void:
 	for row in _rows:
 		row.size = Vector2(gutter + lean + 6.0, row_h)
 	refresh(true)
+	queue_redraw()  # the head row's gutter is the canvas's own face
 
 
 ## the scale: one screen is `fit_q` quarter notes at zoom 1, and `zoom` times fewer at zoom
@@ -204,8 +216,8 @@ func _set_scale() -> void:
 	if grid == null:
 		return
 	px_q = grid_w / grid.fit_q * zoom
-	pan_q = clampf(pan_q, 0.0, _max_pan())
-	pan_target = clampf(pan_target, 0.0, _max_pan())
+	pan_q = clampf(pan_q, _min_pan(), _max_pan())
+	pan_target = clampf(pan_target, _min_pan(), _max_pan())
 
 
 ## quarter notes the rows show at a time
@@ -214,26 +226,53 @@ func view_q() -> float:
 
 
 func _max_pan() -> float:
-	return maxf(0.0, grid.fit_q - view_q())
+	return maxf(_min_pan(), grid.fit_q - view_q())
+
+
+## TIMING can scroll a row's worth left of bar 1: that is where the head row's audio (the song before
+## bar 1) is drawn. The other modes stop at bar 1.
+func _min_pan() -> float:
+	return -HEAD_SPAN if head_h > 0.0 else 0.0
+
+
+## The deepest zoom: about MakerWave.MIN_SAMPLES samples across the lane (the card's ~100 samples).
+func zoom_max() -> float:
+	if grid == null:
+		return 1.0
+	var bpm: float = maxf(float(grid.doc.tempos[0].bpm), 0.001)
+	return clampf(grid.fit_q * 60.0 / bpm * float(grid.doc.rate) / MakerWave.MIN_SAMPLES, 1.0, ZOOM_MAX)
+
+
+## the samples across the lane at the zoom in hand (the depth the panel names)
+func sample_span() -> float:
+	if grid == null:
+		return 0.0
+	return view_q() * 60.0 / maxf(float(grid.doc.tempos[0].bpm), 0.001) * float(grid.doc.rate)
 
 
 func zoom_text() -> String:
-	return ("%dx" % int(zoom)) if is_equal_approx(zoom, floorf(zoom)) else ("%sx" % str(zoom))
+	if is_equal_approx(zoom, 1.0):
+		return "1×"
+	if zoom < 10.0:
+		return "%s×" % str(snappedf(zoom, 0.1))
+	return "%s×" % UI.grouped(int(round(zoom)))
 
 
-## The zoom (an index of ZOOMS), keeping the column under screen x `anchor_x` where it is.
-## True when it changed.
-func set_zoom(i: int, anchor_x := -1.0) -> bool:
-	i = clampi(i, 0, ZOOMS.size() - 1)
-	if i == zoom_i or grid == null:
+## The zoom (continuous: `zoom` is the multiplier of what fits the screen), keeping the column under
+## screen x `anchor_x` where it is. True when it changed.
+func set_zoom_f(z: float, anchor_x := -1.0) -> bool:
+	if grid == null:
+		return false
+	z = clampf(z, 1.0, zoom_max())
+	if is_equal_approx(z, zoom):
 		return false
 	var o := gutter + MARGIN
 	var ax := clampf(anchor_x if anchor_x >= o else o + grid_w * 0.5, o, o + grid_w)
 	var u := pan_q + (ax - o) / px_q
-	zoom_i = i
-	zoom = ZOOMS[i]
+	zoom = z
+	zoom_i = _ladder_i()
 	px_q = grid_w / grid.fit_q * zoom
-	pan_q = clampf(u - (ax - o) / px_q, 0.0, _max_pan())
+	pan_q = clampf(u - (ax - o) / px_q, _min_pan(), _max_pan())
 	pan_target = pan_q
 	for b in _bodies:
 		b.queue_redraw()
@@ -243,11 +282,29 @@ func set_zoom(i: int, anchor_x := -1.0) -> bool:
 	return true
 
 
+## the ZOOMS stop nearest the zoom in hand (the ladder the NOTES panel shows)
+func _ladder_i() -> int:
+	var best := 0
+	var bd := INF
+	for i in ZOOMS.size():
+		var d := absf(log(ZOOMS[i]) - log(zoom))
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## The zoom, one step of the ladder (an index of ZOOMS). True when it changed.
+func set_zoom(i: int, anchor_x := -1.0) -> bool:
+	i = clampi(i, 0, ZOOMS.size() - 1)
+	return set_zoom_f(ZOOMS[i], anchor_x)
+
+
 ## the rows' left edge goes to column `v` (eased unless `instant`)
 func set_pan(v: float, instant := false) -> void:
 	if grid == null:
 		return
-	pan_target = clampf(v, 0.0, _max_pan())
+	pan_target = clampf(v, _min_pan(), _max_pan())
 	if instant:
 		pan_q = pan_target
 		_apply_pan()
@@ -347,7 +404,7 @@ func _place() -> void:
 		var r := first + i
 		row.visible = r >= 0 and r < grid.nrows
 		body.visible = row.visible
-		var y := (float(r) - scroll) * row_h
+		var y := head_h + (float(r) - scroll) * row_h
 		row.position = Vector2(0.0, y)
 		row.show_row(r if row.visible else -1)
 		if row.visible:
@@ -427,6 +484,12 @@ func row_cy(r: int) -> float:
 	return _row_y(float(r)) + ruler_h + (rh - ruler_h) * 0.5
 
 
+## The x (canvas coordinates) of bar 1 in the head row: its lane's right end, where column 0 sits.
+## The head row is its own window: it shows a row's worth of bars before bar 1 whatever the rows' pan.
+func head_right() -> float:
+	return gutter + MARGIN + grid_w
+
+
 ## the x of a column (quarter notes from a row's first bar) at the current zoom and pan
 func col_x(col: float) -> float:
 	return gutter + MARGIN + (col - pan_q) * px_q
@@ -491,7 +554,7 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		_update_cursor(event.position)
 		time.hovering(event.position)
-		_drag_to(event.position, event.global_position)
+		_drag_to(event.position, event.global_position, event.alt_pressed)
 		layer.queue_redraw()
 	elif event is InputEventMouseButton:
 		shift = event.shift_pressed
@@ -505,7 +568,9 @@ func _press(event: InputEventMouseButton) -> void:
 	match event.button_index:
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			var up: bool = event.button_index == MOUSE_BUTTON_WHEEL_UP
-			if event.alt_pressed:
+			if mode == "timing" and not event.shift_pressed and not event.ctrl_pressed:
+				zoom_delta.emit(ZOOM_STEP if up else 1.0 / ZOOM_STEP, event.position.x)
+			elif event.alt_pressed:
 				zoom_step.emit(1 if up else -1, event.position.x)
 			elif event.ctrl_pressed:
 				snap_step.emit(1 if up else -1)
@@ -522,8 +587,12 @@ func _press(event: InputEventMouseButton) -> void:
 				accept_event()
 				layer.queue_redraw()
 				return
+			if drag.is_empty() and _head_press(event):
+				return
 			_update_cursor(event.position)
 			if cur_row < 0:
+				return
+			if mode == "timing" and _line_press(event):  # bar 1's line, or a beat line: the offset and the BPM
 				return
 			if not notes_ok and not _in_ruler(event.position):  # SECTIONS and BLUEPRINT are not places to put notes
 				return
@@ -563,6 +632,127 @@ func _press(event: InputEventMouseButton) -> void:
 				use_menu.emit(u, event.global_position)
 
 
+## A press in the head row: bar 1's line (the offset) is taken, anywhere along the audio before it.
+## True when it did.
+func _head_press(event: InputEventMouseButton) -> bool:
+	if head_h <= 0.0 or event.position.y > head_h or event.position.x < gutter:
+		return false
+	drag = {"kind": "bar1", "px": event.position, "off0": grid.doc.offset, "v": grid.doc.offset,
+		"moved": false, "bx": head_right()}
+	if wave != null:
+		wave.hold_offset = grid.doc.offset  # the audio stays still while the line is dragged over it
+	accept_event()
+	layer.queue_redraw()
+	return true
+
+
+## A press on a bar or beat line in a row's lane (TIMING): bar 1's line drags the offset, a later
+## line the BPM of that span. True when one was taken.
+func _line_press(event: InputEventMouseButton) -> bool:
+	if _in_ruler(event.position) or cur_row < 0:
+		return false
+	var q := grid.row_q0(cur_row) + pan_q + (event.position.x - gutter - MARGIN) / px_q
+	var line := _line_near(cur_row, q)
+	if is_nan(line):
+		return false
+	if line <= 1e-6:  # bar 1 itself
+		drag = {"kind": "bar1", "px": event.position, "off0": grid.doc.offset, "v": grid.doc.offset, "moved": false, "row": cur_row}
+		if wave != null:
+			wave.hold_offset = grid.doc.offset
+	else:
+		# the tempo line in force at that beat: the span that stretches. Its place and BPM are taken
+		# as the drag began, so each move measures against the chart it started from (not against the
+		# tempo the move before it set).
+		var bi := 0
+		var doc := grid.doc
+		for i in doc.tempos.size():
+			if grid.q_of_pos(doc.tempos[i].pos) <= line + 1e-9:
+				bi = i
+		var tpos: Vector4i = doc.tempos[bi].pos
+		var qi := grid.q_of_pos(tpos)
+		var off_s := float(doc.offset) / float(doc.rate)
+		drag = {"kind": "beat", "px": event.position, "q": line, "row": cur_row, "moved": false,
+			"tpos": tpos, "qi": qi, "bpm0": float(doc.tempos[bi].bpm),
+			"cs0": grid.t_of_q(qi) - off_s, "off_s": off_s}
+	accept_event()
+	layer.queue_redraw()
+	return true
+
+
+## The bar or beat line nearest quarter note `q` in row `r`, within LINE_GRAB px; NAN for none.
+func _line_near(r: int, q: float) -> float:
+	var best := NAN
+	var bd := INF
+	for bar in range(grid.row_first_bar(r), grid.row_last_bar(r) + 1):
+		var bl := 4.0 / float(grid.bar_den[bar])
+		for i in grid.beats(bar):
+			var qb := grid.bar_q[bar] + float(i) * bl
+			var d := absf(qb - q) * px_q
+			if d <= LINE_GRAB and d < bd:
+				bd = d
+				best = qb
+	return best
+
+
+## The bar 1 or beat line drag in hand, at screen point `p`. `alt`: no snapping.
+func _drag_timing(p: Vector2, alt: bool) -> void:
+	if drag.get("kind", "") == "bar1":
+		if not drag.moved:
+			drag.moved = true
+			offset_drag.emit(int(drag.v), "begin")
+		drag.qx = p.x
+		var col: float
+		var s: float
+		if drag.has("bx"):  # the head row: column 0 is its right end
+			col = (p.x - float(drag.bx)) / px_q
+			s = MakerWave.sample_at_q(grid, col, int(drag.off0))
+		else:  # bar 1's line inside a row: the rows' own pan
+			col = pan_q + (p.x - gutter - MARGIN) / px_q
+			var r: int = drag.get("row", 0)
+			s = MakerWave.sample_at_q(grid, grid.row_q0(r) + col, int(drag.off0))
+		if not alt and wave != null and wave.ready():
+			var win := maxf(float(wave.rate) * 0.03, 8.0 * _samples_per_q())
+			var hit := wave.nearest_onset(s, win)
+			if hit >= 0:
+				s = float(hit)
+		drag.v = int(round(s))
+		offset_drag.emit(int(drag.v), "move")
+	elif drag.get("kind", "") == "beat":
+		if not drag.moved:
+			drag.moved = true
+			drag.phase0 = "begin"
+		var qi: float = drag.qi
+		var bpm0: float = drag.bpm0
+		var cs0: float = drag.cs0
+		var off_s: float = drag.off_s
+		var r2: int = drag.row
+		var qp := grid.row_q0(r2) + pan_q + (p.x - gutter - MARGIN) / px_q
+		if not alt and wave != null and wave.ready():
+			# the sample the pointer is over, in the chart as the drag began, then the place whose
+			# own audio time is that hit
+			var sp := (cs0 + (qp - qi) * 60.0 / bpm0 + off_s) * float(wave.rate)
+			var win2 := maxf(float(wave.rate) * 0.03, 8.0 * _samples_per_q())
+			var hit2 := wave.nearest_onset(sp, win2)
+			if hit2 >= 0:
+				qp = qi + (float(hit2) / float(wave.rate) - off_s - cs0) * bpm0 / 60.0
+		if qp - qi <= 1e-9:
+			return
+		# a dragged BPM lands on a thousandth, read back the way the file reads it
+		var v: float = bpm0 * (float(drag.q) - qi) / (qp - qi)
+		var cut: Variant = TkcNum.typed(String.num(v, 3))
+		var bpm := TkcDoc.norm_decimal(float(cut) if cut != null else snappedf(v, 0.001))
+		var phase: String = drag.get("phase0", "move")
+		drag.phase0 = "move"
+		drag.last_pos = drag.tpos
+		drag.last_bpm = bpm
+		tempo_drag.emit(drag.tpos, bpm, phase)
+
+
+## the samples one quarter note is worth at the zoom in hand (a drag's snap window)
+func _samples_per_q() -> float:
+	return 60.0 / maxf(float(grid.doc.tempos[0].bpm), 0.001) * float(grid.doc.rate) / px_q
+
+
 func _release(event: InputEventMouseButton) -> void:
 	if time.release(event.position, event.global_position):
 		layer.queue_redraw()
@@ -582,14 +772,30 @@ func _release(event: InputEventMouseButton) -> void:
 			carry_drop.emit(event.global_position, event.alt_pressed)
 		"span":
 			span_done.emit(tool, d.a, d.b, event.shift_pressed)
+		"bar1":
+			if wave != null:
+				wave.hold_offset = -1
+			if d.moved:
+				offset_drag.emit(int(d.get("v", 0)), "end")
+			elif wave != null:
+				var s := MakerWave.sample_at_q(grid, grid.row_q0(int(d.get("row", 0))) + pan_q
+					+ (event.position.x - gutter - MARGIN) / px_q, int(d.get("off0", 0)))
+				seek.emit(maxf(s / float(wave.rate), 0.0))
+		"beat":
+			if d.moved:
+				tempo_drag.emit(d.get("last_pos", TkcPos.START), float(d.get("last_bpm", 0.0)), "end")
 		"ruler":
 			if not d.moved:
 				seek.emit(d.t)
 	layer.queue_redraw()
 
 
-func _drag_to(p: Vector2, gp := Vector2.ZERO) -> void:
+func _drag_to(p: Vector2, gp := Vector2.ZERO, alt := false) -> void:
 	if drag.is_empty():
+		return
+	if drag.kind == "bar1" or drag.kind == "beat":
+		if drag.moved or p.distance_to(drag.px) > DRAG_PX:
+			_drag_timing(p, alt)
 		return
 	if drag.kind == "pick" or drag.kind == "tape":
 		if p.distance_to(drag.px) > DRAG_PX:
@@ -602,7 +808,7 @@ func _drag_to(p: Vector2, gp := Vector2.ZERO) -> void:
 	if drag.kind == "ruler":
 		if drag.moved or p.distance_to(drag.px) > DRAG_PX:
 			drag.moved = true
-			pan_target = clampf(drag.pan0 - (p.x - drag.px.x) / px_q, 0.0, _max_pan())
+			pan_target = clampf(drag.pan0 - (p.x - drag.px.x) / px_q, _min_pan(), _max_pan())
 			pan_q = pan_target
 			_apply_pan()
 		return
@@ -614,6 +820,8 @@ func _drag_to(p: Vector2, gp := Vector2.ZERO) -> void:
 
 func cancel_drag() -> void:
 	time.cancel()
+	if wave != null:
+		wave.hold_offset = -1
 	if not drag.is_empty():
 		var carried: bool = drag.kind == "carry"
 		drag = {}
@@ -629,20 +837,23 @@ func set_shift(on: bool) -> void:
 
 
 func _in_ruler(p: Vector2) -> bool:
-	var y := p.y - (float(floori(scroll + p.y / row_h)) - scroll) * row_h - row_gap * 0.5
+	var y := p.y - head_h - (float(floori(scroll + (p.y - head_h) / row_h)) - scroll) * row_h - row_gap * 0.5
 	return y >= 0.0 and y <= ruler_h
 
 
-## which row and snapped place the mouse is at (none over a gutter, a gap, the wall, or past the end
-## of a short row)
+## which row and snapped place the mouse is at (none over a gutter, a gap, the head row, the wall, or
+## past the end of a short row)
 func _update_cursor(p: Vector2) -> void:
 	cur_row = -1
 	if grid == null or not Rect2(Vector2.ZERO, size).has_point(p) or p.x < gutter:
 		return
-	var r := floori(scroll + p.y / row_h)
+	if p.y < head_h:
+		return
+	var ay := p.y - head_h
+	var r := floori(scroll + ay / row_h)
 	if r < 0 or r >= grid.nrows:
 		return
-	if p.y - (float(r) - scroll) * row_h > row_gap * 0.5 + rh:  # under the paper: the timing strip, not a place for notes
+	if ay - (float(r) - scroll) * row_h > row_gap * 0.5 + rh:  # under the paper: the timing strip, not a place for notes
 		return
 	var col := pan_q + (p.x - gutter - MARGIN) / px_q
 	if col < -0.15 or col > grid.row_span(r) + 0.15:
@@ -673,7 +884,7 @@ func grab_move(gpos: Vector2) -> void:
 	var d: Vector2 = gpos - grab.g
 	scroll_target = clampf(float(grab.scroll) - d.y / row_h, 0.0, _max_scroll())
 	scroll = scroll_target
-	pan_target = clampf(float(grab.pan) - d.x / px_q, 0.0, _max_pan())
+	pan_target = clampf(float(grab.pan) - d.x / px_q, _min_pan(), _max_pan())
 	pan_q = pan_target
 	_place()
 	_apply_pan()
@@ -765,10 +976,33 @@ func _tape_at(p: Vector2) -> Variant:
 
 # ---------- the moving parts ----------
 
-## The head row above row 1 (the "silence before the song" lane, head_h tall): the TIMING waveform
-## card draws it here, on this layer, in the canvas's coordinates. Empty until that card lands.
+## The head row above row 1: its own lane, bar 1 at its right end (as the mockup has it), showing the
+## audio from a row's worth of bars before bar 1 up to bar 1 — and the silence before the song when
+## the offset is large. TIMING's waveform draws it here, on this layer, in the canvas's coordinates.
+## Bar 1's line is the lane's right end; a drag on the lane draws a ghost line at the pointer while
+## the audio stays still (MakerWave.hold_offset), and the offset is what it lands on.
 func _paint_head(ci: CanvasItem) -> void:
-	pass
+	if head_h <= 0.0 or grid == null or wave == null:
+		return
+	var ghost := NAN
+	if drag.get("kind", "") == "bar1" and drag.moved:
+		ghost = float(drag.get("qx", head_right()))
+	wave.paint_head(ci, self, 0.0, head_h - 3.0, wave.hold_offset, ghost)
+
+
+## The canvas's own face: the head row's gutter (the layer over the rows is clipped at the gutter, so
+## the head's bar number has to be drawn here).
+func _draw() -> void:
+	if head_h <= 0.0 or grid == null:
+		return
+	var paper := Palette.PRINT_PAPER
+	var ink := Palette.PRINT_INK
+	var h := head_h - 3.0
+	draw_rect(Rect2(0, 0, gutter, h), Palette.PRINT_PLATE)
+	draw_rect(Rect2(0, 0, gutter - 10.0, h), Color(ink, 0.55))
+	UI.text(self, "0", Vector2(14.0, 28.0), 24, paper, UI.NUM)
+	UI.text(self, "BEFORE BAR 1", Vector2(14.0, 46.0), UI.LABEL, Palette.PRINT_GREY, UI.CAPS)
+	UI.text(self, "ENDS AT BAR 1", Vector2(14.0, 58.0), 10, Color(Palette.PRINT_GREY, 0.85), UI.CAPS)
 
 
 func _paint(ci: Control) -> void:

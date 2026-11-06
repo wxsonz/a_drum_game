@@ -80,10 +80,11 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 			var ex := rc3.position.x + 5.0
 			ci.draw_rect(Rect2(ex - 1.5, rc3.position.y - 1.0, 3.0, rc3.size.y + 2.0), paper)
 	# 4. the flags: a tick at the place, the flag beside it
+	var tick_bot := top + (t.gy0() - 8.0) if part.graph else top + sh - 2.0
 	for it in items:
 		if it.kind in ["tempo", "meter", "barline"]:
 			var rc4: Rect2 = it.rect
-			ci.draw_line(Vector2(it.x, rc4.position.y), Vector2(it.x, top + t.gy0() - 8.0), Color(paper, 0.35), 1.0)
+			ci.draw_line(Vector2(it.x, rc4.position.y), Vector2(it.x, tick_bot), Color(paper, 0.35), 1.0)
 			var fill := paper
 			var text_col := ink
 			match it.kind:

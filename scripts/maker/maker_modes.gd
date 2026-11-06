@@ -9,7 +9,8 @@ extends RefCounted
 ##
 ## The strips, top to bottom: the sections as tapes, the go-go band, the flags (tempo, meter,
 ## barline), the speed graph. A mode takes the parts it is about:
-##   TIMING    everything (today's strip; the waveform card will fill the lane's background)
+##   TIMING    the tempo changes alone: the waveform is in the lanes and the head row, the offset is
+##             bar 1's line and the BPM a beat line (the waveform card)
 ##   NOTES     the speed graph under each row, and nothing that is a bar thing
 ##   SECTIONS  the bar things: sections, go-go, meter, barline (the bar-block view is its own card)
 ##   BLUEPRINT no rows: a page (its card fills it)
@@ -23,21 +24,21 @@ const NAME := {
 const FKEY := {"timing": "F1", "notes": "F2", "sections": "F3", "blueprint": "F4"}
 
 const HINT := {
-	"timing": "TEMPO, OFFSET, TAP AND THE METRO · THE WAVEFORM IS ITS OWN CARD",
+	"timing": "DRAG BAR 1 TO A HIT · DRAG A BEAT FOR THE BPM · TAP OR TYPE THE TEMPO · WHEEL ZOOM, NO LIMIT",
 	"notes": "BRUSH, RADIAL, SNAPS, SELECT · DRAG USES IN FROM THE SHELF",
 	"sections": "METER, BARLINE, SECTIONS, GO-GO · BARS COME AS BLOCKS LATER",
 	"blueprint": "ONE PATTERN ALONE AT THE SONG'S TEMPO · USES JUMP TO NOTES",
 }
 
 ## the timing strip's height per mode, px (blueprint has no rows)
-const STRIP_H := {"timing": 90.0, "notes": 44.0, "sections": 46.0, "blueprint": 0.0}
+const STRIP_H := {"timing": 50.0, "notes": 44.0, "sections": 46.0, "blueprint": 0.0}
 
 ## the speed graph's top and bottom in the strip, px from its top (none where there is no graph)
 const GRAPH_Y := {"timing": Vector2(52.0, 84.0), "notes": Vector2(6.0, 38.0)}
 
 ## what each mode's strip holds
 const PARTS := {
-	"timing": {"sections": true, "gogo": true, "tempo": true, "meter": true, "barline": true, "graph": true},
+	"timing": {"sections": false, "gogo": false, "tempo": true, "meter": false, "barline": false, "graph": false},
 	"notes": {"sections": false, "gogo": false, "tempo": false, "meter": false, "barline": false, "graph": true},
 	"sections": {"sections": true, "gogo": true, "tempo": false, "meter": true, "barline": true, "graph": false},
 	"blueprint": {"sections": false, "gogo": false, "tempo": false, "meter": false, "barline": false, "graph": false},
@@ -53,8 +54,8 @@ const NOTES_OK := {"timing": true, "notes": true, "sections": false, "blueprint"
 const KEYS := {
 	"timing": [
 		["SPACE", "PLAY"], ["T", "TAP"], ["ENTER", "SET TEMPO"], ["M", "METRO"],
-		["SHIFT B", "BAR 1 HERE"], ["LEFT RIGHT", "OFFSET 1ms"], ["SHIFT", "OFFSET 10ms"],
-		["V", "PREVIEW"], ["P", "TEST PLAY"], ["G", "FILES"],
+		["DRAG BAR 1", "OFFSET"], ["DRAG A BEAT", "BPM"], ["WHEEL", "ZOOM"],
+		["SHIFT B", "BAR 1 HERE"], ["V", "PREVIEW"], ["P", "TEST PLAY"], ["G", "FILES"],
 		["CTRL Z Y", "UNDO"], ["CTRL S", "SAVE"], ["TAB", "MODE"], ["MID-DRAG", "PAN"],
 	],
 	"notes": [

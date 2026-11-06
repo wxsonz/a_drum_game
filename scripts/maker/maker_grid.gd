@@ -85,6 +85,13 @@ func q_of_pos(p: Vector4i) -> float:
 	return bar_q[bar] + (float(p.y) + float(p.z) / float(p.w)) * 4.0 / float(bar_den[bar])
 
 
+## The chart's own seconds at a place (from bar 1, no offset): the tempo map alone, so a value worked
+## out while the offset is being dragged does not go stale when the grid's offset lags a frame.
+func chart_s(q: float) -> float:
+	var i := _seg_at_q(q)
+	return _seg_t[i] + (q - _seg_q[i]) * 60.0 / doc.tempos[i].bpm
+
+
 ## the audio time (seconds) of a place; before bar 1 it runs on at the first tempo
 func t_of_q(q: float) -> float:
 	var i := _seg_at_q(q)

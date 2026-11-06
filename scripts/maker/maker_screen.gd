@@ -55,6 +55,7 @@ const NUDGE_REST := 0.5  ## s without a nudge, and the burst of nudges is one un
 const CARD_LIFE := 4.5  ## s the tap card stays after the last tap
 const TOAST_LIFE := 3.2
 const AUTOSAVE_S := 60.0  ## s between two autosaves while the chart has unsaved edits
+const DRIFT_H := 54.0  ## the band under the rows for the DRIFT helper's strip, px
 const SPEEDS := {25: 0.25, 50: 0.5, 75: 0.75, 100: 1.0}
 
 ## What the menu (G, or MENU on the bar) offers: [id, label, what it does], in this order.
@@ -74,6 +75,7 @@ var mode_name := "timing"  ## the maker mode in hand (MakerModes.ORDER): kept pe
 var snap := 4
 var hero := Color.WHITE
 var audio: MakerAudio
+var wave: MakerWave  ## TIMING's whole-song PCM (the bridge's TaikoAudio), off the frame
 var grid: MakerGrid
 var tap := MakerTap.new()
 var brush := MakerBrush.new()
@@ -121,6 +123,8 @@ var _hits_at := TkcPos.NONE  ## the balloon whose hits are being typed
 var _hits_end := TkcPos.NONE  ## ... and where the balloon being typed ends
 var carry := {}  ## what is dragged: {src: "song" | "global" | "selection" | "use", name, notes, tint, ...}; empty for nothing
 var _bp_ctx := {}  ## what an open blueprint menu, question or name field is about
+var _sug := {}  ## the SUGGEST helper's answer for this chart ({bpm, offset_s, ...}), {} for none
+var _drift_piece: Control = null  ## worker-2's DRIFT strip (maker_drift.gd), when its file is there
 
 
 func _ready() -> void:
@@ -129,6 +133,7 @@ func _ready() -> void:
 	audio = MakerAudio.new()
 	add_child(audio)
 	audio.ended.connect(_on_ended)
+	wave = MakerWave.new()
 	top = MakerTop.new()
 	top.act.connect(_on_top)
 	add_child(top)
@@ -146,6 +151,10 @@ func _ready() -> void:
 	canvas.carry_drop.connect(_carry_drop)
 	canvas.carry_cancel.connect(_carry_cancel)
 	canvas.view_moved.connect(func(): strip.set_view(canvas.scroll, canvas.view_rows))
+	canvas.zoom_delta.connect(_zoom_delta)
+	canvas.offset_drag.connect(_on_offset_drag)
+	canvas.tempo_drag.connect(_on_tempo_drag)
+	canvas.wave = wave
 	canvas.time.say.connect(_say)
 	canvas.time.ask_value.connect(_on_time_value)
 	canvas.time.ask_menu.connect(_on_time_menu)
@@ -317,6 +326,7 @@ func begin(s: MakerSession) -> void:
 	mode = "edit"
 	shelf.hero = hero
 	_load_global()
+	_wire_helpers()
 	_show_parts()
 	_layout()
 	_changed()
@@ -332,6 +342,8 @@ func _drop_session() -> void:
 	if session == null:
 		return
 	audio.stop()
+	if wave != null:
+		wave.close()  # one song alive: leaving the maker frees the PCM
 	_close_field()
 	_close_radial(false)
 	preview.close()
@@ -381,6 +393,7 @@ func _layout() -> void:
 	var h := size.y
 	var rows := mode_name != "blueprint"
 	var shelf_w := SHELF_W if mode_name == "notes" else 0.0
+	var band := DRIFT_H if (mode_name == "timing" and _drift_piece != null) else 0.0
 	var content_h := maxf(h - CONTENT_Y - MakerStrip.H - 4.0, 40.0)
 	top.position = Vector2.ZERO
 	top.size = Vector2(w, MakerTop.H)
@@ -392,7 +405,11 @@ func _layout() -> void:
 	preview.position = Vector2(0.0, h - MakerStrip.H - minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
 	preview.size = Vector2(w, minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
 	canvas.position = Vector2(SIDE_W, CONTENT_Y)
-	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), content_h)
+	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), maxf(content_h - band, 120.0))
+	if _drift_piece != null:
+		_drift_piece.visible = mode == "edit" and mode_name == "timing"
+		_drift_piece.position = Vector2(SIDE_W, CONTENT_Y + content_h - band)
+		_drift_piece.size = Vector2(maxf(w - SIDE_W, 120.0), band)
 	page.position = Vector2(SIDE_W, CONTENT_Y)
 	# BLUEPRINT's page gives the drawer's height back, so its controls are never half-covered
 	var page_h := content_h
@@ -450,6 +467,9 @@ func _process(delta: float) -> void:
 	if session.doc.revision != _seen_rev:
 		_changed()
 	audio.update(delta)
+	if wave != null and wave.update():  # the song finished decoding: the lanes can draw it
+		canvas.refresh(true)
+		_update_side()
 	var t := audio.now()
 	if audio.playing or t != _shown_t:
 		_shown_t = t
@@ -522,6 +542,7 @@ func _changed() -> void:
 	hand.refresh_selection()
 	_keep_use_sel()
 	canvas.refresh()
+	_refresh_suggest()
 	_update_shelf()
 	_update_side()
 	strip.refresh()
@@ -700,13 +721,54 @@ func _set_snap_index(i: int) -> void:
 	_update_side()
 
 
-## the zoom: every row stretched along the time axis (MakerCanvas.ZOOMS), about screen x
+## the zoom: every row stretched along the time axis, about screen x (the ladder in NOTES, without
+## limit in TIMING)
 func _set_zoom(i: int, anchor_x := -1.0) -> void:
 	if anchor_x < 0.0:
 		anchor_x = canvas.get_local_mouse_position().x
 	if canvas.set_zoom(i, anchor_x):
 		_say("zoom %s" % canvas.zoom_text() + ("" if canvas.zoom_i == 0 else ": the rows pan together (Shift+wheel, or drag a ruler)"))
 		_update_side()
+
+
+## TIMING's wheel: the zoom multiplied, about the cursor, with no top (MakerCanvas.zoom_max)
+func _zoom_delta(factor: float, anchor_x: float) -> void:
+	if canvas.set_zoom_f(canvas.zoom * factor, anchor_x):
+		_update_side()
+		_update_info()
+
+
+## Bar 1's line dragged: the offset, in whole samples. One undo step for the whole drag.
+func _on_offset_drag(samples: int, phase: String) -> void:
+	if session == null:
+		return
+	match phase:
+		"begin":
+			session.edit.begin_group("drag bar 1")
+			_cmd(session.edit.set_header("offset", samples))
+		"move":
+			_cmd(session.edit.set_header("offset", samples))
+		"end":
+			session.edit.end_group()
+			_say("bar 1 at %s · offset %s smp" % [_time_text(float(samples) / float(session.doc.rate)),
+				UI.grouped(samples)])
+	_update_side()
+
+
+## A beat line dragged: the tempo of the span it is in, so the beat lands where it was let go.
+func _on_tempo_drag(pos: Vector4i, bpm: float, phase: String) -> void:
+	if session == null:
+		return
+	match phase:
+		"begin":
+			session.edit.begin_group("drag tempo")
+			_cmd(session.edit.set_tempo(pos, bpm))
+		"move":
+			_cmd(session.edit.set_tempo(pos, bpm))
+		"end":
+			session.edit.end_group()
+			_say("tempo %s BPM from %s" % [TkcDoc.fmt_decimal(bpm), TkcPos.text(pos)])
+	_update_side()
 
 
 # ---------- commands on the chart ----------
@@ -753,6 +815,29 @@ func _apply_tap() -> void:
 		_say("tempo %s BPM from bar 1" % TkcDoc.fmt_decimal(bpm))
 		tap.clear()
 		_update_card()
+
+
+## ACCEPT: the suggestion becomes the chart's tempo and offset, as one undo step. Nothing changes
+## before this press (the helper only measures).
+func _accept_suggestion() -> void:
+	if _sug.is_empty():
+		_say("nothing suggested yet (TIMING-HELPERS' SUGGEST)")
+		return
+	var d := session.doc
+	var bpm := TkcDoc.norm_decimal(float(_sug.get("bpm", 0.0)))
+	var smp := int(round(float(_sug.get("offset_s", 0.0)) * float(d.rate)))
+	if bpm <= 0.0:
+		_say("the suggestion has no tempo")
+		return
+	session.edit.begin_group("accept the suggestion")
+	var why := session.edit.set_tempo(TkcPos.START, bpm)
+	if why == "":
+		why = session.edit.set_header("offset", smp)
+	session.edit.end_group()
+	if why != "":
+		_say("not accepted: " + why)
+		return
+	_say("accepted: %s BPM · offset %s smp" % [TkcDoc.fmt_decimal(bpm), UI.grouped(smp)])
 
 
 func _undo() -> void:
@@ -805,6 +890,8 @@ func _set_mode(m: String, say := true) -> void:
 	mode_name = m
 	if session != null:
 		session.set_maker_mode(m)
+	if m == "timing" and session != null and wave != null:
+		wave.open(session.audio_path)  # entering TIMING: the song opens off the frame
 	canvas.set_mode(m)
 	canvas.notes_ok = MakerModes.notes_ok(m)
 	page.set_look(hero, snap, audio.metronome)
@@ -909,8 +996,15 @@ func _on_side(id: String, arg: int) -> void:
 		"gogo":
 			_toggle_gogo(bar)
 		"tempo":
-			var t: Dictionary = d.tempos[clampi(arg + 1, 0, d.tempos.size() - 1)]
+			var t: Dictionary = d.tempos[clampi(arg, 0, d.tempos.size() - 1)]
 			_seek(d.time_of(t.pos))
+		"tempo_add":
+			_end_nudge()
+			var at := Vector4i(maxi(arg, 1), 0, 0, 1)
+			if _cmd(session.edit.add_tempo(at, d.bpm_at(at))):
+				_say("tempo %s BPM from bar %d" % [TkcDoc.fmt_decimal(d.bpm_at(at)), at.x])
+		"accept":
+			_accept_suggestion()
 		"section":
 			if arg >= 0 and arg < d.sections.size():
 				_seek(d.time_of(Vector4i(int(d.sections[arg].from), 0, 0, 1)))
@@ -931,6 +1025,44 @@ func _toggle_gogo(bar: int) -> void:
 
 # ---------- the side panel's card ----------
 
+## TIMING's four helpers are worker-2's own files (task timing-helpers): this wires the ones that have
+## landed. They are not here yet, so each place says so:
+##   maker_snap.gd     nearest onset to a sample   (MakerWave asks it; the bridge's onsets answer when it is absent)
+##   maker_drift.gd    the drift strip              (a Control in the band under the rows)
+##   maker_suggest.gd  a BPM and offset from the onsets  (the panel's ACCEPT line)
+##   maker_click.gd    the metronome at 0.25/0.5/0.75x   (MakerAudio's clicks already run at the speed)
+func _wire_helpers() -> void:
+	if _drift_piece != null:
+		_drift_piece.queue_free()
+		_drift_piece = null
+	if session == null:
+		return
+	var sc = MakerWave.helper("res://scripts/maker/maker_drift.gd")
+	if sc != null and sc.can_instantiate():
+		var c = sc.new()
+		if c is Control:
+			c.visible = false
+			add_child(c)
+			_drift_piece = c
+			if c.has_method("setup"):
+				c.call("setup", session.doc, grid, wave)
+
+
+## The suggestion the panel shows (nothing changes until ACCEPT is pressed): worker-2's SUGGEST when
+## its file is there, nothing otherwise.
+func _refresh_suggest() -> void:
+	_sug = {}
+	if session == null or wave == null or not wave.ready() or grid == null:
+		return
+	var sc = MakerWave.helper("res://scripts/maker/maker_suggest.gd")
+	if sc == null:
+		return
+	if sc.has_method("suggest"):
+		var r = sc.call("suggest", session.doc, grid, wave.onsets, wave.rate)
+		if r is Dictionary and r.has("bpm"):
+			_sug = r
+
+
 func _update_side() -> void:
 	if side == null or session == null:
 		return
@@ -943,6 +1075,11 @@ func _update_side() -> void:
 		"mode": mode_name, "hero": hero,
 		"cells": brush.cells, "big": brush.cells_for(true), "snap": snap, "tool": canvas.tool,
 		"zoom_i": canvas.zoom_i, "zoom_text": canvas.zoom_text(),
+		"smp_span": canvas.sample_span(),
+		"wave_state": wave.state if wave != null else "none",
+		"wave_why": wave.why if wave != null else "",
+		"suggest": _sug,
+		"helper_note": "TIMING-HELPERS HAS NOT LANDED IT YET",
 		"picked": hand.picked.size(), "clip": hand.clip.size(),
 		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm),
 		"offset_s": "%.3f s" % (float(d.offset) / float(d.rate)),
