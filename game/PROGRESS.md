@@ -87,7 +87,13 @@ Exports write each note's curve speed; P1/P2 balloons follow the core
 and reads like the core (tkc-decimals: 101025 library decimals exact);
 tja.gd and typed numbers read correctly rounded too (tja-numbers, scan +3.7%).
 Running (worktrees ../taiko_game@<task>):
-(nothing running: waiting for the human to try the maker)
+- maker-modes-mock (worker-1): PNG mockups of the maker split into modes
+  (the human, 2026-11-06): TIMING (rows + waveform, head row above bar 1,
+  hit markers, drift graph, suggest, slow click, zoom to sample dots),
+  NOTES (painting + speed graph + shelves), SECTIONS (bars as blocks,
+  meter, names, go-go, swap/copy bars, no insert/delete, partial last bar),
+  BLUEPRINT (one pattern alone, where-used list). Plain rectangles in the
+  maker; only the song title slab keeps its skew. Mode bar F1-F4, Tab.
 Next, in order:
 1. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
