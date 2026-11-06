@@ -86,6 +86,51 @@ Exports write each note's curve speed; P1/P2 balloons follow the core
 (conv-curves). The maker writes every decimal in its shortest exact form
 and reads like the core (tkc-decimals: 101025 library decimals exact);
 tja.gd and typed numbers read correctly rounded too (tja-numbers, scan +3.7%).
+MANAGER AUTOPILOT (the human, 2026-11-06 ~10:15: "keep overseeing until
+everything is finished"; away for hours). Until the maker's four modes are
+built and merged, on every mail:
+- A report: copy its screenshots to the main reports/, LOOK at them against
+  the mockups (reports/mockups/maker_mode_*.png), check main's git status
+  stays clean of the worker's files, then commit in its worktree, merge,
+  `godot --headless --path . --import` if new class_names, make check
+  (capped GODOT). Fails or looks wrong: a note back with the exact faults.
+  Then update this board and send the next card below.
+- A "stopped" letter: read the pane (tmux capture-pane -t
+  team-taiko_game:0.N, N = 2.. worker-1..). Finished but no report: a note
+  "send your report". Stalled after a background job: a note "carry on".
+  Hermes hung on "waiting for model response" (Ctrl+C is the human's, the
+  manager may not send keys): wait; after ~1 h hand the card to another
+  free worker (its worktree keeps the work: "finish and report" card).
+- A stray "x" report: set team/run/<name>.state to running if its pane is
+  still working; after the real report, set it to done.
+- Decisions the human left open (sections-model's "what travels when bars
+  move"): take the choice a mapper would expect, merge, and list it under
+  "For the human to review" below; don't block on it.
+- Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
+  low/medium, new features beyond the modes, layering, rule changes.
+Order of cards (who is free takes the next):
+  1. modes-frame (worker-1) + audio-decode (worker-2) + sections-model
+     (worker-3) [running]
+  2. timing-mode (worker-1, after modes-frame AND audio-decode): waveform in
+     the rows from TaikoAudio.peaks, head row above bar 1, zoom to sample
+     dots (~100 samples at the deepest), drag bar-1 line / beat lines to set
+     offset (snapped to samples) and BPM, hit markers (TaikoAudio.onsets)
+     with snap (a key frees), drift graph, suggest (faint, ACCEPT), slow
+     click track, tempo changes. Mockups maker_mode_1_*.
+  3. sections-mode (worker-2, after modes-frame AND sections-model): bar
+     blocks sized by meter, section + go-go bands, swap by drag, copy with
+     everything (Alt), multi-select, meter inspector, partial last bar from
+     the audio's end. Mockups maker_mode_3_*.
+  4. blueprint-mode (worker-3, after modes-frame): pattern alone in its lane
+     with its own snaps, play alone at the song's tempo, where-used list
+     (click = jump in NOTES), edit there (all uses follow), rename/delete;
+     NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
+  5. When all merged: a whole-maker pass (screenshots of every mode beside
+     its mockup, a scripted session across modes, memory over 10 minutes),
+     fix cards for what's off; then tell the human it's ready to try.
+For the human to review (when back):
+  - (none yet)
+
 Running (worktrees ../taiko_game@<task>):
 - modes-frame (worker-1): the maker's mode frame (approved mockups,
   reports/mockups/maker_mode_*.png): plain rectangles, mode bar F1-F4/Tab,
