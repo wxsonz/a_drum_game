@@ -56,136 +56,142 @@ Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `bl
 ## Waiting for the human
 - Nothing. (The map and the top were approved on 2026-11-04.)
 
-## Now (2026-11-05 20:20) — state for the next manager context
-Merged today: C core conversion; 1000 UPS; browser memory; the street-print
-redesign (7 pages, mockup E); .tkc format phase A (spec game/CHART_FORMAT.md,
-G-006, core reader + 46 tests, play path, browser listing, runs keyed
-tkc:<id>); the maker: model, canvas (8-bar rows, timing by ear), brush
-(hold-Q radial, zoom of all rows, rows break at sections), converters
-(TJA/.osu/.osz both ways), test play + import/export menu + autosave;
-core reads pattern blocks + quoted names + `end BAR` (chart-blocks, 46 pass);
-.tkc charts show length/BPM/notes/density/rating in the browser (tkc-stats);
-the maker's model reads/writes blocks, quoted names, `end`, .tkb files and
-does every blueprint edit (maker-blocks: 1200 random docs equal the core);
-the poster's source stamp, V1 rubber stamp (stamp-01); the blueprint UI
-(maker-blueprints: shelves, drag both ways, linked/Alt copy, bands, tapes,
-spill bubbles, right-click edit in place). Waiting: the human tries it.
-A .tkc with a bad body lists as not playable with its reason (tkc-body).
-The core plays speed curves (chart-curves, B12, 57 chart tests); the
-maker's timing strip + speed curves + middle-drag pan (maker-timing; 400
-random charts' speeds bit-equal to the core). Waiting: the human tries it
-(graph is ~32 px high; 720p shows 3 rows now).
-The maker's live preview drawer, V (maker-preview: the real lane in a
-SubViewport, at the mouse's moment or while playing). No cover behind it.
-Its memory is bounded (maker-mem); the chooser reads charts off the frame.
-TJA import: 10183/10220 library courses (conv-end; was 9101): open rolls
-(a roll the TJA never closes) end at the next note, warned; 37 refused
-(23 note inside a roll, 2 two notes at one spot, 2 scroll out of range).
-fumika stayed in its worktree on conv-end: trial passed.
-Exports write each note's curve speed; P1/P2 balloons follow the core
-(conv-curves). The maker writes every decimal in its shortest exact form
-and reads like the core (tkc-decimals: 101025 library decimals exact);
-tja.gd and typed numbers read correctly rounded too (tja-numbers, scan +3.7%).
-MANAGER AUTOPILOT (the human, 2026-11-06 ~10:15: "keep overseeing until
-everything is finished"; away for hours). Until the maker's four modes are
-built and merged, on every mail:
-- A report: copy its screenshots to the main reports/, LOOK at them against
-  the mockups (reports/mockups/maker_mode_*.png), check main's git status
-  stays clean of the worker's files, then commit in its worktree, merge,
-  `godot --headless --path . --import` if new class_names, make check
-  (capped GODOT). Fails or looks wrong: a note back with the exact faults.
-  Then update this board and send the next card below.
-- A "stopped" letter: read the pane (tmux capture-pane -t
-  team-taiko_game:0.N, N = 2.. worker-1..). Finished but no report: a note
-  "send your report". Stalled after a background job: a note "carry on".
-  Hermes hung on "waiting for model response" (Ctrl+C is the human's, the
-  manager may not send keys): wait; after ~1 h hand the card to another
-  free worker (its worktree keeps the work: "finish and report" card).
-- A stray "x" report: set team/run/<name>.state to running if its pane is
-  still working; after the real report, set it to done.
-- THE HUMAN'S BRIEFING (team/bin/brief): after every merge, decision,
-  problem or picture to judge, add an entry: `team/bin/brief add
-  <review|decision|problem|done|note> "<title>" [--img PATH]... --task T
-  <<'EOF' ... EOF` (plain words, what it means for the human, what to look
-  at). Pictures to judge = review with --img. Keep titles short.
-- Decisions the human left open (sections-model's "what travels when bars
-  move"): take the choice a mapper would expect, merge, and list it under
-  "For the human to review" below; don't block on it.
-- Restart after a Claude Code update: team/bin/restart-manager (respawns
-  the manager pane with --continue; the conversation comes back).
-- Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
-  low/medium, new features beyond the modes, layering, rule changes.
-Order of cards (who is free takes the next):
-  1. modes-frame DONE (9c3c518); audio-decode DONE (9bcaf1b);
-     sections-model DONE (4ec06ac);
-     blueprint-mode DONE
-  2. timing-mode DONE (c1f4aed); timing-helpers DONE (8c0e8bb);
-     timing-wire DONE (452b083). drift-real DONE (1d26a32; check its recompute
-     cost per timing edit in the pass: a grid search in GDScript). Was:
-     on merge, check worker-1's wiring (maker_screen._wire_helpers expects
-     maker_snap.gd nearest(), maker_drift.gd Control setup(doc,grid,wave),
-     maker_suggest.gd suggest()); a small wiring card to worker-1 if names
-     differ.
-     TIMING's strip shows only tempo changes (today it still shows the
-     speed graph, meters, go-go: remove them there): waveform in
-     the rows from TaikoAudio.peaks, head row above bar 1, zoom to sample
-     dots (~100 samples at the deepest), drag bar-1 line / beat lines to set
-     offset (snapped to samples) and BPM, hit markers (TaikoAudio.onsets)
-     with snap (a key frees), drift graph, suggest (faint, ACCEPT), slow
-     click track, tempo changes. Mockups maker_mode_1_*.
-  3. sections-mode DONE (1191f32): bar
-     blocks sized by meter, section + go-go bands, swap by drag, copy with
-     everything (Alt), multi-select, meter inspector, partial last bar from
-     the audio's end. Mockups maker_mode_3_*.
-  4. blueprint-mode DONE: pattern alone in its lane
-     with its own snaps, play alone at the song's tempo, where-used list
-     (click = jump in NOTES), edit there (all uses follow), rename/delete;
-     NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
-  5. maker-pass DONE (13 faults, reports/maker_pass/FAULTS.md). Fixes:
-     drift-fast DONE (1678493: 16-23 ms);
-     maker-fix-screen DONE (eea2c51); maker-fix-rows F7/F8 DONE (89482a5);
-     rows-full-width DONE (52cef19). timing-panel DONE (2b89b1c).
-     maker-recheck DONE: 12/13 fixed, F14-F16 new. Polish running:
-     sections-panel-fit DONE; timing-sanity DONE (9f8febd). ALL MODES WORK
-     FINISHED 2026-11-06 17:30. Waiting for the human to try the maker. Was timing-panel:
-     TIMING's panel overflows with many tempo changes; rows squashed with V on. Was: maker-fix-rows
-     (worker-2: F7, F8, F12 rows full width). When all merged: a short
-     re-check, then tell the human it's ready. Was: a whole-maker pass (screenshots of every mode beside
-     its mockup, a scripted session across modes, memory over 10 minutes),
-     fix cards for what's off; then tell the human it's ready to try.
-For the human to review: in the briefing (team/bin/brief), not here.
+## Now (2026-11-06 17:40) — HANDOFF for the next manager context
 
-Running (worktrees ../taiko_game@<task>):
-(nothing running: the maker modes are finished; waiting for the human)
-Next, in order:
-1. After both: TIMING mode (worker-1: waveform rows, head row, sample
-   zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
-   SECTIONS mode (worker-2: bar blocks, swap bars (lengths travel, bars
-   between shift), copy a bar with its timing, meter shifts later bars, the
-   last bar cut at the audio's end); BLUEPRINT mode (worker-3).
-2. LATER (human's idea, not now): layering, blueprint over blueprint.
-Decided 2026-11-05: copy/paste of bars = notes only (G-007).
-Team notes:
-- 2026-11-06: claude-b's WEEKLY limit is nearly out (the human): no new
-  cards to worker-4/5, qa-1/2 until it resets. Reasoning -> worker-1
-  (fuka), worker-2 (fumika); QA -> qa-3 (agy, gemini-4-argon-high, added):
-  Argon is costly with a WEEKLY limit (the human): only core/C test cards;
-  engine-side work is proved by the worker + the manager's screenshot look.
-  Cards ask for proportionate proof (fewer random docs/screenshots).
-- Hermes can hang on a model call (worker-1: 3h "waiting for model
-  response"): the human presses Ctrl+C in its pane (the manager may not).
-  A fresh start for a queued card loses the old session: report first.
-- worker-2 (fumika, Hermes) once worked in the MAIN checkout; since the
-  fresh message names the worktree it stays there (conv-end, 2026-11-06).
-- claude-b (worker-4, worker-5, qa-1, qa-2) hits its 5-hour limit; the
-  postman holds cards for limited agents; they continue by themselves.
-- A stray "report" can mark an agent done and get it cleared: if an agent
-  is limited, set run/<name>.state to limited.
-- Every agent's first message names its worktree folder (fresh).
-- library/ -> ../taiko_library, editor/ -> ../taiko_editor (both have a
-  .gdignore so Godot never imports them).
-- Godot class cache: run `godot --headless --path . --import` after new
+### Where things stand
+- Nothing is running. Every worktree is merged and removed (only main exists).
+  main = 2c1468c+ (this board commit). make check passes; `make bridge` builds.
+- The chart maker's FOUR MODES are built, reviewed (maker-pass, 13 faults) and
+  re-checked (maker-recheck: 12/13 fixed, F14-F16 fixed after). The human was
+  told it is READY TO TRY: ./play.sh, pick a song, E; F1 TIMING, F2 NOTES,
+  F3 SECTIONS, F4 BLUEPRINT, Tab cycles.
+- NEXT: wait for the human's feedback on the maker; each thing they note
+  becomes a card. Read their notes in the briefing first (team/bin/brief: the
+  human marks items `ok <id> [note]`; their notes show as "your note: ...").
+
+### The human's briefing (their mailbox) — keep it up to date
+- team/bin/brief (terminal), team/bin/brief open (HTML page with pictures,
+  team/brief/index.html), entries in team/brief/entries/*.md.
+- Add after every merge / decision / problem / picture to judge:
+  team/bin/brief add <review|decision|problem|done|note> "<title>" \
+    [--img PATH]... --task T <<'EOF' ...plain words... EOF
+- Open for the human now (9): unclosed TJA rolls hittable to the next note
+  (decision); mockup defaults (decision); slow RSS growth (problem); BLUEPRINT,
+  SECTIONS, TIMING to try (review); what moves in a bar swap (decision); rows
+  full width / end repair (decision); "THE MAKER IS READY TO TRY" (review).
+
+### What was built (2026-11-05/06), all merged
+- .tkc format (game/CHART_FORMAT.md, G-006) + speed curves (G-007: eased
+  `scroll ... ease X1 Y1 X2 Y2|linear`, section 4b, exact-fraction progress,
+  64-step bisection, bit-identical maker vs core; core/chart CONTRACT B12,
+  57 chart tests).
+- Browser: .tkc stats/rating (tkc-stats), bad body = not playable with its
+  reason (tkc-body), source stamp V1 rubber stamp (stamp-01).
+- Import/export: 10183/10220 library TJA courses import; exports exact per
+  note (curves as #SCROLL / osu! points per note); TkcNum spelling/reading
+  exact; tja.gd reads decimals correctly rounded (+3.7% scan).
+- TaikoAudio (engine/godot/bridge, CONTRACT A1-A9): stb_vorbis/dr_mp3/dr_wav
+  vendored (third_party/README.md pins), whole-song decode off the frame,
+  samples(), min/max pyramid, onsets(), flux(), drift_fit in C++ (16-23 ms).
+- The maker (scripts/maker/, see game/GAME.md's line):
+  frame (modes-frame: plain rectangles, only the title slab skewed; mode bar
+  F1-F4/Tab; mode line with PLAY/TEST PLAY/PREVIEW V/SAVE; per-mode panels
+  and key lists; mode kept per chart);
+  TIMING (waveform in rows, head row before bar 1 with "the hit its note
+  misses", zoom to ~120 samples as joined dots with a sample ruler, drag bar
+  1 = offset in samples snapped to hits (Alt free), drag a beat = BPM, drift
+  strip (trend fit, +-5 ms on 10 real songs), SUGGEST from notes (17/17 songs
+  within 0.05 BPM; onsets-only is a rough start, greyed under 30% and ACCEPT
+  asks), slow click 0.25-0.75x, tempo list as a 4-row scrolling window);
+  NOTES (brush, radial, snaps, select, copy = notes only, speed graph with
+  Bezier keys, SONG/GLOBAL blueprint shelves);
+  SECTIONS (bar blocks by meter, section + go-go bands, drag swap (lengths
+  travel, bars between shift; sections/go-go/tempo STAY), Alt-drag copies
+  everything, inspector, last bar cut at the audio's end);
+  BLUEPRINT (pattern alone, edits follow every use, play alone, where-used
+  jumps to NOTES; right-click "edit blueprint here" in NOTES opens it).
+  Rows always full width: NOTES by quarters, TIMING by time within a row.
+  Live preview drawer (V): the real lane, HUD hidden.
+- Pictures of everything: reports/mockups/maker_mode_*.png (approved
+  mockups), reports/{modes_frame,blueprint_mode,sections_mode,timing_mode,
+  timing_wire,maker_pass,maker_recheck,rows_full_width,timing_panel,
+  sections_panel_fit,timing_sanity}/ (git-ignored).
+
+### Ideas parked / possible next cards (only if the human wants them)
+- Layering (blueprint over blueprint): the human's idea, LATER, never unasked.
+- SUGGEST from audio alone is weak (tempo octaves): an accurate beat tracker
+  would be its own card.
+- TaikoAudio keeps ~12 B/sample (~55-96 MB per song open in TIMING): could
+  drop the finest pyramid levels.
+- A GLOBAL blueprint's .tkb rewrite on save is not proven by a run (tests may
+  not write in the real editor/ folder).
+- RSS drift ~10-20 MB/min in long windowed sessions (allocator; play.sh's
+  MALLOC_ARENA_MAX=2 halves it). Known problems below.
+- osu! export clamps speeds outside 0.01-40 (warned).
+
+### How the manager works this team (lessons from 2026-11-05/06)
+- Mail pokes wake the manager. Read with team/bin/inbox manager.
+- Per report: copy its pictures into main's reports/, LOOK at them (Read the
+  PNG; crop with PIL for detail), check main's git status shows none of the
+  worker's files, commit in its worktree (git add the files it lists; never
+  its probes inside scripts/), `git merge main` there first if main moved
+  (conflicts: ask the worker to resolve the markers in its worktree, don't
+  read code yourself, TEAM-3), merge into main, `godot --headless --path .
+  --import` when new class_names land, make check with
+  GODOT="timeout 300 systemd-run --user --scope --quiet -p MemoryMax=3G
+  -p MemorySwapMax=0 godot", `make bridge` when engine/godot changed; remove
+  the worktree and branch; update this board + the briefing.
+- Workers often paste mockup data into a real screen or claim things their
+  pictures don't show: always look, and demand proof on a second song.
+- Two workers in the same screen files: tell both to keep shared-file edits
+  small and put new code in new files.
+- "stopped" letters: Hermes agents (fuka/fumika) often pause after a
+  "self-improvement review" without mailing: a note "send your report /
+  carry on". A stray one-character "x" report: set run/<name>.state back to
+  running if its pane still works.
+- Hermes can hang on a model call for hours: only the human can Ctrl+C its
+  pane (the manager's send-keys is denied). A queued card fresh-starts an
+  idle agent and loses its old session: make it report first.
+- Pane ids: team/run/manager.pane must name the manager's pane (now %62) or
+  pokes go nowhere. team/bin/restart-manager respawns it with --continue
+  (it failed once: the human started claude by hand; then fix manager.pane).
+- fumika's mail once arrived "From: human": set its run state by hand.
+
+### Team and budgets (2026-11-06)
+- claude-b (worker-4, worker-5, qa-1, qa-2): WEEKLY limit nearly out: no
+  cards until the human says it reset.
+- Work goes to worker-1 (fuka, Hermes DeepSeek: strongest here for big UI
+  and reasoning), worker-2 (fumika, Hermes GLM-5.3 Flash: reviews, models,
+  careful probes; stays in its worktree now), worker-3 (agy Gemini 3.8 Flash:
+  routine, mockups, model code with strong proof; check its pictures hard).
+- qa-3 (agy Argon): expensive, weekly limit: only C core test cards; the
+  card's EFFORT picks argon-low/medium/high (team/bin/fresh swaps the
+  suffix; R-026 amended). Engine-side work: no QA card, worker proof + the
+  manager's look.
+- Team tool changes this session (uncommitted, beside the human's own team
+  edits; never commit team/ or rules/): team/bin/brief (new), team/bin/
+  restart-manager (new), team/harness/claude (TEAM_CONTINUE), team/bin/fresh
+  (agy effort suffix), rules/decisions/R-026 amended, roster qa-3 added.
+- Autopilot (the human away): the runbook below still applies whenever the
+  human says "keep overseeing".
+
+### Autopilot runbook (when the human is away)
+- On each mail: the per-report steps above; a "stopped" letter: read the
+  pane (tmux capture-pane -p -t team-taiko_game:0.N), nudge or reassign.
+- Decisions left open: take what a mapper would expect, merge, and add a
+  `decision` entry to the briefing; never block on the human.
+- Never: claude-b cards, Argon beyond core tests, features the human didn't
+  ask for, layering, rule changes.
+
+Decided: copy/paste of bars = notes only (G-007). Rows full width (manager,
+2026-11-06). Sections/go-go/tempo stay in a bar swap (manager, 2026-11-06).
+
+### Team notes (standing)
+- library/ -> ../taiko_library, editor/ -> ../taiko_editor (both .gdignore).
+- Godot class cache: `godot --headless --path . --import` after new
   class_name scripts land on main.
+- A note's audio time = t_s - offset_s (core convention); a .tkc's bar 1 is
+  at sample `offset`.
 
 ## Known problems
 - RSS drifts ~10-20 MB/min in a windowed session even with nothing changing

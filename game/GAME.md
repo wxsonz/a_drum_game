@@ -92,4 +92,4 @@ have no update function.
 | `scripts/sounds.gd` | generated drum and click sounds |
 | `scripts/stats.gd` | the F3 frame stats overlay |
 | `scripts/debug_report.gd` | per-run stutter report in `reports/` |
-| `scripts/maker/` | the chart maker: its model (TkcDoc, TkcRead/TkcWrite exact and canonical, TkcEdit undo/redo, TkcNew; G-006) and its screen (maker_screen, canvas of 8-bar rows, strip, chooser, tap tempo, metronome, playback) |
+| `scripts/maker/` | the chart maker (G-006, G-007). Model: TkcDoc/TkcRead/TkcWrite (exact, canonical), TkcNum (shortest exact decimals, correctly rounded reads), TkcEdit (undo/redo, blueprint, timing and bar commands), TkcBlock, TkbDoc/TkbFile (global blueprints), converters (tja/osu/osz both ways). Screen: maker_screen + maker_top/maker_modes (four modes TIMING/NOTES/SECTIONS/BLUEPRINT, F1-F4), canvas of 8-bar full-width rows, side panels, strip, preview drawer, BLUEPRINT page (maker_bp_page), SECTIONS bar blocks (maker_sections), TIMING waveform/helpers (maker_wave, maker_snap, maker_drift, maker_suggest, maker_click) on TaikoAudio |
