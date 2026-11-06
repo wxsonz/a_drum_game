@@ -144,7 +144,8 @@ Order of cards (who is free takes the next):
   5. maker-pass DONE (13 faults, reports/maker_pass/FAULTS.md). Fixes:
      drift-fast DONE (1678493: 16-23 ms);
      maker-fix-screen DONE (eea2c51); maker-fix-rows F7/F8 DONE (89482a5);
-     rows-full-width (worker-2, F12 reissued with the readers' files) [running]. Was: maker-fix-rows
+     rows-full-width DONE (52cef19). timing-panel (worker-1) [running]:
+     TIMING's panel overflows with many tempo changes; rows squashed with V on. Was: maker-fix-rows
      (worker-2: F7, F8, F12 rows full width). When all merged: a short
      re-check, then tell the human it's ready. Was: a whole-maker pass (screenshots of every mode beside
      its mockup, a scripted session across modes, memory over 10 minutes),
@@ -152,8 +153,7 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- rows-full-width (worker-2): F12, every row full width (NOTES by beats,
-  TIMING by time), through all the canvas's readers.
+- timing-panel (worker-1): TIMING panel overflow + rows with V on.
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
