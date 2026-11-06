@@ -103,6 +103,11 @@ built and merged, on every mail:
   free worker (its worktree keeps the work: "finish and report" card).
 - A stray "x" report: set team/run/<name>.state to running if its pane is
   still working; after the real report, set it to done.
+- THE HUMAN'S BRIEFING (team/bin/brief): after every merge, decision,
+  problem or picture to judge, add an entry: `team/bin/brief add
+  <review|decision|problem|done|note> "<title>" [--img PATH]... --task T
+  <<'EOF' ... EOF` (plain words, what it means for the human, what to look
+  at). Pictures to judge = review with --img. Keep titles short.
 - Decisions the human left open (sections-model's "what travels when bars
   move"): take the choice a mapper would expect, merge, and list it under
   "For the human to review" below; don't block on it.
@@ -128,8 +133,7 @@ Order of cards (who is free takes the next):
   5. When all merged: a whole-maker pass (screenshots of every mode beside
      its mockup, a scripted session across modes, memory over 10 minutes),
      fix cards for what's off; then tell the human it's ready to try.
-For the human to review (when back):
-  - (none yet)
+For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
 - modes-frame (worker-1): the maker's mode frame (approved mockups,
