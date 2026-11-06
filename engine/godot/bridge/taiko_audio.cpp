@@ -554,6 +554,216 @@ PackedFloat32Array TaikoAudio::flux(void) const
 	return (out);
 }
 
+struct s_drift_input
+{
+	const double	*pts_t;
+	const double	*pts_q;
+	int64_t			pts_count;
+	const int64_t	*onset_list;
+	int64_t			onset_count;
+	double			rate;
+};
+
+static Dictionary run_drift_trend(const s_drift_input &in)
+{
+	Dictionary out;
+
+	out["a"] = 0.0;
+	out["slope"] = 0.0;
+	if (in.pts_count == 0 || in.onset_count == 0 || in.rate <= 0.0
+			|| in.pts_t == NULL || in.pts_q == NULL
+			|| in.onset_list == NULL)
+		return (out);
+
+	double *os = (double *)malloc((size_t)in.onset_count * sizeof(double));
+	if (os == NULL)
+		return (out);
+	for (int64_t i = 0; i < in.onset_count; i++)
+		os[i] = (double)in.onset_list[i] / in.rate;
+
+	double length_s = os[in.onset_count - 1] + 1.0;
+	double bin_scale = 50.0;
+	int64_t n_bins = (int64_t)(length_s * bin_scale) + 2;
+	int64_t *bin_idx = (int64_t *)malloc((size_t)n_bins * sizeof(int64_t));
+	if (bin_idx == NULL)
+	{
+		::free(os);
+		return (out);
+	}
+	int64_t cur = 0;
+	for (int64_t b = 0; b < n_bins; b++)
+	{
+		double t = (double)b / bin_scale;
+		while (cur < in.onset_count && os[cur] < t)
+			cur++;
+		bin_idx[b] = cur;
+	}
+
+	int64_t step_n = in.pts_count / 100;
+	if (step_n < 1)
+		step_n = 1;
+	int64_t M = (in.pts_count + step_n - 1) / step_n;
+	double *sq = (double *)malloc((size_t)M * sizeof(double));
+	double *st = (double *)malloc((size_t)M * sizeof(double));
+	if (sq == NULL || st == NULL)
+	{
+		::free(os);
+		::free(bin_idx);
+		if (sq != NULL) ::free(sq);
+		if (st != NULL) ::free(st);
+		return (out);
+	}
+	int64_t m_idx = 0;
+	for (int64_t i = 0; i < in.pts_count; i += step_n)
+	{
+		sq[m_idx] = in.pts_q[i];
+		st[m_idx] = in.pts_t[i];
+		m_idx++;
+	}
+	M = m_idx;
+
+	double best_a = 0.0;
+	double best_slope = 0.0;
+	double best_score = -1.0;
+
+	for (int a_i = -40; a_i <= 40; a_i++)
+	{
+		double ca = (double)a_i * 0.0025;
+		for (int s_i = -40; s_i <= 40; s_i++)
+		{
+			double cs = (double)s_i * 0.0002;
+			double score = 0.0;
+			for (int64_t i = 0; i < M; i++)
+			{
+				double target = st[i] - (ca + cs * sq[i]);
+				int64_t b = (int64_t)(target * bin_scale);
+				if (b < 0 || b >= n_bins)
+					continue;
+				int64_t lo = (b > 1) ? bin_idx[b - 2] : 0;
+				int64_t hi = (b + 3 < n_bins) ? bin_idx[b + 3] : in.onset_count;
+
+				double best_d = 0.025;
+				for (int64_t k = lo; k < hi; k++)
+				{
+					double d = fabs(os[k] - target);
+					if (d < best_d)
+						best_d = d;
+				}
+				if (best_d < 0.025)
+					score += 1.0 - best_d / 0.025;
+			}
+			score *= (1.0 - 0.04 * (fabs(ca) / 0.10) - 0.04 * (fabs(cs) / 0.008));
+			if (score > best_score)
+			{
+				best_score = score;
+				best_a = ca;
+				best_slope = cs;
+			}
+		}
+	}
+
+	/* Refine using least squares on all points */
+	double a = best_a;
+	double slope = best_slope;
+	double win = 0.030;
+	for (int pass_i = 0; pass_i < 3; pass_i++)
+	{
+		int64_t n = 0;
+		double sq_sum = 0.0;
+		double sr_sum = 0.0;
+		double sqq_sum = 0.0;
+		double sqr_sum = 0.0;
+		for (int64_t i = 0; i < in.pts_count; i++)
+		{
+			double target = in.pts_t[i] - (a + slope * in.pts_q[i]);
+			int64_t b = (int64_t)(target * bin_scale);
+			if (b < 0 || b >= n_bins)
+				continue;
+			int64_t lo = (b > 2) ? bin_idx[b - 3] : 0;
+			int64_t hi = (b + 4 < n_bins) ? bin_idx[b + 4] : in.onset_count;
+
+			double best_d = win;
+			double hit = -1.0;
+			for (int64_t k = lo; k < hi; k++)
+			{
+				double d = fabs(os[k] - target);
+				if (d < best_d)
+				{
+					best_d = d;
+					hit = os[k];
+				}
+			}
+			if (hit < 0.0)
+				continue;
+			double q_val = in.pts_q[i];
+			double r_val = (in.pts_t[i] - hit) * 1000.0;
+			n++;
+			sq_sum += q_val;
+			sr_sum += r_val;
+			sqq_sum += q_val * q_val;
+			sqr_sum += q_val * r_val;
+		}
+		if (n < 6)
+			break;
+		double den = (double)n * sqq_sum - sq_sum * sq_sum;
+		if (fabs(den) < 1e-9)
+		{
+			a = (sr_sum / (double)n) / 1000.0;
+			slope = 0.0;
+		}
+		else
+		{
+			double fit_slope = ((double)n * sqr_sum - sq_sum * sr_sum) / den;
+			double fit_a = (sr_sum - fit_slope * sq_sum) / (double)n;
+			a = fit_a / 1000.0;
+			slope = fit_slope / 1000.0;
+		}
+		win = 0.020;
+	}
+
+	::free(os);
+	::free(bin_idx);
+	::free(sq);
+	::free(st);
+
+	out["a"] = a;
+	out["slope"] = slope;
+	return (out);
+}
+
+Dictionary TaikoAudio::drift_fit(const PackedFloat64Array &pts_t,
+	const PackedFloat64Array &pts_q) const
+{
+	s_drift_input in;
+
+	in.pts_t = pts_t.ptr();
+	in.pts_q = pts_q.ptr();
+	in.pts_count = pts_t.size();
+	if (pts_q.size() < in.pts_count)
+		in.pts_count = pts_q.size();
+	in.onset_list = onset_list;
+	in.onset_count = onset_count;
+	in.rate = (double)sample_rate;
+	return (run_drift_trend(in));
+}
+
+Dictionary TaikoAudio::drift_trend(const PackedFloat64Array &pts_t,
+	const PackedFloat64Array &pts_q, const PackedInt64Array &onsets,
+	double rate)
+{
+	s_drift_input in;
+
+	in.pts_t = pts_t.ptr();
+	in.pts_q = pts_q.ptr();
+	in.pts_count = pts_t.size();
+	if (pts_q.size() < in.pts_count)
+		in.pts_count = pts_q.size();
+	in.onset_list = onsets.ptr();
+	in.onset_count = onsets.size();
+	in.rate = rate;
+	return (run_drift_trend(in));
+}
+
 void TaikoAudio::_bind_methods(void)
 {
 	ClassDB::bind_method(D_METHOD("open", "path"), &TaikoAudio::open);
@@ -566,4 +776,9 @@ void TaikoAudio::_bind_methods(void)
 		&TaikoAudio::peaks);
 	ClassDB::bind_method(D_METHOD("onsets"), &TaikoAudio::onsets);
 	ClassDB::bind_method(D_METHOD("flux"), &TaikoAudio::flux);
+	ClassDB::bind_method(D_METHOD("drift_fit", "points_t", "points_q"),
+		&TaikoAudio::drift_fit);
+	ClassDB::bind_static_method("TaikoAudio",
+		D_METHOD("drift_trend", "points_t", "points_q", "onsets", "rate"),
+		&TaikoAudio::drift_trend);
 }
