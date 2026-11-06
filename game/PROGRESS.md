@@ -118,8 +118,8 @@ Order of cards (who is free takes the next):
      sections-model DONE (4ec06ac);
      blueprint-mode DONE
   2. timing-mode DONE (c1f4aed); timing-helpers DONE (8c0e8bb);
-     timing-wire DONE (452b083). drift-real (worker-3) [running]: the drift
-     measure is blind on real songs (dense onsets); fix to +-5 ms. Was:
+     timing-wire DONE (452b083). drift-real DONE (1d26a32; check its recompute
+     cost per timing edit in the pass: a grid search in GDScript). Was:
      on merge, check worker-1's wiring (maker_screen._wire_helpers expects
      maker_snap.gd nearest(), maker_drift.gd Control setup(doc,grid,wave),
      maker_suggest.gd suggest()); a small wiring card to worker-1 if names
@@ -147,7 +147,6 @@ For the human to review: in the briefing (team/bin/brief), not here.
 Running (worktrees ../taiko_game@<task>):
 - maker-pass (worker-2): review + measure the whole maker (faults list,
   10-min session numbers), no fixes.
-- drift-real (worker-3): a drift measure that holds on real songs.
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
