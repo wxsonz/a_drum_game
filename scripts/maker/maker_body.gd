@@ -42,14 +42,14 @@ func _draw() -> void:
 	var paper := Palette.PRINT_PAPER
 	var ink := Palette.PRINT_INK
 	var hero := cv.hero
-	# 1. the paper strip on the wall, its right end cut on the shared slant
+	# 1. the paper strip on the wall: a plain rectangle (the maker's shapes have no skewed end)
 	var mg := MakerCanvas.MARGIN
-	var strip := PackedVector2Array([Vector2(-mg, top), Vector2(w + cv.pad_r + lean, top),
-			Vector2(w + cv.pad_r, bot), Vector2(-mg, bot)])
-	UI.fill(self, strip, Palette.PRINT_PLATE)
+	draw_rect(Rect2(-mg, top, w + cv.pad_r + mg, bot - top), Palette.PRINT_PLATE)
 	draw_rect(Rect2(-mg, lane_top, w + mg, bot - lane_top), Color(0, 0, 0, 0.22))
-	# 2. go-go time
-	for gg in doc.gogos:
+	# 1b. the lane's background (TIMING's waveform draws here; empty until that card lands)
+	_paint_lane_bg(r, q0, px, w, lane_top, bot)
+	# 2. go-go time (a bar thing: SECTIONS and TIMING show it, NOTES does not)
+	for gg in (doc.gogos if cv.time != null and cv.time.parts().gogo else []):
 		var a: float = g.q_of_pos(gg.from)
 		var b: float = g.q_of_pos(gg.to)
 		var xa := clampf((a - q0) * px, 0.0, w)
@@ -105,6 +105,12 @@ func _draw() -> void:
 	_notes(r, q0, px, w, lane_top, bot)
 	# 7. the timing strip under the paper
 	MakerTimeline.paint(self, cv, r)
+
+
+## The lane's background, over the row's paper and under its bar grid: the TIMING waveform is drawn
+## here (its lane background), in this body's own coordinates. Empty until that card lands.
+func _paint_lane_bg(r: int, q0: float, px: float, w: float, lane_top: float, bot: float) -> void:
+	pass
 
 
 ## the notes of the row: rolls and balloons first, then the hits, each hit as big as the room to

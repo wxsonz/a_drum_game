@@ -177,9 +177,8 @@ func _draw() -> void:
 	var areas := _areas()
 	for k in ["song", "global"]:
 		var a: Rect2 = areas[k]
-		var body := UI.cut_panel_pts(a)
-		UI.fill(self, body, Color(Palette.PRINT_PLATE, 0.6))
-		UI.outline(self, body, Color(hero, 0.9) if hot == k else Color(paper, 0.12), 2.0 if hot == k else 1.0)
+		draw_rect(a, Color(Palette.PRINT_PLATE, 0.6))
+		draw_rect(a, Color(hero, 0.9) if hot == k else Color(paper, 0.12), false, 2.0 if hot == k else 1.0)
 		var items := _items(k)
 		var title := "SONG" if k == "song" else "GLOBAL"
 		UI.text(self, title, a.position + Vector2(12.0, 18.0), 11, paper, UI.CAPS)
@@ -214,11 +213,10 @@ func _entry(t: Rect2, it: Dictionary, kind: String, i: int) -> void:
 	var tint: Color = it.tint
 	var lit := _hover == Vector2i(0 if kind == "song" else 1, i)
 	var dim := carrying == kind and carry_i == i
-	var pts := UI.cut_panel_pts(t)
-	UI.fill(self, pts, Color(ink, 0.9))
+	draw_rect(t, Color(ink, 0.9))
 	if lit and not dim:
-		UI.fill(self, pts, Color(paper, 0.1))
-	UI.outline(self, pts, Color(tint, 0.9 if lit else 0.5), 1.0)
+		draw_rect(t, Color(paper, 0.1))
+	draw_rect(t, Color(tint, 0.9 if lit else 0.5), false, 1.0)
 	draw_rect(Rect2(t.position.x, t.position.y, 6.0, t.size.y), Color(tint, 0.35 if dim else 1.0))
 	var tx := t.position.x + 14.0
 	var extra := ""

@@ -44,12 +44,18 @@ signal carry_drop(gpos: Vector2, alt: bool)
 signal carry_cancel
 signal view_moved  ## a middle-button pan moved the rows (the strip at the bottom follows)
 
-const VIEW_ROW_H := 112.0 + MakerTimeline.H + MakerTimeline.GAP  ## about how tall a row (paper and timing strip) wants to be, px
+const VIEW_ROW_H := 112.0 + MakerTimeline.H + MakerTimeline.GAP  ## about how tall a row (paper and timing strip) wants to be, px at TIMING's strip
 const ZOOMS := [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]  ## the time axis stretched this many times
 const MARGIN := 16.0  ## px of paper left of each row's first bar, so a note on the downbeat is whole
 const DRAG_PX := 5.0  ## a Shift+press that moves further than this is a selection, not a click
+const PAPER_H := 112.0  ## a row's lane and its ruler, without the strip under it
 
 var grid: MakerGrid
+var mode := "timing"  ## the mode in hand (MakerModes): which parts the strip has, and how tall it is
+## The head row above row 1: the "silence before the song" lane the TIMING waveform card adds, 0
+## until that card lands. Everything that places a row goes through _row_y(); a card that sets
+## this must also take it out of the point-to-place maths in hit() (MakerTime) and _update_cursor.
+var head_h := 0.0
 var snap := 4
 var hero := Color.WHITE
 var scroll := 0.0  ## the row at the top, a float
@@ -76,6 +82,7 @@ var brush: MakerBrush  ## the screen's brush, for the ghost
 var hand: MakerHand  ## the screen's hand, for what is in the way and the selection
 var shift := false  ## Shift is held (the ghost shows every note big)
 var ghost_on := true  ## the screen turns the ghost off while something else (the radial) has the mouse
+var notes_ok := true  ## the mode's brush, rolls and selection: off in SECTIONS and BLUEPRINT
 var drag: Dictionary = {}  ## the drag in hand: {kind: "hold" | "span" | "select" | "ruler", a, b, px}
 var zoom_i := 0
 var zoom := 1.0
@@ -145,14 +152,29 @@ func setup(g: MakerGrid) -> void:
 	relayout()
 
 
+## The mode in hand (MakerModes): the strip's parts and height under each row, and whether the
+## brush works here. The view (scroll, pan, zoom, snap) and the selection stay where they are: the
+## same bars stay on screen, a mode only changes the lens on them.
+func set_mode(m: String) -> void:
+	if m == mode:
+		return
+	cancel_drag()
+	mode = m
+	notes_ok = MakerModes.notes_ok(m)
+	if time != null:
+		time.relayout()
+	relayout()
+
+
 ## metrics from the size, and as many rows as the screen holds
 func relayout() -> void:
 	if size.x < 10.0 or size.y < 10.0:
 		return
-	view_rows = maxi(3, int(round(size.y / VIEW_ROW_H)))
+	var strip := MakerModes.strip_h(mode) + MakerTimeline.GAP
+	view_rows = maxi(3, int(round(size.y / (PAPER_H + strip))))
 	row_h = size.y / float(view_rows)
 	row_gap = 10.0
-	rh = row_h - row_gap - MakerTimeline.H - MakerTimeline.GAP  ## the notes' paper: the strip is under it
+	rh = row_h - row_gap - strip  ## the notes' paper: the mode's strip is under it
 	ruler_h = 22.0
 	note_r = clampf((rh - ruler_h) * 0.125, 8.0, 14.0)
 	var lean := UI.SLANT * rh
@@ -401,7 +423,7 @@ func set_playhead(t: float) -> void:
 # ---------- where things are on the screen ----------
 
 func _row_y(r: float) -> float:
-	return (r - scroll) * row_h + row_gap * 0.5
+	return head_h + (r - scroll) * row_h + row_gap * 0.5
 
 
 ## the y of the middle of a row's lane (where notes sit)
@@ -507,6 +529,8 @@ func _press(event: InputEventMouseButton) -> void:
 			_update_cursor(event.position)
 			if cur_row < 0:
 				return
+			if not notes_ok and not _in_ruler(event.position):  # SECTIONS and BLUEPRINT are not places to put notes
+				return
 			accept_event()
 			var tape = _tape_at(event.position) if editing == "" else null
 			if _in_ruler(event.position):  # a click seeks (when it is let go), a drag pans
@@ -531,6 +555,8 @@ func _press(event: InputEventMouseButton) -> void:
 				return
 			if time.context(event.position, event.global_position):
 				return
+			if not notes_ok:
+				return  # no notes to erase, no blueprint bands to ask about here
 			var n = note_at_point(event.position)
 			if editing != "" or (n != null and not n.has("src")):  # a written note (or, editing, any note): the screen decides
 				if n != null:
@@ -763,12 +789,19 @@ func _tape_at(p: Vector2) -> Variant:
 
 # ---------- the moving parts ----------
 
+## The head row above row 1 (the "silence before the song" lane, head_h tall): the TIMING waveform
+## card draws it here, on this layer, in the canvas's coordinates. Empty until that card lands.
+func _paint_head(ci: CanvasItem) -> void:
+	pass
+
+
 func _paint(ci: Control) -> void:
 	if grid == null:
 		return
 	ci.draw_set_transform(Vector2(-gutter, 0.0))  # the layer starts at the gutter's edge; draw in the canvas's coordinates
 	var paper := Palette.PRINT_PAPER
 	var ink := Palette.PRINT_INK
+	_paint_head(ci)
 	# the selection and the brush's ghost, under the cursor
 	MakerGhost.paint(ci, self)
 	MakerUses.paint(ci, self)

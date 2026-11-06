@@ -57,7 +57,7 @@ func bind(e: TkcEdit) -> void:
 
 func _sync() -> void:
 	var doc := cv.grid.doc
-	var key := "%d|%s|%s|%s|%s" % [doc.revision, cv.px_q, cv.rh, cv.row_gap, cv.grid.nrows]
+	var key := "%d|%s|%s|%s|%s|%s" % [doc.revision, cv.px_q, cv.rh, cv.row_gap, cv.grid.nrows, cv.mode]
 	if key == _lay_key:
 		return
 	_lay_key = key
@@ -77,6 +77,11 @@ func _sync() -> void:
 		scale_hi = hi + 0.4
 
 
+## the rows' geometry changed (a mode, a resize): what is laid out is worked out again
+func relayout() -> void:
+	_lay_key = ""
+
+
 func lock_scale(on: bool) -> void:
 	_locked = on
 	if not on:
@@ -86,13 +91,34 @@ func lock_scale(on: bool) -> void:
 ## y in the strip (0 at its top) of a speed
 func y_of_speed(x: float) -> float:
 	var t := (log(maxf(x, 1e-6)) / log(2.0) - scale_lo) / (scale_hi - scale_lo)
-	return lerpf(MakerTimeline.GY1, MakerTimeline.GY0, clampf(t, -0.04, 1.04))
+	return lerpf(gy1(), gy0(), clampf(t, -0.04, 1.04))
 
 
 ## the speed at a y in the strip
 func speed_of_y(y: float) -> float:
-	var t := clampf((MakerTimeline.GY1 - y) / (MakerTimeline.GY1 - MakerTimeline.GY0), 0.0, 1.0)
+	var t := clampf((gy1() - y) / (gy1() - gy0()), 0.0, 1.0)
 	return pow(2.0, scale_lo + t * (scale_hi - scale_lo))
+
+
+# ---------- the mode's strip ----------
+
+## The strip's height in the mode in hand (MakerModes): the rows make room for it (MakerCanvas).
+func strip_h() -> float:
+	return MakerModes.strip_h(cv.mode)
+
+
+## which parts the mode's strip holds: sections, gogo, tempo, meter, barline, graph
+func parts() -> Dictionary:
+	return MakerModes.parts(cv.mode)
+
+
+## the speed graph's top and bottom in the strip
+func gy0() -> float:
+	return MakerModes.graph_y(cv.mode).x
+
+
+func gy1() -> float:
+	return MakerModes.graph_y(cv.mode).y
 
 
 ## the speed the line has at a place (quarter notes from bar 1): what the graph draws
@@ -156,8 +182,9 @@ func layout(r: int) -> Array:
 	var p0 := Vector4i(first, 0, 0, 1)
 	var p1 := Vector4i(last + 1, 0, 0, 1)
 	var top := strip_top()
-	# the sections: a tape over the bars it holds
-	for s in doc.sections:
+	var part := parts()
+	# 1. the sections: a tape over the bars it holds
+	for s in (doc.sections if part.sections else []):
 		if s.to < first or s.from > last:
 			continue
 		var xa := (g.bar_q[maxi(s.from, first)] - q0) * px
@@ -166,8 +193,8 @@ func layout(r: int) -> Array:
 		items.append({"kind": "section", "row": r, "rect": rc, "from": s.from, "to": s.to, "label": s.label, "head": s.from >= first})
 		if s.to <= last:
 			items.append({"kind": "sec_end", "row": r, "rect": Rect2(xb - 6.0, rc.position.y, 10.0, rc.size.y), "from": s.from, "to": s.to, "label": s.label})
-	# the go-go band, its ends
-	for gg in doc.gogos:
+	# 2. the go-go band, its ends
+	for gg in (doc.gogos if part.gogo else []):
 		if TkcPos.cmp(gg.to, p0) <= 0 or TkcPos.cmp(gg.from, p1) >= 0:
 			continue
 		var a: float = g.q_of_pos(gg.from)
@@ -180,24 +207,27 @@ func layout(r: int) -> Array:
 			items.append({"kind": "gogo_a", "row": r, "rect": Rect2(xa - 5.0, y, 10.0, MakerTimeline.GOGO_H), "from": gg.from, "to": gg.to})
 		if TkcPos.cmp(gg.to, p1) <= 0:
 			items.append({"kind": "gogo_b", "row": r, "rect": Rect2(xb - 5.0, y, 10.0, MakerTimeline.GOGO_H), "from": gg.from, "to": gg.to})
-	# the flags: tempo, meter and barline at their places; ones that would overlap sit side by side
+	# 3. the flags: tempo, meter and barline at their places; ones that would overlap sit side by side
 	var flags: Array = []
-	var i0 := TkcPos.lower_bound(doc.tempos, "pos", p0)
-	var i1 := TkcPos.lower_bound(doc.tempos, "pos", p1)
-	for i in range(i0, i1):
-		var t: Dictionary = doc.tempos[i]
-		flags.append({"kind": "tempo", "x": (g.q_of_pos(t.pos) - q0) * px, "pos": t.pos, "bpm": t.bpm, "order": 0,
-			"text": "%s BPM" % TkcDoc.fmt_decimal(t.bpm)})
-	for m in doc.meters:
-		if m.bar >= first and m.bar <= last:
-			flags.append({"kind": "meter", "x": (g.bar_q[m.bar] - q0) * px, "bar": m.bar, "num": m.num, "den": m.den, "order": 1,
-				"text": "%d/%d" % [m.num, m.den]})
-	var b0 := TkcPos.lower_bound(doc.barlines, "pos", p0)
-	var b1 := TkcPos.lower_bound(doc.barlines, "pos", p1)
-	for i in range(b0, b1):
-		var bl: Dictionary = doc.barlines[i]
-		flags.append({"kind": "barline", "x": (g.bar_q[bl.pos.x] - q0) * px, "bar": bl.pos.x, "on": bl.on, "order": 2,
-			"text": "BARLINE ON" if bl.on else "BARLINE OFF"})
+	if part.tempo:
+		var i0 := TkcPos.lower_bound(doc.tempos, "pos", p0)
+		var i1 := TkcPos.lower_bound(doc.tempos, "pos", p1)
+		for i in range(i0, i1):
+			var t: Dictionary = doc.tempos[i]
+			flags.append({"kind": "tempo", "x": (g.q_of_pos(t.pos) - q0) * px, "pos": t.pos, "bpm": t.bpm, "order": 0,
+				"text": "%s BPM" % TkcDoc.fmt_decimal(t.bpm)})
+	if part.meter:
+		for m in doc.meters:
+			if m.bar >= first and m.bar <= last:
+				flags.append({"kind": "meter", "x": (g.bar_q[m.bar] - q0) * px, "bar": m.bar, "num": m.num, "den": m.den, "order": 1,
+					"text": "%d/%d" % [m.num, m.den]})
+	if part.barline:
+		var b0 := TkcPos.lower_bound(doc.barlines, "pos", p0)
+		var b1 := TkcPos.lower_bound(doc.barlines, "pos", p1)
+		for i in range(b0, b1):
+			var bl: Dictionary = doc.barlines[i]
+			flags.append({"kind": "barline", "x": (g.bar_q[bl.pos.x] - q0) * px, "bar": bl.pos.x, "on": bl.on, "order": 2,
+				"text": "BARLINE ON" if bl.on else "BARLINE OFF"})
 	flags.sort_custom(func(a, b): return a.x < b.x or (a.x == b.x and a.order < b.order))
 	var next_x := -1e9
 	for f in flags:
@@ -207,13 +237,13 @@ func layout(r: int) -> Array:
 		f.row = r
 		next_x = x + fw
 		items.append(f)
-	# the speed graph: the handles of eased spans first, then the keys over them
+	# 4. the speed graph: the handles of eased spans first, then the keys over them
 	var k0 := _first_key_touching(q0)
 	var k_end := q0 + g.row_span(r)
 	var keys: Array = []
 	var handles: Array = []
 	var k := maxi(k0, 0)
-	while k < doc.scrolls.size() and _kq[k] <= k_end + 1e-9:
+	while part.graph and k < doc.scrolls.size() and _kq[k] <= k_end + 1e-9:
 		var s: Dictionary = doc.scrolls[k]
 		var xk := (_kq[k] - q0) * px
 		if _kq[k] >= q0 - 1e-9 and (TkcPos.cmp(s.pos, p1) < 0):
@@ -263,7 +293,7 @@ func hit(p: Vector2) -> Dictionary:
 		return {}
 	var ly := p.y - (float(r) - cv.scroll) * cv.row_h
 	var top := strip_top()
-	if ly < top or ly > top + MakerTimeline.H:
+	if ly < top or ly > top + strip_h():
 		return {}
 	var lx := p.x - cv.gutter - (MakerCanvas.MARGIN - cv.pan_q * cv.px_q)
 	if lx < -MakerCanvas.MARGIN or lx > cv.grid.row_span(r) * cv.px_q + 4.0:
@@ -288,13 +318,16 @@ func hit(p: Vector2) -> Dictionary:
 	if not best.is_empty():
 		return best
 	var rel := ly - top
+	var part := parts()
 	var track := "graph"
-	if rel < MakerTimeline.GOGO_Y - 1.0:
+	if part.sections and rel < MakerTimeline.GOGO_Y - 1.0:
 		track = "section"
-	elif rel < MakerTimeline.FLAG_Y - 1.0:
+	elif part.gogo and rel < MakerTimeline.FLAG_Y - 1.0:
 		track = "gogo"
-	elif rel < MakerTimeline.GY0 - 6.0:
+	elif (part.tempo or part.meter or part.barline) and rel < gy0() - 6.0:
 		track = "flag"
+	if track == "graph" and not part.graph:
+		return {}  # the mode's strip has no graph: this is not a place to press
 	return {"kind": "none", "track": track, "row": r, "lx": lx, "ly": ly}
 
 

@@ -1,106 +1,372 @@
 class_name MakerSide
 extends Control
-## The side panel's card: the brush in hand (its cells, at the current snap), the tool, the zoom,
-## the selection, and the keys. The screen fills `info` and calls refresh(); this only draws.
-## The panel's plate is the screen's (it leans on the shared slant, so lower lines get less width).
+## The side panel at the left of the rows: today's tools, sorted into the mode (MakerModes). It
+## draws one card for the mode in hand and says which control was clicked (`act`); the screen
+## decides what that does. The keys it lists at its foot are only the current mode's.
+##
+##   TIMING     the tempo, the offset, TAP, METRO with the slow clicks, SET BAR 1 HERE, the tempo
+##              changes, and where the waveform card will put its drift and suggestion
+##   NOTES      the brush (its cells, the tool, the snaps), the zoom, the selection
+##   SECTIONS   the bars of the song, the bar under the cursor (its meter, its barline, its go-go)
+##              and the sections as a list
+##   BLUEPRINT  the chart's blueprints, to pick one (its card fills the rest)
+##
+## The panel's plate is the screen's (a plain rectangle; it used to lean on the shared slant).
 
-const KEYS := [
-	["MID-DRAG", "PAN"], ["STRIP", "TIMING"], ["SHELVES", "BLUEPRINTS"],
-	["Q", "RADIAL"], ["F", "SWAP D/K"], ["/", "TYPE"], ["R", "ROLL"], ["B", "BALLOON"],
-	["SHIFT", "BIG"], ["S-DRAG", "SELECT"], ["R-CLICK", "DELETE"],
-	["CTRL C V", "COPY"], ["DEL", "REMOVE"], ["ALT WHEEL", "ZOOM"],
-	["P", "TEST PLAY"], ["A", "AUTOPLAY"], ["G", "FILES"],
-]
+signal act(id: String, arg: int)
 
-var info := {}  ## {cells, big, snap, tool, zoom_i, zoom_text, picked, clip, hero}
+const TOOLS := ["brush", "roll", "balloon"]  ## what the NOTES tool buttons pick, by arg
+const METERS := [[4, 4], [3, 4], [2, 4], [6, 8]]  ## the SECTIONS meter chips, by arg
+
+var info := {}  ## what the screen fills, see refresh()
+var hover := ""
+var hover_arg := 0
+var _hits: Array = []  ## [Rect2, id, arg]
 
 
 func _init() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
 
 
 func refresh() -> void:
 	queue_redraw()
 
 
+func rect_of(id: String) -> Rect2:
+	for h in _hits:
+		if h[1] == id:
+			return h[0]
+	return Rect2()
+
+
 func _draw() -> void:
 	if info.is_empty():
 		return
-	var paper := Palette.PRINT_PAPER
-	var grey := Palette.PRINT_GREY
-	var ink := Palette.PRINT_INK
-	var hero: Color = info.hero
-	var lean := minf(UI.SLANT * size.y, size.x * 0.3)
-	var wide := size.x - 24.0  # the top of the panel
-	var x := 14.0
-	var y := 26.0
-	# 1. the brush: its cells as they would lie, at the snap
-	UI.text(self, "BRUSH", Vector2(x, y), 11, grey, UI.CAPS)
-	var tag := "1/%d BEAT" % info.snap
-	UI.text(self, tag, Vector2(x + wide, y), 10, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	_hits.clear()
+	match str(info.get("mode", "notes")):
+		"timing":
+			_timing()
+		"sections":
+			_sections()
+		"blueprint":
+			_blueprint()
+		_:
+			_notes()
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hover != "" else Control.CURSOR_ARROW
+
+
+# ---------- the pieces every card has ----------
+
+func _x0() -> float:
+	return 12.0
+
+
+func _wide() -> float:
+	return size.x - 24.0
+
+
+func _hero() -> Color:
+	return info.get("hero", Color.WHITE)
+
+
+func _head(text: String, y: float, right := "") -> void:
+	UI.text(self, text, Vector2(_x0(), y), 10, Palette.PRINT_GREY, UI.CAPS)
+	if right != "":
+		UI.text(self, right, Vector2(_x0() + _wide(), y), 9, Color(Palette.PRINT_GREY, 0.8), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+
+
+## a plain button: a rectangle, lit when `on`, and a hit
+func _btn(id: String, arg: int, r: Rect2, label: String, on: bool, size_px := 10) -> void:
+	var lit := hover == id and hover_arg == arg
+	if on:
+		draw_rect(r, _hero())
+	else:
+		draw_rect(r, Color(Palette.PRINT_PAPER, 0.13 if lit else 0.05))
+		draw_rect(r, Color(Palette.PRINT_PAPER, 0.5 if lit else 0.25), false, 1.0)
+	UI.text(self, label, Vector2(r.get_center().x, r.get_center().y + size_px * 0.36), size_px,
+		Palette.PRINT_INK if on else Palette.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	_hits.append([r, id, arg])
+
+
+## a value that can be clicked to type a new one, underlined while the pointer is on it
+func _value(id: String, r: Rect2, text: String, x: float, y: float, size_px: int, face: int) -> void:
+	var col := Palette.PRINT_PAPER
+	if hover == id:
+		draw_line(Vector2(x, y + 4.0), Vector2(x + UI.tw(text, size_px, face), y + 4.0), col, 1.0)
+	UI.text(self, text, Vector2(x, y), size_px, col, face)
+	_hits.append([r, id, 0])
+
+
+## the mode's keys, as far down the panel as it goes
+func _keys(y: float) -> void:
+	var keys: Array = MakerModes.KEYS.get(str(info.get("mode", "notes")), [])
+	for k in keys:
+		if y > size.y - 12.0:
+			break
+		var kw := UI.tw(k[0], 9, UI.CAPS) + 10.0
+		if kw > 40.0:  # a long key: no cap, its name then what it does
+			UI.text(self, k[0], Vector2(_x0(), y), 9, Palette.PRINT_PAPER, UI.CAPS)
+			UI.text(self, k[1], Vector2(_x0() + kw, y), 9, Palette.PRINT_GREY, UI.CAPS)
+		else:
+			var cap := Rect2(_x0(), y - 10.0, kw, 14.0)
+			draw_rect(cap, Color(Palette.PRINT_PAPER, 0.08))
+			draw_rect(cap, Color(Palette.PRINT_PAPER, 0.28), false, 1.0)
+			UI.text(self, k[0], Vector2(cap.get_center().x, y), 9, Palette.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+			UI.text(self, k[1], Vector2(_x0() + kw + 4.0, y), 9, Palette.PRINT_GREY, UI.CAPS)
+		y += 17.0
+
+
+# ---------- TIMING ----------
+
+func _timing() -> void:
+	var x := _x0()
+	var wide := _wide()
+	var y := 22.0
+	# 1. the tempo, big and clickable
+	_head("TEMPO", y)
+	y += 26.0
+	var bpm: String = str(info.get("bpm", "—"))
+	_value("bpm", Rect2(x - 2.0, y - 22.0, wide, 28.0), bpm, x, y, 26, UI.NUM)
+	UI.text(self, "BPM · CLICK TO TYPE", Vector2(x, y + 12.0), 8, Palette.PRINT_GREY, UI.CAPS)
+	y += 40.0
+	# 2. the offset, in seconds, milliseconds and samples
+	_head("OFFSET", y)
+	y += 22.0
+	var off: String = str(info.get("offset_s", "—"))
+	_value("offset", Rect2(x - 2.0, y - 18.0, wide, 24.0), off, x, y, 20, UI.NUM)
+	UI.text(self, "%s ms · %s smp" % [str(info.get("offset_ms", "")), str(info.get("offset_smp", ""))],
+		Vector2(x, y + 13.0), 9, Palette.PRINT_GREY, UI.NUM)
 	y += 30.0
-	var cells: String = info.big if info.get("shift", false) else info.cells
+	# 3. tap, and the metro with its slow clicks
+	var bw := (wide - 6.0) * 0.5
+	_btn("tap", 0, Rect2(x, y, bw, 22.0), "TAP", int(info.get("tap_count", 0)) > 0)
+	_btn("metro", 0, Rect2(x + bw + 6.0, y, bw, 22.0), "METRO", bool(info.get("metro", false)))
+	y += 28.0
+	var sx := x
+	for s in [25, 50, 75]:
+		var label := "%s×" % TkcDoc.fmt_decimal(float(s) / 100.0)
+		var sw := (wide - 12.0) / 3.0
+		_btn("speed", s, Rect2(sx, y, sw, 18.0), label, is_equal_approx(float(info.get("speed", 1.0)), float(s) / 100.0), 9)
+		sx += sw + 6.0
+	y += 26.0
+	_btn("bar1", 0, Rect2(x, y, wide, 22.0), "SET BAR 1 HERE", false)
+	y += 32.0
+	# 4. where the tempo changes are
+	var ch: Array = info.get("tempo_changes", [])
+	_head("TEMPO CHANGES", y, "%d" % ch.size())
+	y += 14.0
+	for i in ch.size():
+		var t: Dictionary = ch[i]
+		var r := Rect2(x, y, wide, 14.0)
+		if hover == "tempo" and hover_arg == i:
+			draw_rect(r, Color(Palette.PRINT_PAPER, 0.1))
+		_hits.append([r, "tempo", i])
+		UI.text(self, "BAR %d" % int(t.bar), Vector2(x + 2.0, y + 10.0), 9, Palette.PRINT_PAPER, UI.CAPS)
+		UI.text(self, "%s BPM" % TkcDoc.fmt_decimal(t.bpm), Vector2(x + wide - 2.0, y + 10.0), 9,
+			Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += 15.0
+	y += 10.0
+	# 5. what the waveform card will bring here
+	var note := "DRIFT, THE SUGGESTION AND THE LANE'S WAVEFORM COME WITH THE WAVEFORM CARD"
+	for line in UI.wrap(note, wide, 9, UI.CAPS):
+		UI.text(self, line, Vector2(x, y), 9, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+		y += 12.0
+	_keys(y + 8.0)
+
+
+# ---------- NOTES ----------
+
+func _notes() -> void:
+	var x := _x0()
+	var wide := _wide()
+	var y := 22.0
+	# 1. the brush: its cells as they would lie, at the snap
+	var cells: String = info.big if info.get("shift", false) else str(info.get("cells", "d"))
+	_head("BRUSH", y, "1/%d BEAT" % int(info.get("snap", 4)))
+	y += 24.0
 	var n := cells.length()
-	var sp := minf(22.0, (wide - 12.0) / float(maxi(n, 1)))
-	var rad := clampf(sp * 0.42, 3.0, 9.0)
+	var sp := minf(20.0, (wide - 10.0) / float(maxi(n, 1)))
+	var rad := clampf(sp * 0.42, 3.0, 8.0)
 	for k in n:
-		var p := Vector2(x + 8.0 + float(k) * sp, y)
+		var p := Vector2(x + 7.0 + float(k) * sp, y)
 		var ch := cells[k]
 		if ch == ".":
-			draw_arc(p, 2.5, 0.0, TAU, 10, Color(paper, 0.55), 1.0, true)
+			draw_arc(p, 2.5, 0.0, TAU, 10, Color(Palette.PRINT_PAPER, 0.55), 1.0, true)
 			continue
 		var big := ch == "D" or ch == "K"
 		var col := MakerLook.DON if (ch == "d" or ch == "D") else MakerLook.KA
 		var rr := minf(rad * (1.3 if big else 1.0), sp * 0.5)
 		draw_circle(p, rr, col, true, -1.0, true)
-		draw_arc(p, rr, 0.0, TAU, 20, paper, 1.4, true)
-	y += 28.0
-	UI.cut_text(self, cells, x, y, wide, 18, paper, UI.NUM)
-	y += 30.0
+		draw_arc(p, rr, 0.0, TAU, 20, Palette.PRINT_PAPER, 1.4, true)
+	y += 24.0
+	UI.cut_text(self, cells, x, y, wide, 16, Palette.PRINT_PAPER, UI.NUM)
+	y += 24.0
 	# 2. the tool
-	UI.text(self, "TOOL", Vector2(x, y), 11, grey, UI.CAPS)
-	y += 22.0
-	var tool: String = info.tool
-	var tool_name: String = {"brush": "BRUSH", "roll": "ROLL", "balloon": "BALLOON"}[tool]
-	var hint: String = {"brush": "CLICK PLACES", "roll": "DRAG IT OUT", "balloon": "DRAG, THEN TYPE HITS"}[tool]
-	UI.text(self, tool_name, Vector2(x, y), 16, paper, UI.NUM)
-	draw_rect(Rect2(x, y + 5.0, UI.tw(tool_name, 16, UI.NUM), 3.0), hero)
-	UI.text(self, hint, Vector2(x, y + 21.0), 10, grey, UI.CAPS)
-	y += 50.0
-	# 3. the zoom: every row stretched, panned together
-	var zi: int = info.zoom_i
-	UI.text(self, "ZOOM", Vector2(x, y), 11, grey, UI.CAPS)
-	UI.text(self, info.zoom_text, Vector2(x + 48.0, y), 16, paper, UI.NUM)
+	_head("TOOL", y)
+	y += 10.0
+	var tw := (wide - 10.0) / 3.0
+	for i in TOOLS.size():
+		_btn("tool", i, Rect2(x + float(i) * (tw + 5.0), y, tw, 20.0), TOOLS[i].to_upper(),
+			str(info.get("tool", "brush")) == TOOLS[i], 9)
+	y += 30.0
+	# 3. the snap
+	_head("SNAP  1/N", y)
+	y += 10.0
+	var sx := x
+	for s in [1, 2, 3, 4, 6, 8, 12, 16]:
+		if sx + 30.0 > x + wide:
+			sx = x
+			y += 24.0
+		var sw := 26.0 if s < 10 else 30.0
+		_btn("snap", int(s), Rect2(sx, y, sw, 19.0), str(s), int(info.get("snap", 4)) == s, 10)
+		sx += sw + 4.0
+	y += 30.0
+	# 4. the zoom, and the selection
+	var zi: int = int(info.get("zoom_i", 0))
+	_head("ZOOM", y, str(info.get("zoom_text", "1x")))
 	y += 12.0
 	var steps := MakerCanvas.ZOOMS.size()
-	var tw := (wide - 4.0) / float(steps)
+	var zw := (wide - 4.0) / float(steps)
 	for i in steps:
-		var r := Rect2(x + float(i) * tw, y, tw - 3.0, 5.0)
-		draw_rect(r, hero if i <= zi else Color(paper, 0.18))
-	UI.text(self, "SHIFT+WHEEL PANS", Vector2(x, y + 19.0), 9, grey, UI.CAPS)
-	y += 44.0
-	# 4. the selection
-	var picked: int = info.picked
-	var clip: int = info.clip
-	var sel := "NOTHING SELECTED" if picked == 0 else "%d NOTE%s SELECTED" % [picked, "" if picked == 1 else "S"]
-	UI.text(self, sel, Vector2(x, y), 11, hero if picked > 0 else grey, UI.CAPS)
+		_btn("zoom", i, Rect2(x + float(i) * zw, y, zw - 3.0, 5.0), "", i <= zi, 9)
+	y += 24.0
+	var picked: int = int(info.get("picked", 0))
+	var clip: int = int(info.get("clip", 0))
+	UI.text(self, "NOTHING SELECTED" if picked == 0 else "%d NOTE%s SELECTED" % [picked, "" if picked == 1 else "S"],
+		Vector2(x, y), 9, _hero() if picked > 0 else Palette.PRINT_GREY, UI.CAPS)
 	if clip > 0:
+		UI.text(self, "%d COPIED" % clip, Vector2(x, y + 13.0), 9, Palette.PRINT_GREY, UI.CAPS)
+	_keys(y + 26.0)
+
+
+# ---------- SECTIONS ----------
+
+func _sections() -> void:
+	var x := _x0()
+	var wide := _wide()
+	var y := 24.0
+	# 1. the song, in bars
+	_head("MACRO ARRANGEMENT", y)
+	y += 24.0
+	UI.text(self, "%d BARS" % int(info.get("bars", 0)), Vector2(x, y), 22, Palette.PRINT_PAPER, UI.NUM)
+	var sec_txt := ("%s s" % TkcDoc.fmt_decimal(float(info.get("audio_s", 0.0)))) if float(info.get("audio_s", 0.0)) < 36000.0 else "— s"
+	UI.text(self, UI.fit(sec_txt, wide * 0.48, 10, UI.NUM), Vector2(x + wide, y), 10, Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+	y += 8.0
+	draw_line(Vector2(x, y), Vector2(x + wide, y), Color(Palette.PRINT_PAPER, 0.15), 1.0)
+	y += 22.0
+	# 2. the bar under the cursor: its meter, its barline, its go-go
+	var cur: int = maxi(int(info.get("cur_bar", 0)), 1)
+	_head("BAR UNDER THE CURSOR" if int(info.get("cur_bar", 0)) > 0 else "BAR 1 (NO CURSOR)", y)
+	y += 10.0
+	var box := Rect2(x, y, wide, 100.0)
+	draw_rect(box, Color(Palette.PRINT_PAPER, 0.04))
+	draw_rect(box, Color(_hero(), 0.8), false, 1.0)
+	UI.text(self, "BAR %d" % cur, Vector2(x + 8.0, y + 20.0), 15, _hero(), UI.NUM)
+	UI.text(self, "%d/%d · %d NOTES" % [int(info.get("meter_num", 4)), int(info.get("meter_den", 4)), int(info.get("bar_notes", 0))],
+		Vector2(x + 8.0, y + 33.0), 9, Palette.PRINT_GREY, UI.CAPS)
+	UI.text(self, "METER", Vector2(x + 8.0, y + 48.0), 8, Palette.PRINT_GREY, UI.CAPS)
+	var mw := (wide - 16.0 - 12.0) / 4.0
+	for i in METERS.size():
+		var on: bool = METERS[i][0] == int(info.get("meter_num", 4)) and METERS[i][1] == int(info.get("meter_den", 4))
+		_btn("meter", i, Rect2(x + 8.0 + float(i) * (mw + 4.0), y + 52.0, mw, 18.0), "%d/%d" % METERS[i], on, 9)
+	var hw := (wide - 22.0) * 0.5
+	_btn("barline", 0, Rect2(x + 8.0, y + 76.0, hw, 18.0), "BARLINE", bool(info.get("barline_on", true)), 9)
+	_btn("gogo", 0, Rect2(x + 8.0 + hw + 6.0, y + 76.0, hw, 18.0), "GO-GO", bool(info.get("gogo", false)), 9)
+	y += 110.0
+	# 3. the sections of the song, as a list
+	var secs: Array = info.get("sections", [])
+	_head("SECTIONS IN SONG", y, "%d" % secs.size())
+	y += 14.0
+	var cur_sec := str(info.get("cur_section", ""))
+	for i in secs.size():
+		var s: Dictionary = secs[i]
+		var r := Rect2(x, y, wide, 15.0)
+		var here := str(s.label) == cur_sec and cur_sec != ""
+		if here:
+			draw_rect(r, Color(_hero(), 0.16))
+		elif hover == "section" and hover_arg == i:
+			draw_rect(r, Color(Palette.PRINT_PAPER, 0.1))
+		_hits.append([r, "section", i])
+		UI.text(self, UI.fit(str(s.label), wide - 56.0, 9, UI.CAPS), Vector2(x + 4.0, y + 11.0), 9,
+			_hero() if here else Palette.PRINT_PAPER, UI.CAPS)
+		UI.text(self, "%d–%d" % [int(s.from), int(s.to)], Vector2(x + wide - 4.0, y + 11.0), 9,
+			Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 		y += 16.0
-		UI.text(self, "%d COPIED" % clip, Vector2(x, y), 11, grey, UI.CAPS)
-	y += 30.0
-	# 5. the keys, as far down as the panel goes (its edge leans in)
-	for k in KEYS:
-		if y > size.y - 14.0:
-			break
-		var usable := size.x - lean * (y / maxf(size.y, 1.0)) - 20.0
-		var kw := UI.tw(k[0], 10, UI.CAPS) + 12.0
-		if kw > 36.0:  # a long key: no cap, its name then the label
-			UI.text(self, k[0], Vector2(x, y), 10, paper, UI.CAPS)
-			UI.text(self, k[1], Vector2(x + kw - 4.0, y), 10, grey, UI.CAPS)
-		else:
-			var cap := Rect2(x, y - 12.0, kw, 17.0)
-			draw_rect(cap, Color(paper, 0.08))
-			draw_rect(cap, Color(paper, 0.28), false, 1.0)
-			UI.text(self, k[0], Vector2(x + kw * 0.5, y), 10, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-			UI.text(self, k[1], Vector2(x + kw + 7.0, y), 10, grey, UI.CAPS)
-		y += 23.0
+	if secs.is_empty():
+		UI.text(self, "NONE YET: DOUBLE-CLICK", Vector2(x + 2.0, y + 11.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		UI.text(self, "THE STRIP'S TAPE TRACK", Vector2(x + 2.0, y + 23.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		y += 30.0
+	y += 12.0
+	var hint := "THE BAR-BLOCK VIEW COMES IN ITS OWN CARD: FOR NOW THE BARS AND THEIR TAPES ARE THE ROWS"
+	for line in UI.wrap(hint, wide, 9, UI.CAPS):
+		UI.text(self, line, Vector2(x, y), 9, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+		y += 12.0
+	_keys(y + 10.0)
+
+
+# ---------- BLUEPRINT ----------
+
+func _blueprint() -> void:
+	var x := _x0()
+	var wide := _wide()
+	var y := 22.0
+	var pats: Array = info.get("patterns", [])
+	_head("BLUEPRINTS", y, "%d" % pats.size())
+	y += 12.0
+	for i in pats.size():
+		var p: Dictionary = pats[i]
+		var r := Rect2(x, y, wide, 30.0)
+		var lit := hover == "bp" and hover_arg == i
+		draw_rect(r, Color(Palette.PRINT_PAPER, 0.1 if lit else 0.04))
+		draw_rect(r, Color(MakerLook.tint(i), 0.8), false, 1.0)
+		_hits.append([r, "bp", i])
+		UI.cut_text(self, str(p.name), x + 8.0, y + 14.0, wide - 40.0, 11, Palette.PRINT_PAPER, UI.BOLD)
+		UI.text(self, "×%d" % int(p.uses), Vector2(x + wide - 8.0, y + 14.0), 9, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.text(self, "%d NOTE%s" % [int(p.notes), "" if int(p.notes) == 1 else "S"], Vector2(x + 8.0, y + 25.0), 8, Palette.PRINT_GREY, UI.CAPS)
+		y += 34.0
+	if pats.is_empty():
+		UI.text(self, "NONE YET: SELECT NOTES", Vector2(x + 2.0, y + 12.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		UI.text(self, "AND DRAG THEM TO SONG", Vector2(x + 2.0, y + 24.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		y += 32.0
+	y += 10.0
+	var hint := "PICK ONE: ITS USES SHOW IN NOTES. ITS OWN VIEW COMES WITH ITS CARD; UNTIL THEN, EDIT IT IN PLACE FROM NOTES"
+	for line in UI.wrap(hint, wide, 9, UI.CAPS):
+		UI.text(self, line, Vector2(x, y), 9, Color(Palette.PRINT_GREY, 0.75), UI.CAPS)
+		y += 12.0
+	_keys(y + 10.0)
+
+
+# ---------- the mouse ----------
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var h := _hit_at(event.position)
+		var id: String = h[1] if not h.is_empty() else ""
+		var arg: int = h[2] if not h.is_empty() else 0
+		if id != hover or arg != hover_arg:
+			hover = id
+			hover_arg = arg
+			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed:
+		var h := _hit_at(event.position)
+		if h.is_empty():
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			act.emit(h[1], h[2])
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			act.emit(h[1], -1)
+		accept_event()
+
+
+func _hit_at(p: Vector2) -> Array:
+	for i in range(_hits.size() - 1, -1, -1):
+		var h: Array = _hits[i]
+		if (h[0] as Rect2).has_point(p):
+			return h
+	return []
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_MOUSE_EXIT and hover != "":
+		hover = ""
+		queue_redraw()
