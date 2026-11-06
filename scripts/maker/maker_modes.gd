@@ -26,7 +26,7 @@ const FKEY := {"timing": "F1", "notes": "F2", "sections": "F3", "blueprint": "F4
 const HINT := {
 	"timing": "DRAG BAR 1 TO A HIT · DRAG A BEAT FOR THE BPM · TAP OR TYPE THE TEMPO · WHEEL ZOOM, NO LIMIT",
 	"notes": "BRUSH, RADIAL, SNAPS, SELECT · DRAG USES IN FROM THE SHELF",
-	"sections": "METER, BARLINE, SECTIONS, GO-GO · BARS COME AS BLOCKS LATER",
+	"sections": "DRAG BARS TO REORDER · RESIZE CHANGES METER · SHIFT+CLICK SELECTS · BARS REST ON FIXED AUDIO GRID",
 	"blueprint": "ONE PATTERN ALONE AT THE SONG'S TEMPO · USES JUMP TO NOTES",
 }
 
@@ -65,8 +65,8 @@ const KEYS := {
 		["MID-DRAG", "PAN"], ["TAB", "MODE"],
 	],
 	"sections": [
-		["DRAG", "MOVE IT"], ["R-DRAG", "RESIZE"], ["CLICK", "EDIT IT"], ["R-CLICK", "MENU"],
-		["DOUBLE", "ADD ONE"], ["1-8", "SNAP"], ["MID-DRAG", "PAN"], ["TAB", "MODE"],
+		["CLICK", "SELECT"], ["SHIFT CLICK", "RUN"], ["DRAG", "SWAP"], ["ALT DRAG", "COPY"],
+		["ESC", "CANCEL"], ["METER", "CHIPS"], ["CTRL Z Y", "UNDO"], ["TAB", "MODE"],
 	],
 	"blueprint": [
 		["CLICK", "PICK ONE"], ["SPACE", "PLAY IT"], ["R", "ROLL"], ["B", "BALLOON"],

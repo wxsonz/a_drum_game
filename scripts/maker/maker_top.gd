@@ -172,7 +172,8 @@ func _mode_line() -> void:
 	# 3. the hint between the name and the clock, one line, cut to fit
 	var hx := 16.0 + UI.tw(name, UI.TITLE, UI.BOLD) + 26.0
 	var room := maxf(tx - cw - 30.0 - hx, 40.0)
-	UI.text(self, UI.fit(MakerModes.HINT.get(mode, ""), room, UI.SMALL), Vector2(hx, 104.0), UI.SMALL, Color(grey, 0.85))
+	var hint_text: String = str(info.get("hint", MakerModes.HINT.get(mode, "")))
+	UI.text(self, UI.fit(hint_text, room, UI.SMALL), Vector2(hx, 104.0), UI.SMALL, Color(grey, 0.85))
 
 
 ## PLAY/PAUSE, TEST PLAY, PREVIEW (V), SAVE/UNSAVED: one row at the right end of the mode line.

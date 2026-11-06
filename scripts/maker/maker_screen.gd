@@ -85,6 +85,7 @@ var side: MakerSide
 var chooser: MakerChooser
 var top: MakerTop
 var canvas: MakerCanvas
+var sections: MakerSections
 var strip: MakerStrip
 var preview: MakerPreview  ## the real lane in a strip (V): the chart at the cursor, or while playing
 var shelf: MakerShelf  ## SONG and GLOBAL blueprints
@@ -170,6 +171,10 @@ func _ready() -> void:
 	side = MakerSide.new()
 	side.act.connect(_on_side)
 	add_child(side)
+	sections = MakerSections.new()
+	sections.say.connect(_say)
+	sections.doc_changed.connect(_changed)
+	add_child(sections)
 	page = MakerBpPage.new()
 	page.say.connect(_say)
 	page.ask_rename.connect(func(text: String, at: Vector2): _begin_bp_field("bp_rename", text, at))
@@ -293,9 +298,14 @@ func _start(r: Dictionary) -> void:
 
 ## Work on a chart (a MakerSession).
 func begin(s: MakerSession) -> void:
+	visible = true
 	_drop_session()
 	session = s
-	grid = MakerGrid.new(s.doc, s.stream.get_length())
+	var stream_len: float = s.stream.get_length() if s.stream else 0.0
+	var stream_samples: int = int(round(stream_len * float(s.doc.rate)))
+	s.edit.end_from_audio(stream_samples)
+	s.edit.clear_history()
+	grid = MakerGrid.new(s.doc, stream_len)
 	audio.setup(s.doc, grid, s.stream)
 	snap = 4
 	hero = MakerLook.hero(s.doc.level)
@@ -310,6 +320,7 @@ func begin(s: MakerSession) -> void:
 	canvas.snap = snap
 	canvas.hero = hero
 	canvas.setup(grid)
+	sections.setup(s, grid)
 	mode_name = s.maker_mode if MakerModes.ORDER.has(s.maker_mode) else "timing"
 	_set_mode(mode_name, false)
 	strip.hero = hero
@@ -370,12 +381,14 @@ func _leave() -> void:
 func _show_parts() -> void:
 	var edit := mode == "edit"
 	var rows := mode_name != "blueprint"
+	var is_sec := mode_name == "sections"
 	top.visible = edit
-	canvas.visible = edit and rows
+	canvas.visible = edit and rows and not is_sec
+	sections.visible = edit and is_sec
 	strip.visible = edit
 	# the preview in BLUEPRINT mode is that pattern's first use, in the real lane
 	preview.visible = edit and preview.shown and (rows or mode_name == "blueprint")
-	side.visible = edit
+	side.visible = edit and not is_sec
 	page.visible = edit and mode_name == "blueprint"
 	shelf.visible = edit and mode_name == "notes"
 	toasts.visible = edit
@@ -405,11 +418,15 @@ func _layout() -> void:
 	preview.position = Vector2(0.0, h - MakerStrip.H - minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
 	preview.size = Vector2(w, minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
 	canvas.position = Vector2(SIDE_W, CONTENT_Y)
+	# TIMING's drift band takes its height from the rows; SECTIONS' bar blocks fill the content as
+	# they did (they are SECTIONS' only, so they take the full height)
 	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), maxf(content_h - band, 120.0))
 	if _drift_piece != null:
 		_drift_piece.visible = mode == "edit" and mode_name == "timing"
 		_drift_piece.position = Vector2(SIDE_W, CONTENT_Y + content_h - band)
 		_drift_piece.size = Vector2(maxf(w - SIDE_W, 120.0), band)
+	sections.position = Vector2(0.0, CONTENT_Y)
+	sections.size = Vector2(w, content_h)
 	page.position = Vector2(SIDE_W, CONTENT_Y)
 	# BLUEPRINT's page gives the drawer's height back, so its controls are never half-covered
 	var page_h := content_h
@@ -446,12 +463,13 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Palette.PRINT_INK)
 	if mode != "edit":
 		return
-	# the side panel's plate: a plain rectangle (the skewed end is gone from the maker)
-	var r := _panel_rect()
-	if r.size.y > 40.0:
-		draw_rect(r, Color(Palette.PRINT_PLATE, 0.6))
-		draw_rect(r, Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
-	if mode_name != "blueprint":
+	if mode_name != "sections":
+		# the side panel's plate: a plain rectangle (the skewed end is gone from the maker)
+		var r := _panel_rect()
+		if r.size.y > 40.0:
+			draw_rect(r, Color(Palette.PRINT_PLATE, 0.6))
+			draw_rect(r, Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
+	if mode_name != "blueprint" and mode_name != "sections":
 		# the wall behind the rows: the rows' own plates are drawn by the canvas
 		draw_rect(Rect2(SIDE_W, CONTENT_Y, size.x - SIDE_W, size.y - CONTENT_Y - MakerStrip.H - 4.0),
 			Color(Palette.PRINT_INK, 0.35))
@@ -545,6 +563,8 @@ func _changed() -> void:
 	_refresh_suggest()
 	_update_shelf()
 	_update_side()
+	if sections != null and mode_name == "sections":
+		sections.refresh()
 	strip.refresh()
 	strip.set_view(canvas.scroll, canvas.view_rows)
 	_update_info()
@@ -567,13 +587,17 @@ func _update_info() -> void:
 		state = "dirty"
 	elif _saved_at != "":
 		st = "SAVED  " + _saved_at
-	top.set_info({
+	var hint_str := sections.get_drag_hint() if (mode_name == "sections" and sections != null and sections.drag_active) else ""
+	var top_data := {
 		"title": d.title, "name": d.name, "kind": d.kind, "level": d.level, "hero": hero,
 		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm), "bars": d.last_bar(),
 		"mode": mode_name, "mode_i": MakerModes.index(mode_name),
 		"playing": audio.playing, "preview": preview != null and preview.shown,
 		"save_text": st, "save_state": state, "auto": autoplay,
-	})
+	}
+	if hint_str != "":
+		top_data["hint"] = hint_str
+	top.set_info(top_data)
 
 
 static func _offset_ms_text(d: TkcDoc) -> String:
@@ -897,6 +921,8 @@ func _set_mode(m: String, say := true) -> void:
 	page.set_look(hero, snap, audio.metronome)
 	_show_parts()
 	_layout()
+	if m == "sections" and sections != null:
+		sections.refresh()
 	_update_side()
 	_update_info()
 	if say and mode == "edit" and was != m:
@@ -2378,7 +2404,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 ## Esc puts down what is in hand, one thing at a time: a drag, the tool, the selection; then it leaves
 func _escape() -> void:
-	if not carry.is_empty():
+	if mode_name == "sections" and sections != null and sections.drag_active:
+		sections.cancel_drag()
+	elif not carry.is_empty():
 		_carry_cancel()
 	elif not canvas.drag.is_empty() or not canvas.time.drag.is_empty():
 		canvas.cancel_drag()
