@@ -144,6 +144,8 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
+- maker-pass (worker-2): review + measure the whole maker (faults list,
+  10-min session numbers), no fixes.
 - timing-wire (worker-1): TIMING's helpers wired (snap, drift strip,
   suggest + ACCEPT, slow click).
 Next, in order:
