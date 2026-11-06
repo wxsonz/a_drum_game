@@ -20,6 +20,8 @@ extends RefCounted
 
 const MIN_SAMPLES := 120.0  ## the wheel's deepest zoom shows about this many samples across the lane
 const DOT_LEVEL := 3.0  ## fewer samples per pixel than this and the waveform is one dot per sample
+const DOT_PX := 3.0  ## px between the dots when the lane holds more samples than that: spacing them
+##                     further apart draws the same curve for less (a row at a huge tempo does)
 const RULER_UNDER := 12000.0  ## a window narrower than this many samples gets the sample ruler
 
 var audio = null  ## the TaikoAudio instance while one is open
@@ -318,7 +320,10 @@ func _columns(ci: CanvasItem, g: MakerGrid, inv: Callable, x0: float, x1: float,
 			ci.draw_line(Vector2(x, mid - hi * hs), Vector2(x, mid - lo * hs), col, 1.0)
 
 
-## The exact samples, one dot each, joined: what the deepest zoom shows.
+## The exact samples, one dot each, joined: what the deepest zoom shows. Never more than one point
+## per pixel and one dot per DOT_PX px: a lane whose window spans more samples than it has pixels
+## draws the same curve with fewer points (a very high tempo makes a row's 8 bars a fraction of a
+## second, and one dot per sample there is hundreds of circles a frame for a line already solid).
 func _dots(ci: CanvasItem, g: MakerGrid, fwd: Callable, inv: Callable, x0: float, x1: float,
 		mid: float, hs: float, off: int) -> void:
 	var sa := sample_at_q(g, float(inv.call(x0)), off)
@@ -329,17 +334,24 @@ func _dots(ci: CanvasItem, g: MakerGrid, fwd: Callable, inv: Callable, x0: float
 	var to := mini(int(ceil(maxf(sa, sb))) + 1, length)
 	if to <= from:
 		return
+	var per_px := float(to - from) / maxf(x1 - x0, 1.0)
+	var stride := maxi(int(ceil(per_px)), 1)
+	# a dot where the samples are themselves at least DOT_PX apart; closer than that the joined line
+	# is already solid, and the dots would be paint spent on nothing (a row at a huge tempo)
+	var dots := per_px <= 1.0 / DOT_PX
 	clips += 1
 	var s = audio.samples(from, to - from)
 	var paper := Palette.PRINT_PAPER
 	var pts := PackedVector2Array()
-	for i in s.size():
+	for i in range(0, s.size(), stride):
 		var x := _x_of_sample(g, fwd, float(from + i), off)
 		if x < x0 - 2.0 or x > x1 + 2.0:
 			continue
 		pts.append(Vector2(x, mid - float(s[i]) * hs))
 	if pts.size() >= 2:
 		ci.draw_polyline(pts, Color(paper, 0.75), 1.2, true)
+	if not dots:
+		return
 	for p in pts:
 		ci.draw_circle(p, 1.6, paper, true, -1.0, true)
 

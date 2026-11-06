@@ -23,6 +23,9 @@ const KEY_GAP := 8.0  ## px between two key entries on a row
 const TEMPO_ROW_H := 13.0  ## one row of the TEMPO CHANGES list (BAR 1 is its first row), px
 const TEMPO_ROWS := 4  ## rows of that list the panel shows at once; the rest scroll under the pointer
 const BLOCK_LEAD := 10.0  ## px between a block's foot and the next block's heading
+const LOW_CONF := 0.30  ## a SUGGEST below this is not trusted: its numbers are greyed and ACCEPT asks
+const LOW_WORD := "LOW CONFIDENCE · CHECK BY EAR"  ## what a low-confidence suggestion says instead
+##                                                  of its confidence line (the BPM and offset greyed)
 
 var info := {}  ## what the screen fills, see refresh()
 var hover := ""
@@ -41,6 +44,9 @@ var tempo_shown := 0  ## tempo rows the last draw showed
 var tempo_more := 0  ## tempo rows the list could not show (0: the whole list is on the panel)
 var tempo_first := 0  ## the row of the list the window starts at (0: BAR 1)
 var tempo_head := ""  ## the TEMPO CHANGES head's right label as last drawn (a probe measures it)
+var sug_line := ""  ## the SUGGESTED block's confidence line as last drawn (a probe measures it)
+var sug_low := false  ## the last draw greyed the suggestion's numbers (it is under LOW_CONF)
+var sug_rows: Array = []  ## the warning's lines as last drawn (a probe measures each against the panel)
 
 
 func _init() -> void:
@@ -240,6 +246,9 @@ func _timing() -> void:
 	_head("SUGGESTED", hd, str(info.get("suggest_span", "")))
 	var sug: Dictionary = info.get("suggest", {})
 	if sug.is_empty():
+		sug_line = ""
+		sug_low = false
+		sug_rows = []
 		var why := str(info.get("suggest_why", ""))
 		if why == "":
 			why = "MEASURING THE SONG" if str(info.get("wave_state", "")) == "decoding" \
@@ -250,18 +259,44 @@ func _timing() -> void:
 			wy += 10.0
 		y = wy - 8.0
 	else:
+		# a suggestion the measurement itself does not trust says so: its numbers are greyed (they
+		# are a reading to check by ear, not a value to take) and ACCEPT asks once before it lands
+		var conf := float(sug.get("confidence", 0.0))
+		var low := conf < LOW_CONF
+		var num_col := Color(Palette.PRINT_PAPER, 0.78) if not low else Color(Palette.PRINT_GREY, 0.55)
 		var sv := "%.2f BPM" % float(sug.get("bpm", 0.0))
-		UI.text(self, sv, Vector2(x, hd + 18.0), 16, Color(Palette.PRINT_PAPER, 0.78), UI.NUM)
+		UI.text(self, sv, Vector2(x, hd + 18.0), 16, num_col, UI.NUM)
 		UI.text(self, "%.3f s" % float(sug.get("offset_s", 0.0)),
-			Vector2(x + UI.tw(sv, 16, UI.NUM) + 8.0, hd + 18.0), 10, Color(Palette.PRINT_GREY, 0.9), UI.NUM)
-		UI.text(self, UI.fit("CONF %d%% · %d/%d · %s" % [
-			int(round(float(sug.get("confidence", 0.0)) * 100.0)), int(sug.get("matched", 0)),
-			int(sug.get("total", 0)), str(info.get("suggest_from", ""))],
-			wide, 7, UI.CAPS), Vector2(x, hd + 28.0), 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
-		_btn("accept", 0, Rect2(x, hd + 33.0, wide, 16.0), "ACCEPT", false, 9)
-		UI.text(self, UI.fit("NOTHING CHANGES UNTIL ACCEPTED", wide, 6, UI.CAPS),
-			Vector2(x, hd + 57.0), 6, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
-		y = hd + 59.0
+			Vector2(x + UI.tw(sv, 16, UI.NUM) + 8.0, hd + 18.0), 10, num_col, UI.NUM)
+		var words: Array = []
+		if low:
+			# the whole warning measures 166 px at 7 px caps and the panel's box is 144, so it takes
+			# one line per half (broken at the ·, never inside a word), the numbers above still greyed
+			var pct := int(round(conf * 100.0))
+			sug_line = "%s %d%%" % [LOW_WORD, pct]
+			var halves := LOW_WORD.split("·")
+			if halves.size() == 2:
+				words += UI.wrap(str(halves[0]).strip_edges() + " ·", wide, 7, UI.CAPS)
+				words += UI.wrap("%s %d%%" % [str(halves[1]).strip_edges(), pct], wide, 7, UI.CAPS)
+			else:
+				words = UI.wrap("%s %d%%" % [LOW_WORD, pct], wide, 7, UI.CAPS)
+			sug_rows = words
+			for k in words.size():
+				UI.text(self, str(words[k]), Vector2(x, hd + 28.0 + float(k) * 10.0), 7,
+					Color(_hero(), 0.95), UI.CAPS)
+		else:
+			sug_line = UI.fit("CONF %d%% · %d/%d · %s" % [
+				int(round(conf * 100.0)), int(sug.get("matched", 0)),
+				int(sug.get("total", 0)), str(info.get("suggest_from", ""))], wide, 7, UI.CAPS)
+			UI.text(self, sug_line, Vector2(x, hd + 28.0), 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+		sug_low = low
+		if not low:
+			sug_rows = [sug_line]
+		var last_y := hd + 28.0 + float(maxi(words.size() - 1, 0)) * 10.0
+		_btn("accept", 0, Rect2(x, last_y + 5.0, wide, 16.0), "ACCEPT", false, 9)
+		UI.text(self, UI.fit("NOTHING CHANGES UNTIL ACCEPTED" if not low else "ACCEPT ASKS FIRST", wide, 6, UI.CAPS),
+			Vector2(x, last_y + 29.0), 6, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+		y = last_y + 31.0
 	_block(hd - 10.0, y)
 	# 6. the drift lesson (the strip under the rows is what it explains)
 	var dh := y + BLOCK_LEAD

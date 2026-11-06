@@ -6,13 +6,19 @@ extends RefCounted
 
 const MAX := 8
 const GAP := 2.0  ## s: a longer pause than this and the next tap is the first of a new count
+const MIN_GAP := 0.06  ## s: a tap this soon after the last one is the same beat, not a new one (a
+##                            1 ms span would be a 60000 BPM tempo, and the canvas would paint it)
 
 var times := PackedFloat64Array()  ## seconds, any clock that only goes forward
 
 
 func tap(now: float) -> void:
-	if not times.is_empty() and now - times[times.size() - 1] > GAP:
-		times.clear()
+	if not times.is_empty():
+		var last: float = times[times.size() - 1]
+		if now - last < MIN_GAP:
+			return  # two taps inside one frame (or a mash): one beat, so the span is not 1 ms
+		if now - last > GAP:
+			times.clear()
 	times.append(now)
 	if times.size() > MAX:
 		times.remove_at(0)

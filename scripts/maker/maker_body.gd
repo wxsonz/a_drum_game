@@ -9,6 +9,9 @@ extends Control
 ## room to their neighbours lets them be.
 ## Metrics and data come from the MakerCanvas that owns it.
 
+const MIN_LINE_PX := 3.0  ## the closest two bar, beat or snap lines may be drawn: any closer is one
+##                          line's worth of ink on top of another, and the row's grid says nothing
+
 var cv: MakerCanvas
 var idx := -1  ## the row it shows (a row number from 0), -1 for none
 var draws := 0  ## how many times it has been drawn (the probe counts them: panning must add none)
@@ -56,28 +59,36 @@ func _draw() -> void:
 		var xb := clampf(cv.bx_of_q(b, r), 0.0, w)
 		if xb > xa:
 			draw_rect(Rect2(xa, top, xb - xa, cv.rh), Color(MakerLook.GOGO, 0.16))
-	# 3. the lines: bars, beats, snap
+	# 3. the lines: bars, beats, snap. Never two closer than MIN_LINE_PX: a bar grid finer than that
+	#    is a picket fence no one can read, and painting it costs a frame (a chart at a huge tempo
+	#    can hold thousands of bars in one row's width). The fine levels go first: a snap line is
+	#    drawn only when it has room of its own, then a beat, then (last resort) a bar.
 	var bars := PackedVector2Array()
 	var beat_l := PackedVector2Array()
 	var snap_l := PackedVector2Array()
 	var snap: int = cv.snap
+	var last_x := -1e9
 	for bar in range(first, last + 1):
 		var bq: float = g.bar_q[bar]
 		var bl := 4.0 / float(g.bar_den[bar])
 		for i in g.beats(bar):
 			var qb := bq + float(i) * bl
 			var x := cv.bx_of_q(qb, r)
-			if i == 0:
-				bars.append(Vector2(x, top))
-				bars.append(Vector2(x, bot))
-			else:
-				beat_l.append(Vector2(x, top + cv.ruler_h * 0.55))
-				beat_l.append(Vector2(x, bot))
+			if x - last_x >= MIN_LINE_PX:
+				last_x = x
+				if i == 0:
+					bars.append(Vector2(x, top))
+					bars.append(Vector2(x, bot))
+				else:
+					beat_l.append(Vector2(x, top + cv.ruler_h * 0.55))
+					beat_l.append(Vector2(x, bot))
 			if snap > 1:
 				for j in range(1, snap):
 					var xs := cv.bx_of_q(qb + float(j) / float(snap) * bl, r)
-					snap_l.append(Vector2(xs, lane_top))
-					snap_l.append(Vector2(xs, bot))
+					if xs - last_x >= MIN_LINE_PX:
+						last_x = xs
+						snap_l.append(Vector2(xs, lane_top))
+						snap_l.append(Vector2(xs, bot))
 	bars.append(Vector2(w, top))
 	bars.append(Vector2(w, bot))
 	draw_line(Vector2(-mg, (lane_top + bot) * 0.5), Vector2(w, (lane_top + bot) * 0.5), Color(paper, 0.07), 1.0)

@@ -57,6 +57,7 @@ const TOAST_LIFE := 3.2
 const AUTOSAVE_S := 60.0  ## s between two autosaves while the chart has unsaved edits
 const DRIFT_H := 54.0  ## the band under the rows for the DRIFT helper's strip, px
 const DRIFT_DEBOUNCE := 0.25  ## s a timing edit waits for quiet before the drift strip measures again
+const DRIFT_DOT_PX := 3.0  ## px between the drift strip's dots: closer than this they are one dot
 const SPEEDS := {25: 0.25, 50: 0.5, 75: 0.75, 100: 1.0}
 
 ## What the menu (G, or MENU on the bar) offers: [id, label, what it does], in this order.
@@ -914,7 +915,31 @@ func _apply_tap() -> void:
 ## is still bar 1's, so the span takes its BPM and that line is moved by the same ms — the way the
 ## canvas's beat-line drag moves it, re-timing the span before it (that span's BPM is what puts the
 ## line where it is).
+##
+## A suggestion under LOW_CONF is a reading, not an answer (Tengu-bayashi's first span comes back at
+## 250 BPM and 0%): ACCEPT asks once before it touches the chart, and the panel has already greyed
+## the numbers. Past the question it is _apply_suggestion, the same edit as always.
 func _accept_suggestion() -> void:
+	if _sug.is_empty():
+		_say("nothing to accept: " + (_sug_why if _sug_why != "" else "no suggestion measured yet"))
+		return
+	var conf := float(_sug.get("confidence", 0.0))
+	if conf < MakerSide.LOW_CONF:
+		var pct := int(round(conf * 100.0))
+		var bpm_q := "%.2f" % float(_sug.get("bpm", 0.0))
+		var ask_lines := [
+			"SUGGEST is only %d%% sure of this tempo:" % pct,
+			"%s BPM. A wrong tempo re-times" % bpm_q,
+			"every note after bar 1 (one undo step).",
+		]
+		dialog.ask("Low confidence", ask_lines,
+			[["accept_use", "USE IT  (U)", KEY_U], ["accept_no", "NOT NOW  (ESC)", KEY_ESCAPE]], hero)
+		return
+	_apply_suggestion()
+
+
+## The ACCEPT edit itself: the suggested tempo (and offset) written as one command.
+func _apply_suggestion() -> void:
 	if _sug.is_empty():
 		_say("nothing to accept: " + (_sug_why if _sug_why != "" else "no suggestion measured yet"))
 		return
@@ -1258,15 +1283,53 @@ func _refresh_drift(force := false) -> void:
 	var t0 := Time.get_ticks_usec()
 	var length_s := float(wave.length) / float(wave.rate)
 	var d := MakerDrift.beats(session.doc, wave.onsets, length_s, wave.rate)
-	_drift_piece.set("ms", d["ms"])
-	_drift_piece.set("q", d["q"])
-	_drift_piece.set("t", d["t"])
+	var shown := _drift_lod(d, _drift_piece.size.x)
+	_drift_piece.set("ms", shown["ms"])
+	_drift_piece.set("q", shown["q"])
+	_drift_piece.set("t", shown["t"])
 	_drift_piece.set("length_s", length_s)
 	_drift_kit()
 	_drift_view_window()
 	_drift_cost_us = Time.get_ticks_usec() - t0
 	_drift_sig = sig
 	drift_runs += 1
+
+
+## What the strip is asked to draw, at most one beat per ~3 px of its own width. Every beat is a
+## dot and a line to the one before it, so at a huge tempo a chart's 4000 beats all land in the
+## first 20 px of the band and the drawing pays for 4000 of them a frame for twenty pixels of ink.
+## The graph reads the same either way; a gap (NAN) inside a dropped stretch is kept once, so the
+## line still lifts at it.
+func _drift_lod(d: Dictionary, w: float) -> Dictionary:
+	var ms: PackedFloat64Array = d["ms"]
+	var qs: PackedFloat64Array = d["q"]
+	var ts: PackedFloat64Array = d["t"]
+	var most := maxi(int(w / DRIFT_DOT_PX), 64)
+	if ms.size() <= most:
+		return d
+	var step := int(ceil(float(ms.size()) / float(most)))
+	var q := PackedFloat64Array()
+	var t := PackedFloat64Array()
+	var m := PackedFloat64Array()
+	var i := 0
+	while i < ms.size():
+		var gap := false
+		var pick := -1
+		for k in range(i, mini(i + step, ms.size())):
+			if is_nan(ms[k]):
+				gap = true
+			elif pick < 0:
+				pick = k
+		if gap:
+			m.append(NAN)
+		elif pick >= 0:
+			m.append(ms[pick])
+		if gap or pick >= 0:
+			var at: int = pick if pick >= 0 else i
+			q.append(qs[at])
+			t.append(ts[at])
+		i += step
+	return {"q": q, "t": t, "ms": m}
 
 
 ## The facts the drift strip measures: the tempo map, bar 1's offset, the rate, the meters, and the
@@ -2709,6 +2772,10 @@ func _on_dialog(id: String) -> void:
 			_delete_blueprint(str(_bp_ctx.get("name", "")), "remove")
 		"bpdel_file":
 			_delete_global_file()
+		"accept_use":
+			_apply_suggestion()
+		"accept_no":
+			_say("the suggestion is only a reading: nothing was changed")
 
 
 ## The autosave question's answer: `restore` puts its edits in (before the maker builds itself
