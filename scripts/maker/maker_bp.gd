@@ -10,14 +10,16 @@ extends RefCounted
 ##   b.drop_global(tkb_doc, pos, false)          # copied into the chart if it is not there, then a use
 ##   b.make(hand.picked)                         # the selected notes become a blueprint (and a use)
 ##   b.unlink(use)  b.remove(use)  b.rename(old, new)  b.delete(name, "unlink" | "remove" | "")
-##   b.begin_edit(name) ... b.edit_place(pos, snap, cells) ... b.end_edit()   # edit in place
+##   b.set_notes(name, notes)                 # BLUEPRINT mode: the pattern's own offsets, in beats
+##   b.place_at(name, off, snap, cells)       # the brush's cells from offset `off`
+##   b.span_at(name, a, b, tool, big, hits)   # a roll or balloon between two offsets
+##   b.erase_at(name, off)  b.hits_at(name, off, hits)
 ##
 ## A "use" is {name, at, z, zone, pi}: where it starts, where its last note ends, where its edit zone
 ## ends (the end of the bar its last note is in) and its pattern's index (its tint).
 
 var edit: TkcEdit
 var doc: TkcDoc
-var editing := ""  ## the blueprint being edited in place, "" for none
 
 
 func _init(e: TkcEdit) -> void:
@@ -240,103 +242,76 @@ func save_notes_global(positions: Array, bp_name: String, dir := TkbFile.DIR) ->
 	return TkbFile.store(b, dir)
 
 
-# ---------- editing in place ----------
+# ---------- one pattern alone (BLUEPRINT mode) ----------
+## The same door as NOTES, with the pattern's own offsets as the places: `off` is beats from its 0
+## (TkcBlock), so an edit is one set_pattern_notes and every use of it follows.
 
-func begin_edit(pname: String) -> String:
-	if doc.pattern_named(pname) == null:
-		return "no pattern is named '%s'" % pname
-	editing = pname
-	return ""
-
-
-func end_edit() -> void:
-	editing = ""
-
-
-## The use of the blueprint being edited whose edit zone holds `p` (a click there changes the
-## blueprint), or null.
-func zone_use(p: Vector4i) -> Variant:
-	if editing == "":
-		return null
-	for u in uses(doc):
-		if u.name == editing and TkcPos.cmp(p, u.at) >= 0 and TkcPos.cmp(p, u.zone) < 0:
-			return u
-	return null
+## how many bars a pattern's notes cover, from offset 0 (bar 1's meters, walking on)
+static func bars_of(d: TkcDoc, notes: Array) -> int:
+	var span := TkcBlock.span(notes)
+	var left := float(span.x) / float(maxi(span.y, 1))
+	var n := 0
+	var bar := 1
+	while left > 1e-9 and bar < TkcPos.BAR_CAP:
+		left -= float(d.beats_in(bar))
+		bar += 1
+		n += 1
+	return maxi(n, 1)
 
 
-func _not_inside() -> String:
-	return "click inside a use of %s (its tinted stretch) to change it" % editing
+## a pattern's notes set as they are (they are sorted first: the file's order)
+func set_notes(pname: String, notes: Array) -> String:
+	return edit.set_pattern_notes(pname, TkcBlock.sorted(notes))
 
 
-## The blueprint's notes with `add` among them, offsets counted from the use `u`. (Whether they
-## fit, the other uses included, is the model's to say.)
-func _with(add: Array) -> Array:
-	var notes: Array = notes_of(editing).duplicate(true)
+## The brush's cells at `snap`, the first at `off`: added to the pattern.
+func place_at(pname: String, off: Vector2i, snap: int, cells: String) -> String:
+	var add: Array = []
+	var kinds := MakerBrush.kinds(cells)
+	for i in kinds.size():
+		if kinds[i] == MakerBrush.REST:
+			continue
+		add.append(TkcBlock.note(_add(off, TkcBlock.norm(i, snap)), kinds[i]))
+	if add.is_empty():
+		return "the brush has no notes"
+	return set_notes(pname, _with_off(pname, add))
+
+
+## A roll (big) or a balloon of `hits`, from offset a to b, added to the pattern.
+func span_at(pname: String, tool: String, a: Vector2i, b: Vector2i, big: bool, hits: int) -> String:
+	if TkcBlock.cmp(b, a) <= 0:
+		return "drag to the right to make it longer than nothing"
+	var kind := TkcCheck.KIND_BALLOON if tool == "balloon" else (TkcCheck.KIND_ROLL_BIG if big else TkcCheck.KIND_ROLL)
+	var n := TkcBlock.note(a, kind, b, maxi(hits, 1) if tool == "balloon" else 0)
+	return set_notes(pname, _with_off(pname, [n]))
+
+
+## the pattern's notes without the one at `off`
+func erase_at(pname: String, off: Vector2i) -> String:
+	var notes: Array = notes_of(pname).duplicate(true)
+	for i in notes.size():
+		if TkcBlock.cmp(notes[i].off, off) == 0:
+			notes.remove_at(i)
+			return set_notes(pname, notes)
+	return "there is no note at %s" % TkcBlock.off_text(off)
+
+
+## A balloon at `off` takes `hits`.
+func hits_at(pname: String, off: Vector2i, hits: int) -> String:
+	var notes: Array = notes_of(pname).duplicate(true)
+	for n in notes:
+		if TkcBlock.cmp(n.off, off) == 0 and n.kind == TkcCheck.KIND_BALLOON:
+			n.hits = maxi(hits, 1)
+			return set_notes(pname, notes)
+	return "there is no balloon at %s" % TkcBlock.off_text(off)
+
+
+func _with_off(pname: String, add: Array) -> Array:
+	var notes: Array = notes_of(pname).duplicate(true)
 	notes.append_array(add)
 	return notes
 
 
-## The brush's cells at 1/snap of a beat, the first at `pos`, added to the blueprint.
-func edit_place(pos: Vector4i, snap: int, cells: String) -> String:
-	var u = zone_use(pos)
-	if u == null:
-		return _not_inside()
-	cells = TkcEdit.clean_cells(cells)
-	var beats := doc.beats_table()
-	var kinds := MakerBrush.kinds(cells)
-	var add: Array = []
-	for i in kinds.size():
-		if kinds[i] == MakerBrush.REST:
-			continue
-		var q := TkcPos.add(pos, i, snap, beats)
-		if TkcPos.is_none(q):
-			return "the brush runs past bar %d" % (TkcPos.BAR_CAP - 1)
-		add.append(TkcBlock.note(beats_from(u.at, q), kinds[i]))
-	if add.is_empty():
-		return "the brush has no notes"
-	return edit.set_pattern_notes(editing, _with(add))
-
-
-## A roll (big), or a balloon of `hits`, from a to b, added to the blueprint.
-func edit_span(tool: String, a: Vector4i, b: Vector4i, big: bool, hits: int) -> String:
-	var u = zone_use(a)
-	if u == null:
-		return _not_inside()
-	if TkcPos.cmp(b, a) <= 0:
-		return "drag to the right (or down) to make it longer than nothing"
-	var kind := TkcCheck.KIND_BALLOON if tool == "balloon" else (TkcCheck.KIND_ROLL_BIG if big else TkcCheck.KIND_ROLL)
-	var n := TkcBlock.note(beats_from(u.at, a), kind, beats_from(u.at, b), maxi(hits, 1) if tool == "balloon" else 0)
-	return edit.set_pattern_notes(editing, _with([n]))
-
-
-## which of the blueprint's notes a chart note is (by its offset), or -1
-func _index_of(note: Dictionary) -> int:
-	var off := beats_from(note.at, note.pos)
-	var notes := notes_of(editing)
-	for i in notes.size():
-		if TkcBlock.cmp(notes[i].off, off) == 0:
-			return i
-	return -1
-
-
-## a note of a use taken out of the blueprint (every use loses it)
-func edit_erase(note: Dictionary) -> String:
-	if note.get("src", "") != editing:
-		return "only the notes of %s change now: Esc or Enter first" % editing
-	var i := _index_of(note)
-	if i < 0:
-		return "that note is not in %s any more" % editing
-	var notes: Array = notes_of(editing).duplicate(true)
-	notes.remove_at(i)
-	return edit.set_pattern_notes(editing, notes)
-
-
-## a balloon of the blueprint, found by where it starts in a use, takes `hits`
-func edit_hits(u_at: Vector4i, pos: Vector4i, hits: int) -> String:
-	var off := beats_from(u_at, pos)
-	var notes: Array = notes_of(editing).duplicate(true)
-	for n in notes:
-		if TkcBlock.cmp(n.off, off) == 0 and n.kind == TkcCheck.KIND_BALLOON:
-			n.hits = maxi(hits, 1)
-			return edit.set_pattern_notes(editing, notes)
-	return "there is no balloon at %s" % TkcPos.text(pos)
+## offset `a` moved on by `b` beats
+static func _add(a: Vector2i, b: Vector2i) -> Vector2i:
+	return TkcBlock.norm(a.x * b.y + b.x * a.y, a.y * b.y)

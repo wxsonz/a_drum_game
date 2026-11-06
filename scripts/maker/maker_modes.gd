@@ -26,7 +26,7 @@ const HINT := {
 	"timing": "TEMPO, OFFSET, TAP AND THE METRO · THE WAVEFORM IS ITS OWN CARD",
 	"notes": "BRUSH, RADIAL, SNAPS, SELECT · DRAG USES IN FROM THE SHELF",
 	"sections": "METER, BARLINE, SECTIONS, GO-GO · BARS COME AS BLOCKS LATER",
-	"blueprint": "ONE PATTERN ALONE AT THE SONG'S TEMPO · PICK ONE",
+	"blueprint": "ONE PATTERN ALONE AT THE SONG'S TEMPO · USES JUMP TO NOTES",
 }
 
 ## the timing strip's height per mode, px (blueprint has no rows)
@@ -68,7 +68,9 @@ const KEYS := {
 		["DOUBLE", "ADD ONE"], ["1-8", "SNAP"], ["MID-DRAG", "PAN"], ["TAB", "MODE"],
 	],
 	"blueprint": [
-		["CLICK", "PICK ONE"], ["F2", "NOTES"], ["TAB", "MODE"], ["MID-DRAG", "PAN"],
+		["CLICK", "PICK ONE"], ["SPACE", "PLAY IT"], ["R", "ROLL"], ["B", "BALLOON"],
+		["S-DRAG", "SELECT"], ["CTRL C V", "COPY"], ["DEL", "REMOVE"], ["R-CLICK", "MENU"],
+		["1-8", "SNAP"], ["F2", "NOTES"], ["TAB", "MODE"],
 	],
 }
 

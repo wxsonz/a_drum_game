@@ -22,10 +22,12 @@ var info := {}  ## what the screen fills, see refresh()
 var hover := ""
 var hover_arg := 0
 var _hits: Array = []  ## [Rect2, id, arg]
+var _bsc := 0.0  ## px the BLUEPRINT list is scrolled by
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true  # the BLUEPRINT list scrolls: a card does not draw over the frame
 
 
 func refresh() -> void:
@@ -309,31 +311,72 @@ func _sections() -> void:
 func _blueprint() -> void:
 	var x := _x0()
 	var wide := _wide()
-	var y := 22.0
 	var pats: Array = info.get("patterns", [])
-	_head("BLUEPRINTS", y, "%d" % pats.size())
-	y += 12.0
-	for i in pats.size():
-		var p: Dictionary = pats[i]
-		var r := Rect2(x, y, wide, 30.0)
-		var lit := hover == "bp" and hover_arg == i
-		draw_rect(r, Color(Palette.PRINT_PAPER, 0.1 if lit else 0.04))
-		draw_rect(r, Color(MakerLook.tint(i), 0.8), false, 1.0)
-		_hits.append([r, "bp", i])
-		UI.cut_text(self, str(p.name), x + 8.0, y + 14.0, wide - 40.0, 11, Palette.PRINT_PAPER, UI.BOLD)
-		UI.text(self, "×%d" % int(p.uses), Vector2(x + wide - 8.0, y + 14.0), 9, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-		UI.text(self, "%d NOTE%s" % [int(p.notes), "" if int(p.notes) == 1 else "S"], Vector2(x + 8.0, y + 25.0), 8, Palette.PRINT_GREY, UI.CAPS)
-		y += 34.0
-	if pats.is_empty():
-		UI.text(self, "NONE YET: SELECT NOTES", Vector2(x + 2.0, y + 12.0), 9, Palette.PRINT_GREY, UI.CAPS)
-		UI.text(self, "AND DRAG THEM TO SONG", Vector2(x + 2.0, y + 24.0), 9, Palette.PRINT_GREY, UI.CAPS)
-		y += 32.0
-	y += 10.0
-	var hint := "PICK ONE: ITS USES SHOW IN NOTES. ITS OWN VIEW COMES WITH ITS CARD; UNTIL THEN, EDIT IT IN PLACE FROM NOTES"
-	for line in UI.wrap(hint, wide, 9, UI.CAPS):
-		UI.text(self, line, Vector2(x, y), 9, Color(Palette.PRINT_GREY, 0.75), UI.CAPS)
-		y += 12.0
-	_keys(y + 10.0)
+	var globs: Array = info.get("globals", [])
+	var y := 22.0
+	_head("BLUEPRINTS", y, "%d" % (pats.size() + globs.size()))
+	y += 16.0
+	_bsc = clampf(_bsc, 0.0, _max_bscroll(pats.size(), globs.size()))
+	y -= _bsc
+	y = _bp_group("SONG", pats, y, wide, "song")
+	y = _bp_group("GLOBAL", globs, y, wide, "global")
+	if pats.is_empty() and globs.is_empty():
+		UI.text(self, "NONE YET: IN NOTES", Vector2(x + 2.0, y + 12.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		UI.text(self, "SELECT NOTES AND DRAG", Vector2(x + 2.0, y + 24.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		UI.text(self, "THEM ONTO SONG", Vector2(x + 2.0, y + 36.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		y += 46.0
+	if y + _bsc > size.y - 6.0 and _max_bscroll(pats.size(), globs.size()) > 0.0:  # a thin bar on the right
+		var track := size.y - 34.0
+		var frac := _bsc / _max_bscroll(pats.size(), globs.size())
+		draw_rect(Rect2(size.x - 5.0, 26.0 + frac * track * 0.75, 3.0, track * 0.25), Color(Palette.PRINT_PAPER, 0.3))
+
+
+## One shelf of the list: its name and how many, then a card each
+func _bp_group(title: String, items: Array, y: float, wide: float, kind: String) -> float:
+	UI.text(self, title, Vector2(_x0(), y + 9.0), 8, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
+	UI.text(self, "%d" % items.size(), Vector2(_x0() + wide, y + 9.0), 8, Color(Palette.PRINT_GREY, 0.7), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	if items.is_empty():
+		UI.text(self, "NONE", Vector2(_x0() + 2.0, y + 22.0), 8, Color(Palette.PRINT_GREY, 0.55), UI.CAPS)
+		return y + 30.0
+	y += 14.0
+	for i in items.size():
+		y = _bp_card(items[i], y, wide, kind, i)
+	return y + 4.0
+
+
+## a blueprint's card: its tint down the left, its name, its size and its notes as a picture
+func _bp_card(it: Dictionary, y: float, wide: float, kind: String, i: int) -> float:
+	var x := _x0()
+	var tint: Color = it.get("tint", Palette.PRINT_GREY)
+	var r := Rect2(x, y, wide, 64.0)
+	var id := "bp" if kind == "song" else "bp_global"
+	var picked: bool = str(info.get("pick_kind", "")) == kind and int(info.get("pick_i", -1)) == i
+	var lit := hover == id and hover_arg == i
+	if picked:
+		draw_rect(r, Color(tint, 0.16))
+		draw_rect(r, Color(Palette.PRINT_PAPER, 0.95), false, 2.0)
+	else:
+		draw_rect(r, Color(Palette.PRINT_PAPER, 0.08 if lit else 0.03))
+		draw_rect(r, Color(tint, 0.55 if lit else 0.3), false, 1.0)
+	draw_rect(Rect2(r.position.x, r.position.y, 4.0, r.size.y), Color(tint, 1.0 if picked else 0.7))
+	_hits.append([r, id, i])
+	var n: int = int(it.get("uses", 0))
+	var extra := "×%d" % n if n > 0 else "UNUSED"
+	var ew := UI.tw(extra, 9, UI.CAPS) + 6.0
+	UI.cut_text(self, str(it.name), x + 10.0, y + 16.0, wide - 18.0 - ew, 11, Palette.PRINT_PAPER, UI.BOLD)
+	UI.text(self, extra, Vector2(x + wide - 6.0, y + 16.0), 9, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	var nb := int(it.get("bars", 1))
+	var nn: int = (it.get("notes", []) as Array).size()
+	UI.text(self, "%d BAR%s · %d NOTE%s" % [nb, "" if nb == 1 else "S", nn, "" if nn == 1 else "S"],
+		Vector2(x + 10.0, y + 29.0), 8, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+	MakerShelf.paint_mini(self, Rect2(x + 10.0, y + 34.0, wide - 18.0, 24.0), it.get("notes", []))
+	return y + 68.0
+
+
+## how far the list scrolls: 0 when it all fits
+func _max_bscroll(n_song: int, n_glob: int) -> float:
+	var h := 38.0 + float(n_song) * 68.0 + 30.0 + float(n_glob) * 68.0
+	return maxf(h - (size.y - 10.0), 0.0)
 
 
 # ---------- the mouse ----------
@@ -347,6 +390,13 @@ func _gui_input(event: InputEvent) -> void:
 			hover = id
 			hover_arg = arg
 			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
+			and str(info.get("mode", "")) == "blueprint":  # the list scrolls under the pointer
+		_bsc = clampf(_bsc + (-40.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 40.0), 0.0,
+			_max_bscroll((info.get("patterns", []) as Array).size(), (info.get("globals", []) as Array).size()))
+		queue_redraw()
+		accept_event()
 	elif event is InputEventMouseButton and event.pressed:
 		var h := _hit_at(event.position)
 		if h.is_empty():

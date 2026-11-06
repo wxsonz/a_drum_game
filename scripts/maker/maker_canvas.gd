@@ -20,9 +20,8 @@ extends Control
 ## Blueprints: every use of one is a tinted band under its notes with a name tape at its start (a
 ## speech bubble "... name" where it carries on in the next row). A right click on a use asks the
 ## screen for its menu; a press on a selected stretch, or on a name tape, and a drag pulls it out
-## (a carry: the screen runs it, the canvas shows the blueprint's ghost at the snapped place). While
-## a blueprint is edited in place (`editing`) the rest of the chart is dimmed and clicks change that
-## blueprint's notes.
+## (a carry: the screen runs it, the canvas shows the blueprint's ghost at the snapped place).
+## A blueprint's notes are edited in BLUEPRINT mode, not here: the rows show its uses, never edit it.
 ## Under each row is its timing strip (MakerTime, MakerTimeline): the sections, the go-go band, the
 ## flags and the speed graph, edited by dragging, clicking and right clicking in place.
 ## Hold the middle button and drag anywhere over the rows (or the shelves beside them) to pan, as in
@@ -69,10 +68,8 @@ var card: Dictionary = {}  ## the tap card to show: {count, bpm, text}, empty fo
 var row_notes: Array = []  ## [row] -> the notes drawn in it (a roll in every row it touches)
 var uses: Array = []  ## every use of a blueprint (MakerBp.uses)
 var row_uses: Array = []  ## [row] -> the uses drawn in it (one in every row it touches)
-var editing := ""  ## the blueprint being edited in place: the rest is dimmed
 var use_sel := {}  ## uses selected: {name, ats}, empty for none
 var carry := {}  ## what is carried over the rows: {src, notes, tint, name, copy, why}, empty for none
-var cur_zone = null  ## while editing: the use whose edit zone the cursor is in, or null
 var tapes: Array = []  ## [{rect, use}] the name tapes as last painted (canvas coordinates)
 var time: MakerTime  ## the timing strips under the rows
 var grab := {}  ## a middle-button pan in hand: {px, scroll, pan}, empty for none
@@ -144,7 +141,6 @@ func setup(g: MakerGrid) -> void:
 	grab = {}
 	if time != null:
 		time.cancel()
-	editing = ""
 	use_sel = {}
 	carry = {}
 	pan_q = 0.0
@@ -532,16 +528,16 @@ func _press(event: InputEventMouseButton) -> void:
 			if not notes_ok and not _in_ruler(event.position):  # SECTIONS and BLUEPRINT are not places to put notes
 				return
 			accept_event()
-			var tape = _tape_at(event.position) if editing == "" else null
+			var tape = _tape_at(event.position)
 			if _in_ruler(event.position):  # a click seeks (when it is let go), a drag pans
 				drag = {"kind": "ruler", "px": event.position, "pan0": pan_q, "t": grid.doc.time_of(cur_pos), "moved": false}
 			elif tape != null:  # a name tape: a drag moves the use
 				drag = {"kind": "tape", "px": event.position, "use": tape}
 			elif tool != "brush":
 				drag = {"kind": "span", "a": cur_pos, "b": cur_pos, "px": event.position}
-			elif event.shift_pressed and editing == "":
+			elif event.shift_pressed:
 				drag = {"kind": "hold", "a": cur_pos, "b": cur_pos, "px": event.position}
-			elif editing == "" and in_selection(cur_pos):  # a click places as always, a drag carries the selection
+			elif in_selection(cur_pos):  # a click places as always, a drag carries the selection
 				drag = {"kind": "pick", "a": cur_pos, "px": event.position}
 			elif event.shift_pressed:
 				drag = {"kind": "hold", "a": cur_pos, "b": cur_pos, "px": event.position}
@@ -558,7 +554,7 @@ func _press(event: InputEventMouseButton) -> void:
 			if not notes_ok:
 				return  # no notes to erase, no blueprint bands to ask about here
 			var n = note_at_point(event.position)
-			if editing != "" or (n != null and not n.has("src")):  # a written note (or, editing, any note): the screen decides
+			if n != null and not n.has("src"):  # a written note: the screen decides
 				if n != null:
 					erase.emit(n)
 				return
@@ -610,7 +606,7 @@ func _drag_to(p: Vector2, gp := Vector2.ZERO) -> void:
 			pan_q = pan_target
 			_apply_pan()
 		return
-	if drag.kind == "hold" and editing == "" and p.distance_to(drag.px) > DRAG_PX:
+	if drag.kind == "hold" and p.distance_to(drag.px) > DRAG_PX:
 		drag.kind = "select"
 	if drag.kind != "hold" and cur_row >= 0:
 		drag.b = cur_pos
@@ -641,7 +637,6 @@ func _in_ruler(p: Vector2) -> bool:
 ## of a short row)
 func _update_cursor(p: Vector2) -> void:
 	cur_row = -1
-	cur_zone = null
 	if grid == null or not Rect2(Vector2.ZERO, size).has_point(p) or p.x < gutter:
 		return
 	var r := floori(scroll + p.y / row_h)
@@ -655,8 +650,6 @@ func _update_cursor(p: Vector2) -> void:
 	cur_row = r
 	cur_pos = grid.snap_at(r, col, snap)
 	cur_col = clampf(grid.col_of_pos(cur_pos, r), 0.0, grid.row_span(r))
-	if editing != "":
-		cur_zone = _zone_use(cur_pos)
 
 
 # ---------- the middle button: pan ----------
@@ -697,23 +690,6 @@ func grab_end() -> void:
 
 
 # ---------- blueprints ----------
-
-## the use of the edited blueprint whose edit zone holds a position, or null
-func _zone_use(p: Vector4i) -> Variant:
-	for u in uses:
-		if u.name == editing and TkcPos.cmp(p, u.at) >= 0 and TkcPos.cmp(p, u.zone) < 0:
-			return u
-	return null
-
-
-## the edited blueprint (or none: ""): the rest of the chart is dimmed and its uses show their edit zone
-func set_editing(pname: String) -> void:
-	editing = pname
-	use_sel = {}
-	cancel_drag()
-	cur_zone = null
-	refresh(true)
-
 
 ## uses selected (name + their positions), or none (empty)
 func set_use_sel(pname: String, ats: Array) -> void:
@@ -816,8 +792,6 @@ func _paint(ci: Control) -> void:
 		var lx := x + 6.0 if x + 6.0 + lw < size.x - 4.0 else x - 6.0 - lw
 		lx = maxf(lx, gutter + 4.0)
 		var ly := y + 2.0
-		if editing != "" and Rect2(lx, ly, lw, 18.0).intersects(MakerUses.banner_rect(self)):
-			ly = MakerUses.banner_rect(self).end.y + 4.0  # not over the banner
 		ci.draw_rect(Rect2(lx, ly, lw, 18.0), Color(ink, 0.92))
 		UI.text(ci, label, Vector2(lx + 7.0, ly + 13.0), UI.LABEL, paper, UI.CAPS)
 	# the playhead: the hero, a bold line down the row it is in with a flag on top

@@ -87,6 +87,7 @@ var strip: MakerStrip
 var preview: MakerPreview  ## the real lane in a strip (V): the chart at the cursor, or while playing
 var shelf: MakerShelf  ## SONG and GLOBAL blueprints
 var bp: MakerBp  ## the blueprint commands, for the chart in hand
+var page: MakerBpPage  ## BLUEPRINT mode's page (one pattern alone)
 var drag_layer: MakerLayer  ## what is carried, near the pointer
 var dialog: MakerDialog
 var menu: MakerMenu
@@ -117,11 +118,9 @@ var _shown_t := -1e9
 var _clock_ms := 0
 var _card_on := false
 var _hits_at := TkcPos.NONE  ## the balloon whose hits are being typed
-var _hits_end := TkcPos.NONE  ## ... and, editing a blueprint, where it ends and which use it was drawn in
-var _hits_use := TkcPos.NONE
+var _hits_end := TkcPos.NONE  ## ... and where the balloon being typed ends
 var carry := {}  ## what is dragged: {src: "song" | "global" | "selection" | "use", name, notes, tint, ...}; empty for nothing
 var _bp_ctx := {}  ## what an open blueprint menu, question or name field is about
-var bp_pick := -1  ## BLUEPRINT mode: the blueprint picked on the panel (-1: none yet)
 
 
 func _ready() -> void:
@@ -162,6 +161,15 @@ func _ready() -> void:
 	side = MakerSide.new()
 	side.act.connect(_on_side)
 	add_child(side)
+	page = MakerBpPage.new()
+	page.say.connect(_say)
+	page.ask_rename.connect(func(text: String, at: Vector2): _begin_bp_field("bp_rename", text, at))
+	page.ask_menu.connect(_on_shelf_menu)
+	page.ask_hits.connect(_on_bp_hits)
+	page.ask_delete.connect(_delete_listed)
+	page.jump.connect(_jump_to_use)
+	page.shelves_changed.connect(_shelves_changed)
+	add_child(page)
 	strip = MakerStrip.new()
 	strip.seek.connect(_seek)
 	add_child(strip)
@@ -284,6 +292,7 @@ func begin(s: MakerSession) -> void:
 	hero = MakerLook.hero(s.doc.level)
 	hand = MakerHand.new(s.edit)
 	bp = MakerBp.new(s.edit)
+	page.setup(s, grid, bp, brush)
 	carry = {}
 	_bp_ctx = {}
 	canvas.hand = hand
@@ -352,8 +361,10 @@ func _show_parts() -> void:
 	top.visible = edit
 	canvas.visible = edit and rows
 	strip.visible = edit
-	preview.visible = edit and rows and preview.shown
+	# the preview in BLUEPRINT mode is that pattern's first use, in the real lane
+	preview.visible = edit and preview.shown and (rows or mode_name == "blueprint")
 	side.visible = edit
+	page.visible = edit and mode_name == "blueprint"
 	shelf.visible = edit and mode_name == "notes"
 	toasts.visible = edit
 	drag_layer.visible = edit
@@ -382,6 +393,12 @@ func _layout() -> void:
 	preview.size = Vector2(w, minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
 	canvas.position = Vector2(SIDE_W, CONTENT_Y)
 	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), content_h)
+	page.position = Vector2(SIDE_W, CONTENT_Y)
+	# BLUEPRINT's page gives the drawer's height back, so its controls are never half-covered
+	var page_h := content_h
+	if mode_name == "blueprint" and preview.visible:
+		page_h = maxf(content_h - preview.size.y - 4.0, 140.0)
+	page.size = Vector2(maxf(w - SIDE_W - 6.0, 160.0), page_h)
 	shelf.position = Vector2(w - SHELF_W + 8.0, CONTENT_Y + 4.0)
 	shelf.size = Vector2(SHELF_W - 16.0, maxf(content_h - 8.0, 20.0))
 	toasts.position = Vector2.ZERO
@@ -417,54 +434,10 @@ func _draw() -> void:
 	if r.size.y > 40.0:
 		draw_rect(r, Color(Palette.PRINT_PLATE, 0.6))
 		draw_rect(r, Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
-	if mode_name == "blueprint":
-		_blueprint_page()
-	else:
+	if mode_name != "blueprint":
 		# the wall behind the rows: the rows' own plates are drawn by the canvas
 		draw_rect(Rect2(SIDE_W, CONTENT_Y, size.x - SIDE_W, size.y - CONTENT_Y - MakerStrip.H - 4.0),
 			Color(Palette.PRINT_INK, 0.35))
-
-
-## BLUEPRINT's page, for now: the mode's name and its one-line hint are on the mode line above; this
-## is the room its own card fills, with how to reach today's editing of a blueprint from here. A
-## blueprint picked on the panel is named, its notes drawn, and its uses listed.
-func _blueprint_page() -> void:
-	var r := Rect2(SIDE_W + 8.0, CONTENT_Y, size.x - SIDE_W - 24.0, size.y - CONTENT_Y - MakerStrip.H - 12.0)
-	draw_rect(r, Color(Palette.PRINT_PLATE, 0.5))
-	draw_rect(r, Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
-	var cx := r.get_center().x
-	var d := session.doc
-	var pats: Array = d.patterns
-	if bp_pick >= 0 and bp_pick < pats.size():
-		var p: Dictionary = pats[bp_pick]
-		var tint := MakerLook.tint(bp_pick)
-		UI.cut_text(self, str(p.name), r.position.x + 20.0, r.position.y + 36.0, r.size.x - 40.0, 20, Palette.PRINT_PAPER, UI.BOLD)
-		draw_rect(Rect2(r.position.x + 20.0, r.position.y + 44.0, UI.tw(str(p.name), 20, UI.BOLD), 3.0), tint)
-		UI.text(self, "%d NOTE%s · USED %d TIME%s" % [p.notes.size(), "" if p.notes.size() == 1 else "S",
-			p.uses.size(), "" if p.uses.size() == 1 else "S"],
-			Vector2(r.end.x - 20.0, r.position.y + 36.0), 10, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-		MakerShelf.paint_mini(self, Rect2(r.position.x + 20.0, r.position.y + 58.0, r.size.x - 40.0, 46.0), p.notes)
-		UI.text(self, "ITS USES", Vector2(r.position.x + 20.0, r.position.y + 130.0), 9, Palette.PRINT_GREY, UI.CAPS)
-		var uy := r.position.y + 144.0
-		for at in p.uses:
-			if uy > r.end.y - 90.0:
-				break
-			UI.text(self, TkcPos.text(at), Vector2(r.position.x + 28.0, uy), 10, tint, UI.NUM)
-			uy += 15.0
-		UI.text(self, "CLICK A USE IN NOTES (F2) TO GO THERE. THE PATTERN-ALONE VIEW, AT THE SONG'S TEMPO, COMES WITH THIS MODE'S CARD.",
-			Vector2(r.position.x + 20.0, r.end.y - 22.0), 9, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
-		return
-	UI.text(self, "BLUEPRINT", Vector2(cx, r.position.y + 70.0), 28, Palette.PRINT_PAPER, UI.BOLD, HORIZONTAL_ALIGNMENT_CENTER)
-	UI.text(self, "PICK A BLUEPRINT ON THE LEFT", Vector2(cx, r.position.y + 100.0), 12, hero, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-	var lines := [
-		"THIS MODE'S OWN VIEW — THE PATTERN ALONE, AT THE SONG'S TEMPO — COMES WITH ITS CARD.",
-		"FOR NOW: RIGHT-CLICK A USE IN NOTES AND \"EDIT IN PLACE\" CHANGES THE PATTERN THE WAY IT ALWAYS HAS;",
-		"ITS USES STAY IN STEP AND ESC OR ENTER FINISHES. \"EDIT BLUEPRINT HERE\" IN THE SAME MENU BRINGS YOU BACK HERE.",
-	]
-	var y := r.position.y + 140.0
-	for line in lines:
-		UI.text(self, line, Vector2(cx, y), 11, Color(Palette.PRINT_GREY, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-		y += 18.0
 
 
 # ---------- every frame ----------
@@ -547,8 +520,6 @@ func _tick_timers(delta: float) -> void:
 func _changed() -> void:
 	_seen_rev = session.doc.revision
 	hand.refresh_selection()
-	if bp.editing != "" and session.doc.pattern_named(bp.editing) == null:  # an undo took it away
-		_end_bp_edit()
 	_keep_use_sel()
 	canvas.refresh()
 	_update_shelf()
@@ -695,6 +666,8 @@ func _seek(t: float) -> void:
 ## the mouse, so no click is taken from the brush or the seek), the playhead when the mouse is away
 ## from the rows, and the song's own time while it plays.
 func _preview_t() -> float:
+	if mode_name == "blueprint" and page != null and page.has_pick():
+		return session.doc.time_of(page.ref_pos())  # the pattern's first use, in the real lane
 	if not audio.playing and canvas.cur_row >= 0 and canvas.cur_pos != TkcPos.NONE:
 		return session.doc.time_of(canvas.cur_pos)
 	return audio.now()
@@ -703,9 +676,15 @@ func _preview_t() -> float:
 ## V: the lane strip on and off; off, the rows take its height back.
 func _toggle_preview() -> void:
 	preview.shown = not preview.shown
-	preview.visible = preview.shown and mode == "edit"
+	var rows := mode_name != "blueprint"
+	preview.visible = preview.shown and mode == "edit" and (rows or mode_name == "blueprint")
 	_layout()
-	_say("preview on: the real lane at the cursor, or the song's time while it plays (V hides it)" if preview.shown else "preview off")
+	if not preview.shown:
+		_say("preview off")
+	elif mode_name == "blueprint":
+		_say("preview on: the blueprint's first use, in the real lane (V hides it)")
+	else:
+		_say("preview on: the real lane at the cursor, or the song's time while it plays (V hides it)")
 
 
 # ---------- the snap ----------
@@ -714,6 +693,9 @@ func _set_snap_index(i: int) -> void:
 	i = clampi(i, 0, TkcPos.SNAPS.size() - 1)
 	snap = TkcPos.SNAPS[i]
 	canvas.set_snap(snap)
+	if page != null:
+		page.snap = snap
+		page.queue_redraw()
 	_update_info()
 	_update_side()
 
@@ -799,9 +781,10 @@ func save() -> bool:
 		return false
 	_save_err = false
 	_saved_at = Time.get_time_string_from_system().substr(0, 5)
+	var why_bp := page.flush_globals() if page != null else ""
 	MakerIo.drop_autosave(session.doc.id)  # the file has them now: the autosave is stale
 	_autosave_t = 0.0
-	_say("saved %s" % session.path.get_file())
+	_say("saved %s%s" % [session.path.get_file(), "" if why_bp == "" else " · " + why_bp])
 	saved.emit(session.dir)
 	_update_info()
 	return true
@@ -817,13 +800,14 @@ func _set_mode(m: String, say := true) -> void:
 	if not MakerModes.ORDER.has(m):
 		return
 	var was := mode_name
-	if m != mode_name and bp != null and bp.editing != "":
-		_end_bp_edit()  # an in-place blueprint edit is a NOTES thing
+	if m != mode_name and page != null:
+		page.stop_play()  # the pattern alone is not heard in another mode
 	mode_name = m
 	if session != null:
 		session.set_maker_mode(m)
 	canvas.set_mode(m)
 	canvas.notes_ok = MakerModes.notes_ok(m)
+	page.set_look(hero, snap, audio.metronome)
 	_show_parts()
 	_layout()
 	_update_side()
@@ -885,6 +869,14 @@ func _on_side(id: String, arg: int) -> void:
 		return
 	var d := session.doc
 	var bar := maxi(canvas.hover_bar(), 1)
+	if id == "bp" or id == "bp_global":
+		if arg < 0:  # a right click: the shelf menu, as NOTES has it
+			if page.has_pick():
+				_on_shelf_menu("song" if id == "bp" else "global", int(page.pick.get("i", 0)),
+					get_global_mouse_position())
+			return
+		_pick_listed(id, arg)
+		return
 	match id:
 		"bpm", "offset":
 			_begin_field(id)
@@ -892,6 +884,7 @@ func _on_side(id: String, arg: int) -> void:
 			_tap()
 		"metro":
 			audio.set_metronome(not audio.metronome)
+			page.set_look(hero, snap, audio.metronome)
 			_update_info()
 			_update_side()
 		"speed":
@@ -921,11 +914,6 @@ func _on_side(id: String, arg: int) -> void:
 		"section":
 			if arg >= 0 and arg < d.sections.size():
 				_seek(d.time_of(Vector4i(int(d.sections[arg].from), 0, 0, 1)))
-		"bp":
-			if arg >= 0 and arg < d.patterns.size():
-				bp_pick = arg
-				_layout()
-				_say("%s picked: its uses are on the page · click one to go there in NOTES" % str(d.patterns[arg].name))
 	if id in ["meter", "barline", "gogo"]:
 		_update_side()
 
@@ -965,7 +953,10 @@ func _update_side() -> void:
 		"bar_notes": _notes_at_bar(d, bar),
 		"barline_on": _barline_at(d, bar), "gogo": _gogo_at(d, bar),
 		"cur_section": _section_at(d, bar),
-		"sections": _section_list(d), "tempo_changes": _tempo_list(d), "patterns": _pattern_list(d),
+		"sections": _section_list(d), "tempo_changes": _tempo_list(d),
+		"patterns": _pattern_list(d), "globals": _global_list(),
+		"pick": page.picked_name() if page != null else "", "pick_kind": str(page.pick.get("kind", "")) if page != null else "",
+		"pick_i": int(page.pick.get("i", -1)) if page != null else -1,
 	}
 	side.refresh()
 
@@ -1020,10 +1011,31 @@ static func _tempo_list(d: TkcDoc) -> Array:
 	return out
 
 
+## the chart's blueprints, as the left panel lists them: its name, its uses, its bars and notes,
+## and the tint its band, its tape and its entry share (the pattern's index)
 static func _pattern_list(d: TkcDoc) -> Array:
 	var out: Array = []
-	for p in d.patterns:
-		out.append({"name": p.name, "uses": p.uses.size(), "notes": p.notes.size()})
+	for i in d.patterns.size():
+		var p: Dictionary = d.patterns[i]
+		out.append({"name": p.name, "uses": p.uses.size(), "notes": p.notes, "n": p.notes.size(),
+			"bars": MakerBp.bars_of(d, p.notes), "tint": MakerLook.tint(i)})
+	return out
+
+
+## the editor folder's blueprints, as the panel lists them under the chart's own
+func _global_list() -> Array:
+	var out: Array = []
+	if shelf == null:
+		return out
+	for it in shelf.glob:
+		var d := {"name": it.name, "notes": it.notes, "n": (it.notes as Array).size(),
+			"path": it.path, "tint": it.tint, "uses": 0}
+		if session != null:
+			d["bars"] = MakerBp.bars_of(session.doc, it.notes)
+			var same: String = bp.same_notes(it.notes, it.name)  # the chart's copy of it, if any
+			if same != "" and session.doc.pattern_named(same) != null:
+				d["uses"] = session.doc.pattern_named(same).uses.size()
+		out.append(d)
 	return out
 
 
@@ -1034,10 +1046,6 @@ func _on_place(pos: Vector4i, big: bool) -> void:
 	_end_nudge()
 	var cells := brush.cells_for(big)
 	var laid := hand.laid(pos, snap, cells)
-	if bp.editing != "":  # the notes go into the blueprint, at this use's offset
-		if _cmd(bp.edit_place(pos, snap, cells)) and not laid.is_empty():
-			canvas.reveal_pos(laid[laid.size() - 1].pos)
-		return
 	if _cmd(hand.place(pos, snap, cells)) and not laid.is_empty():
 		canvas.reveal_pos(laid[laid.size() - 1].pos)  # zoomed in, the end of the pattern may be off screen
 
@@ -1047,28 +1055,22 @@ func _on_span(tool: String, a: Vector4i, b: Vector4i, big: bool) -> void:
 	if session == null:
 		return
 	_end_nudge()
-	var inside := bp.editing != ""
 	match tool:
 		"roll":
-			var why := bp.edit_span("roll", a, b, big, 0) if inside else hand.add_roll(a, b, big)
-			if _cmd(why):
+			if _cmd(hand.add_roll(a, b, big)):
 				_set_tool("brush")
 				canvas.reveal_pos(b)
 		"balloon":
 			session.edit.begin_group("add balloon")
-			if not inside and hand.span_why(a, b) != "":
+			if hand.span_why(a, b) != "":
 				session.edit.end_group()
 				_cmd(hand.span_why(a, b))
 				return
 			var hits := hand.default_hits(a, b)
-			var why2 := bp.edit_span("balloon", a, b, false, hits) if inside else hand.add_balloon(a, b, hits)
-			if _cmd(why2):
+			if _cmd(hand.add_balloon(a, b, hits)):
 				_set_tool("brush")
 				_hits_at = a
 				_hits_end = b
-				if inside:
-					var u = bp.zone_use(a)
-					_hits_use = u.at if u != null else a
 				_begin_field("hits")
 				_say("balloon of %d hits: type its hits and Enter (Esc keeps %d)" % [hits, hits])
 			else:
@@ -1080,9 +1082,6 @@ func _on_erase(note: Dictionary) -> void:
 	if session == null:
 		return
 	_end_nudge()
-	if bp.editing != "":  # a note of the blueprint: out of every use
-		_cmd(bp.edit_erase(note))
-		return
 	_cmd(hand.erase(note))
 
 
@@ -1120,11 +1119,13 @@ func _swap_brush() -> void:
 	brush.swap()
 	_update_side()
 	canvas.layer.queue_redraw()
+	page.queue_redraw()
 
 
 func _brush_changed() -> void:
 	_update_side()
 	canvas.layer.queue_redraw()
+	page.queue_redraw()
 
 
 func _delete_selection() -> void:
@@ -1136,26 +1137,17 @@ func _delete_selection() -> void:
 			canvas.set_use_sel("", [])
 			_say("removed %d use%s of %s" % [n, "" if n == 1 else "s", name])
 		return
-	if bp.editing != "":
-		_say("finish editing %s first (Esc or Enter)" % bp.editing)
-		return
 	if _cmd(hand.delete_selection()):
 		_update_side()
 
 
 func _copy() -> void:
-	if bp.editing != "":
-		_say("finish editing %s first (Esc or Enter)" % bp.editing)
-		return
 	if _cmd(hand.copy()):
 		_say("copied %d note%s: Ctrl+V pastes at the cursor" % [hand.clip.size(), "" if hand.clip.size() == 1 else "s"])
 		_update_side()
 
 
 func _paste() -> void:
-	if bp.editing != "":
-		_say("finish editing %s first (Esc or Enter)" % bp.editing)
-		return
 	if hand.clip.is_empty():
 		_say("nothing to paste: select notes (Shift+drag) and Ctrl+C first")
 		return
@@ -1188,7 +1180,7 @@ func _on_time_value(kind: String, ctx: Dictionary, gpos: Vector2, text: String) 
 		"speed": "a speed, like 1.5", "section": "a name", "section_new": "a name"}.get(kind, "")
 
 
-# ---------- blueprints: the shelves, carrying, the menus, editing in place ----------
+# ---------- blueprints: the shelves, carrying, the menus ----------
 
 ## The global shelf read again from the editor folder (TkbFile.list).
 func _load_global() -> void:
@@ -1215,6 +1207,8 @@ func _update_shelf() -> void:
 		items.append({"name": p.name, "notes": p.notes, "uses": p.uses.size(), "tint": MakerLook.tint(i)})
 	shelf.song = items
 	shelf.refresh()
+	if page != null:
+		page.set_lists(shelf.song, shelf.glob)
 
 
 ## selected uses that an undo or an edit took away are not selected any more
@@ -1231,41 +1225,59 @@ func _keep_use_sel() -> void:
 		canvas.set_use_sel(name, keep)
 
 
-## BLUEPRINT mode with a blueprint picked: the mode that owns it (its own card fills the page; for
-## now the page names it and lists its uses, and today's in-place editing is one menu row away).
+## BLUEPRINT mode with a blueprint picked (a use's right click in NOTES, a click on the side
+## panel's list): its page shows that one alone, and its uses are listed there.
 func _open_blueprint(pname: String) -> void:
-	var i := -1
-	for k in session.doc.patterns.size():
-		if str(session.doc.patterns[k].name) == pname:
-			i = k
-			break
-	bp_pick = i
-	_set_mode("blueprint")
-	_say("%s: BLUEPRINT mode · its own view comes with its card · right-click a use in NOTES → EDIT IN PLACE keeps today's way" % pname)
-
-
-func _begin_bp_edit(pname: String) -> void:
-	_end_nudge()
-	hand.clear_selection()
-	canvas.set_use_sel("", [])
-	_set_tool("brush")
-	var why := bp.begin_edit(pname)
-	if why != "":
-		_say(why)
+	if session == null or session.doc.pattern_named(pname) == null:
 		return
-	canvas.set_editing(pname)
-	_say("editing %s in place: the brush and the snaps work as usual; Esc or Enter when done" % pname)
+	_set_mode("blueprint")
+	page.pick_song(pname)
 	_update_side()
 
 
-func _end_bp_edit() -> void:
-	if bp == null or bp.editing == "":
+## A use in the page's WHERE USED: NOTES, its bar on screen, that use selected.
+func _jump_to_use(pname: String, at: Vector4i) -> void:
+	_set_mode("notes", false)
+	var r := grid.row_of_bar(at.x)
+	canvas.scroll_to_row(float(r), true)
+	canvas.reveal_pos(at)
+	canvas.set_use_sel(pname, [at])
+	hand.clear_selection()
+	_say("%s at %s: bar %d, row %d · the use is selected" % [pname, TkcPos.text(at), at.x, r + 1])
+
+
+## A GLOBAL blueprint was copied into the chart by an edit: the shelves read again.
+func _shelves_changed() -> void:
+	_load_global()
+	_update_shelf()
+	_update_side()
+
+
+## a balloon's hits, typed on the BLUEPRINT page
+func _on_bp_hits(off: Vector2i, hits: int, at: Vector2) -> void:
+	if page == null or not page.has_pick():
 		return
-	var pname := bp.editing
-	bp.end_edit()
-	_close_field()
-	canvas.set_editing("")
-	_say("done editing %s" % pname)
+	_bp_ctx = {"off": off, "hits": hits, "g": at}
+	_begin_bp_field("bp_hits", str(hits), at)
+	field.placeholder_text = "hits"
+
+
+## the page's DELETE: the same question the shelf menu asks — at once when nothing uses it
+func _delete_listed(pname: String, at: Vector2) -> void:
+	if page == null or not page.has_pick():
+		return
+	var kind := "song" if str(page.pick.get("kind", "")) == "song" else "global"
+	_bp_ctx = {"kind": kind, "i": int(page.pick.get("i", 0)), "name": pname, "g": at}
+	_run_shelf_menu("delete")
+
+
+## a left click on the left panel's list: a blueprint picked for the page (a GLOBAL one too)
+func _pick_listed(id: String, i: int) -> void:
+	if id == "bp_global":
+		if i >= 0 and i < shelf.glob.size():
+			page.pick_global(i, false)
+	elif i >= 0 and i < shelf.song.size():
+		page.pick_song(str(shelf.song[i].name), false)
 	_update_side()
 
 
@@ -1273,13 +1285,12 @@ func _end_bp_edit() -> void:
 
 ## a right click on a use of a blueprint
 func _on_use_menu(u: Dictionary, gpos: Vector2) -> void:
-	if session == null or bp.editing != "" or menu.visible:
+	if session == null or menu.visible:
 		return
 	_bp_ctx = {"use": u, "g": gpos}
 	var n := bp.use_count(u.name)
 	var rows: Array = [
 		{"id": "edit", "label": "EDIT BLUEPRINT HERE", "sub": "its own mode, BLUEPRINT (F4)", "on": false},
-		{"id": "edit_in_place", "label": "EDIT IN PLACE", "sub": "for now: %d use%s follow" % [n, "" if n == 1 else "s"], "on": bp.editing == u.name},
 		{"id": "unlink", "label": "UNLINK HERE", "sub": "this use becomes written notes", "on": false},
 		{"id": "remove", "label": "REMOVE USE", "sub": "its notes go with it", "on": false},
 		{"id": "select", "label": "SELECT ALL USES", "sub": "%d of them" % n, "on": false},
@@ -1296,8 +1307,6 @@ func _run_use_menu(id: String) -> void:
 	match id:
 		"edit":
 			_open_blueprint(u.name)
-		"edit_in_place":
-			_begin_bp_edit(u.name)
 		"unlink":
 			if _cmd(bp.unlink(u)):
 				_say("unlinked: the notes at %s are written notes now" % TkcPos.text(u.at))
@@ -1314,7 +1323,7 @@ func _run_use_menu(id: String) -> void:
 
 ## a right click on a shelf entry
 func _on_shelf_menu(kind: String, i: int, gpos: Vector2) -> void:
-	if session == null or bp.editing != "" or menu.visible:
+	if session == null or menu.visible:
 		return
 	var items: Array = shelf.song if kind == "song" else shelf.glob
 	if i < 0 or i >= items.size():
@@ -1427,6 +1436,12 @@ func _apply_bp_field(id: String, text: String) -> void:
 			var old: String = _bp_ctx.get("name", _bp_ctx.get("use", {}).get("name", ""))
 			if _cmd(bp.rename(old, text)):
 				_say("renamed %s to %s" % [old, text])
+		"bp_hits":
+			var bool_ok := text.is_valid_int() and text.strip_edges().to_int() >= 1
+			if not bool_ok:
+				_say("hits are a whole number, 1 or more")
+				return
+			page.set_hits(_bp_ctx.get("off", Vector2i(-1, 1)), text.strip_edges().to_int())
 		"bp_rename_global":
 			var i: int = _bp_ctx.get("i", -1)
 			if i < 0 or i >= shelf.glob.size():
@@ -1449,7 +1464,7 @@ func _apply_bp_field(id: String, text: String) -> void:
 
 ## a drag out of the canvas began: the selection, or a use's name tape
 func _on_canvas_pickup(kind: String, u: Dictionary) -> void:
-	if session == null or bp.editing != "":
+	if session == null:
 		canvas.cancel_drag()
 		return
 	if kind == "selection":
@@ -1471,7 +1486,7 @@ func _on_canvas_pickup(kind: String, u: Dictionary) -> void:
 ## a drag out of a shelf began
 func _on_shelf_pickup(kind: String, i: int) -> void:
 	var items: Array = shelf.song if kind == "song" else shelf.glob
-	if session == null or bp.editing != "" or i < 0 or i >= items.size():
+	if session == null or i < 0 or i >= items.size():
 		shelf.cancel_carry()
 		return
 	var it: Dictionary = items[i]
@@ -1641,6 +1656,7 @@ func _close_radial(take: bool) -> void:
 	if cells != "":
 		brush.set_cells(cells)
 		_update_side()
+		page.queue_redraw()
 	if canvas.grid != null:
 		canvas._update_cursor(canvas.get_local_mouse_position())
 	canvas.layer.queue_redraw()
@@ -1711,7 +1727,7 @@ func _apply_field(text: String) -> void:
 	if id == "hits" and session != null:  # inside the step the balloon opened
 		if text.strip_edges().is_valid_int() and text.strip_edges().to_int() >= 1:
 			var n := text.strip_edges().to_int()
-			_cmd(bp.edit_hits(_hits_use, _hits_at, n) if bp.editing != "" else hand.set_hits(_hits_at, n))
+			_cmd(hand.set_hits(_hits_at, n))
 		else:
 			_say("hits are a whole number, 1 or more")
 	_close_field()
@@ -2085,6 +2101,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_close_field()
 			accept_event()
 		return
+	if mode_name == "blueprint" and page.key(event):
+		accept_event()
+		return
 	var ctrl: bool = event.ctrl_pressed or event.meta_pressed
 	var used := true
 	if radial.visible:  # while the radial is open it has the keys
@@ -2121,13 +2140,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				_tap()
 		KEY_ENTER, KEY_KP_ENTER:
 			if not event.echo:
-				if bp.editing != "":
-					_end_bp_edit()
-				else:
-					_apply_tap()
+				_apply_tap()
 		KEY_M:
 			if not event.echo and not ctrl:
 				audio.set_metronome(not audio.metronome)
+				page.set_look(hero, snap, audio.metronome)
 				_update_info()
 		KEY_G:
 			if not event.echo and not ctrl:
@@ -2228,8 +2245,6 @@ func _escape() -> void:
 		_carry_cancel()
 	elif not canvas.drag.is_empty() or not canvas.time.drag.is_empty():
 		canvas.cancel_drag()
-	elif bp.editing != "":
-		_end_bp_edit()
 	elif not canvas.use_sel.is_empty():
 		canvas.set_use_sel("", [])
 		_say("no uses selected")
