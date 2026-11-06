@@ -114,8 +114,8 @@ built and merged, on every mail:
 - Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
   low/medium, new features beyond the modes, layering, rule changes.
 Order of cards (who is free takes the next):
-  1. modes-frame DONE (9c3c518); audio-decode (worker-2) + sections-model
-     (worker-3, fixing: sections/go-go stay in a swap) [running];
+  1. modes-frame DONE (9c3c518); audio-decode (worker-2) [running];
+     sections-model DONE (4ec06ac);
      blueprint-mode (worker-1) [running]
   2. timing-mode (worker-2, it knows TaikoAudio; after audio-decode).
      TIMING's strip shows only tempo changes (today it still shows the
@@ -125,7 +125,7 @@ Order of cards (who is free takes the next):
      offset (snapped to samples) and BPM, hit markers (TaikoAudio.onsets)
      with snap (a key frees), drift graph, suggest (faint, ACCEPT), slow
      click track, tempo changes. Mockups maker_mode_1_*.
-  3. sections-mode (worker-3, it knows the model; after sections-model): bar
+  3. sections-mode (worker-3) [running]: bar
      blocks sized by meter, section + go-go bands, swap by drag, copy with
      everything (Alt), multi-select, meter inspector, partial last bar from
      the audio's end. Mockups maker_mode_3_*.
@@ -143,9 +143,8 @@ Running (worktrees ../taiko_game@<task>):
 - audio-decode (worker-2): stb_vorbis + dr_mp3 + dr_wav in the bridge (the
   human OKed, 2026-11-06); TaikoAudio: open/samples/peaks pyramid/onsets,
   off the frame; contract in engine/godot/CONTRACT.md.
-- sections-model (worker-3): model commands for SECTIONS: swap bars/runs
-  (lengths travel), copy bars with everything, meter shifts later bars,
-  end from the audio's length; what travels when bars move.
+- sections-mode (worker-3): SECTIONS mode per its mockups (bar blocks,
+  drag swap/Alt copy, inspector, partial last bar).
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
