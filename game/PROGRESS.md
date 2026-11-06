@@ -116,7 +116,7 @@ built and merged, on every mail:
 Order of cards (who is free takes the next):
   1. modes-frame DONE (9c3c518); audio-decode (worker-2) [running];
      sections-model DONE (4ec06ac);
-     blueprint-mode (worker-1) [running]
+     blueprint-mode DONE
   2. timing-mode (worker-2, it knows TaikoAudio; after audio-decode).
      TIMING's strip shows only tempo changes (today it still shows the
      speed graph, meters, go-go: remove them there): waveform in
@@ -129,7 +129,7 @@ Order of cards (who is free takes the next):
      blocks sized by meter, section + go-go bands, swap by drag, copy with
      everything (Alt), multi-select, meter inspector, partial last bar from
      the audio's end. Mockups maker_mode_3_*.
-  4. blueprint-mode (worker-1) [running]: pattern alone in its lane
+  4. blueprint-mode DONE: pattern alone in its lane
      with its own snaps, play alone at the song's tempo, where-used list
      (click = jump in NOTES), edit there (all uses follow), rename/delete;
      NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
@@ -139,7 +139,6 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- blueprint-mode (worker-1): BLUEPRINT mode per its mockup.
 - audio-decode (worker-2): stb_vorbis + dr_mp3 + dr_wav in the bridge (the
   human OKed, 2026-11-06); TaikoAudio: open/samples/peaks pyramid/onsets,
   off the frame; contract in engine/godot/CONTRACT.md.
