@@ -292,7 +292,7 @@ func _panel() -> void:
 		_hits.append({"rect": btn_esc, "id": "cancel_drag", "arg": 0})
 	else:
 		tx("SELECTION INSPECTOR", x, ROW_Y0 + 72.0, 10, grey, UI.CAPS)
-		var sel_r := Rect2(x, ROW_Y0 + 80.0, PANEL_W - 28.0, 142.0)
+		var sel_r := Rect2(x, ROW_Y0 + 80.0, PANEL_W - 28.0, 148.0)
 		box(sel_r, Color(paper, 0.04), Color(hero, 0.8), 1.5)
 
 		var sel_cnt := sel_to - sel_from + 1
@@ -310,39 +310,48 @@ func _panel() -> void:
 		var dur := maxf(t_t - t_f, 0.0)
 		tx("%d NOTES · %.2f s" % [note_cnt, dur], PANEL_X + PANEL_W - 24.0, ROW_Y0 + 100.0, 9, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 
-		# Meter changer
+		# Meter changer: the chips wrap to a second row when they would leave the inspector,
+		# so the last chip and the custom one stay inside it and clickable (F7)
 		tx("METER", x + 10.0, ROW_Y0 + 134.0, 9, grey, UI.CAPS)
-		var mx := x + 10.0
+		var chip_w := 30.0
+		var chip_step := 33.0
+		var chips_r := x + PANEL_W - 36.0  # the chips' right edge, inside the inspector box
+		var cx := x + 10.0
+		var cy := ROW_Y0 + 142.0
 		var cur_m: Vector2i = bar_meters.get(sel_from, Vector2i(4, 4))
 		for m in METER_CHIPS:
-			var m_str := "%d/%d" % [m[0], m[1]]
+			if cx + chip_w > chips_r:
+				cx = x + 10.0
+				cy += 24.0
 			var on: bool = cur_m.x == m[0] and cur_m.y == m[1]
-			var mw := 30.0
-			var mr := Rect2(mx, ROW_Y0 + 142.0, mw, 20.0)
+			var mr := Rect2(cx, cy, chip_w, 20.0)
 			box(mr, hero if on else Color(paper, 0.05), Color(hero if on else paper, 0.3))
-			tx(m_str, mr.get_center().x, ROW_Y0 + 156.0, 8, ink if on else paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+			tx("%d/%d" % [m[0], m[1]], mr.get_center().x, cy + 14.0, 8, ink if on else paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 			_hits.append({"rect": mr, "id": "set_meter", "arg": 0, "extra": m})
-			mx += mw + 3.0
+			cx += chip_step
 		# Custom meter chip (+)
-		var plus_r := Rect2(mx, ROW_Y0 + 142.0, 18.0, 20.0)
+		if cx + 18.0 > chips_r:
+			cx = x + 10.0
+			cy += 24.0
+		var plus_r := Rect2(cx, cy, 18.0, 20.0)
 		box(plus_r, Color(paper, 0.05), Color(paper, 0.3))
-		tx("+", plus_r.get_center().x, ROW_Y0 + 156.0, 10, paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+		tx("+", plus_r.get_center().x, cy + 14.0, 10, paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 		_hits.append({"rect": plus_r, "id": "meter_custom", "arg": 0})
 
-		tx("CHANGING METER SHIFTS LATER BARS OVER AUDIO", x + 10.0, ROW_Y0 + 174.0, 7, Color(grey, 0.65), UI.CAPS)
+		tx("CHANGING METER SHIFTS LATER BARS OVER AUDIO", x + 10.0, cy + 32.0, 7, Color(grey, 0.65), UI.CAPS)
 
 		# Toggles: Barline & Go-Go
 		var tog_w := (PANEL_W - 48.0) * 0.5
 		var bl_active: bool = barline_on.get(sel_from, true)
-		var b_barline := Rect2(x + 10.0, ROW_Y0 + 184.0, tog_w, 24.0)
+		var b_barline := Rect2(x + 10.0, cy + 42.0, tog_w, 20.0)
 		box(b_barline, Color(paper, 0.08) if bl_active else Color(ink, 0.8), Color(paper, 0.35))
-		tx("✓ BARLINE ON" if bl_active else "✕ NO BL", b_barline.get_center().x, ROW_Y0 + 199.0, 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		tx("✓ BARLINE ON" if bl_active else "✕ NO BL", b_barline.get_center().x, cy + 56.0, 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 		_hits.append({"rect": b_barline, "id": "toggle_barline", "arg": 0})
 
 		var gogo_active: bool = is_gogo(sel_from)
-		var b_gogo := Rect2(x + 10.0 + tog_w + 8.0, ROW_Y0 + 184.0, tog_w, 24.0)
+		var b_gogo := Rect2(x + 10.0 + tog_w + 8.0, cy + 42.0, tog_w, 20.0)
 		box(b_gogo, Color(COLOR_GOGO, 0.25 if gogo_active else 0.05), Color(COLOR_GOGO, 0.9 if gogo_active else 0.3))
-		tx("★ GO-GO TIME", b_gogo.get_center().x, ROW_Y0 + 199.0, 8, COLOR_GOGO, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		tx("★ GO-GO TIME", b_gogo.get_center().x, cy + 56.0, 8, COLOR_GOGO, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 		_hits.append({"rect": b_gogo, "id": "toggle_gogo", "arg": 0})
 
 	# 3. Quick Action Buttons
@@ -388,24 +397,35 @@ func _panel() -> void:
 	tx("+ ADD SECTION FROM SELECTION", add_sec_r.get_center().x, sy + 15.0, 7, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	_hits.append({"rect": add_sec_r, "id": "add_section_sel", "arg": 0})
 
-	# 5. Fixed Audio Grid Notice & Partial Last Bar Legend
-	var grid_box := Rect2(x, ROW_Y0 + 460.0, PANEL_W - 28.0, 62.0)
-	box(grid_box, Color(ink, 0.4), Color(Color("#ffcf3d"), 0.7), 1.2)
-	tx("FIXED AUDIO GRID RULE", x + 8.0, ROW_Y0 + 476.0, 8, Color("#ffcf3d"), UI.CAPS)
-	tx("BARS NEVER INSERT OR DELETE OVER FIXED AUDIO", x + 8.0, ROW_Y0 + 489.0, 7, paper, UI.CAPS)
+	# 5. Fixed Audio Grid Notice & Partial Last Bar Legend: every line wraps to the box's inner
+	#    width, so no text loses its end at the border (F8); the box grows with the wrapped lines
+	var rule_rows: Array = []  # [text, size, face, colour]
+	for piece in UI.wrap("BARS NEVER INSERT OR DELETE OVER FIXED AUDIO", PANEL_W - 44.0, 7, UI.CAPS):
+		rule_rows.append([piece, 7, UI.CAPS, paper])
 
 	var last_b: int = doc.end_bar if doc.end_bar != null else doc.last_bar()
 	var t_lb_start := doc.time_of(Vector4i(last_b, 0, 0, 1))
 	var t_lb_end := doc.time_of(Vector4i(last_b + 1, 0, 0, 1))
 	var frac_audio := clampf((audio_s - t_lb_start) / maxf(t_lb_end - t_lb_start, 0.0001), 0.0, 1.0)
 	if frac_audio < 1.0:
-		tx("LAST BAR (%d) IS PARTIAL · CUTS AT %.1f%%" % [last_b, frac_audio * 100.0], x + 8.0, ROW_Y0 + 501.0, 8, hero, UI.CAPS)
+		for piece in UI.wrap("LAST BAR (%d) IS PARTIAL · CUTS AT %.1f%%" % [last_b, frac_audio * 100.0], PANEL_W - 44.0, 8, UI.CAPS):
+			rule_rows.append([piece, 8, UI.CAPS, hero])
 		var m_lb: Vector2i = bar_meters.get(last_b, Vector2i(4, 4))
 		var total_beats := float(m_lb.x) * (4.0 / float(m_lb.y))
 		var end_beat := frac_audio * total_beats
-		tx("AUDIO ENDS AT BEAT %.1f / %.1f · %.2f s" % [end_beat, total_beats, audio_s], x + 8.0, ROW_Y0 + 513.0, 7, grey, UI.NUM)
+		# the audio's length is on the panel header, so the beat line carries no seconds
+		for piece in UI.wrap("AUDIO ENDS AT BEAT %.1f / %.1f" % [end_beat, total_beats], PANEL_W - 44.0, 7, UI.NUM):
+			rule_rows.append([piece, 7, UI.NUM, grey])
 	else:
-		tx("LAST BAR (%d) · %.2f s AUDIO" % [last_b, audio_s], x + 8.0, ROW_Y0 + 501.0, 8, hero, UI.CAPS)
+		for piece in UI.wrap("LAST BAR (%d) · %.2f s AUDIO" % [last_b, audio_s], PANEL_W - 44.0, 8, UI.CAPS):
+			rule_rows.append([piece, 8, UI.CAPS, hero])
+	var grid_box := Rect2(x, ROW_Y0 + 460.0, PANEL_W - 28.0, 30.0 + rule_rows.size() * 11.0)
+	box(grid_box, Color(ink, 0.4), Color(Color("#ffcf3d"), 0.7), 1.2)
+	tx("FIXED AUDIO GRID RULE", x + 8.0, ROW_Y0 + 474.0, 8, Color("#ffcf3d"), UI.CAPS)
+	var ry := ROW_Y0 + 486.0
+	for rr2 in rule_rows:
+		tx(rr2[0], x + 8.0, ry, rr2[1], rr2[3], rr2[2])
+		ry += 11.0
 
 
 # ---------- Rows Area ----------
