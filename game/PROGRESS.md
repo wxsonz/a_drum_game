@@ -87,7 +87,9 @@ Exports write each note's curve speed; P1/P2 balloons follow the core
 and reads like the core (tkc-decimals: 101025 library decimals exact);
 tja.gd and typed numbers read correctly rounded too (tja-numbers, scan +3.7%).
 Running (worktrees ../taiko_game@<task>):
-- maker-modes-mock (worker-1): PNG mockups of the maker split into modes
+- maker modes mockups, in parallel with one shared frame: TIMING
+  (maker-modes-mock, worker-1), NOTES + BLUEPRINT (mock-maker-notes,
+  worker-2), SECTIONS (mock-maker-sections, worker-3). The modes
   (the human, 2026-11-06): TIMING (rows + waveform, head row above bar 1,
   hit markers, drift graph, suggest, slow click, zoom to sample dots),
   NOTES (painting + speed graph + shelves), SECTIONS (bars as blocks,
