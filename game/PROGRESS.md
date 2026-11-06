@@ -127,7 +127,7 @@ Order of cards (who is free takes the next):
      offset (snapped to samples) and BPM, hit markers (TaikoAudio.onsets)
      with snap (a key frees), drift graph, suggest (faint, ACCEPT), slow
      click track, tempo changes. Mockups maker_mode_1_*.
-  3. sections-mode (worker-3) [running]: bar
+  3. sections-mode DONE (1191f32): bar
      blocks sized by meter, section + go-go bands, swap by drag, copy with
      everything (Alt), multi-select, meter inspector, partial last bar from
      the audio's end. Mockups maker_mode_3_*.
@@ -142,8 +142,6 @@ For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
 - timing-mode (worker-1) + timing-helpers (worker-2): TIMING mode.
-- sections-mode (worker-3): SECTIONS mode per its mockups (bar blocks,
-  drag swap/Alt copy, inspector, partial last bar).
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
