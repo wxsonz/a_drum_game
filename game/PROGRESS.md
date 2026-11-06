@@ -139,14 +139,18 @@ Order of cards (who is free takes the next):
      with its own snaps, play alone at the song's tempo, where-used list
      (click = jump in NOTES), edit there (all uses follow), rename/delete;
      NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
-  5. When all merged: a whole-maker pass (screenshots of every mode beside
+  5. maker-pass DONE (13 faults, reports/maker_pass/FAULTS.md). Fixes
+     running: drift-fast (worker-3, F4 blocker: 1 s per edit),
+     maker-fix-screen (worker-1: F1-3, F5, F6, F9-11, F13), maker-fix-rows
+     (worker-2: F7, F8, F12 rows full width). When all merged: a short
+     re-check, then tell the human it's ready. Was: a whole-maker pass (screenshots of every mode beside
      its mockup, a scripted session across modes, memory over 10 minutes),
      fix cards for what's off; then tell the human it's ready to try.
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- maker-pass (worker-2): review + measure the whole maker (faults list,
-  10-min session numbers), no fixes.
+- drift-fast (worker-3), maker-fix-screen (worker-1), maker-fix-rows
+  (worker-2): the review's fixes.
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
