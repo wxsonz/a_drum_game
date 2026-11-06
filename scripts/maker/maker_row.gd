@@ -33,10 +33,9 @@ func _draw() -> void:
 	var ink := Palette.PRINT_INK
 	var first := g.row_first_bar(idx)
 	var last := g.row_last_bar(idx)
-	# the plate and the gutter's ink, the right edge cut on the shared slant
+	# the plate and the gutter's ink: plain rectangles
 	draw_rect(Rect2(0, top, x0, cv.rh), Palette.PRINT_PLATE)
-	UI.fill(self, PackedVector2Array([Vector2(0, top), Vector2(x0 - 10.0 + lean, top),
-			Vector2(x0 - 10.0, bot), Vector2(0, bot)]), Color(ink, 0.55))
+	draw_rect(Rect2(0, top, x0 - 10.0, cv.rh), Color(ink, 0.55))
 	if idx == cv.hot_row:
 		draw_rect(Rect2(0, top, 5.0, cv.rh), cv.hero)
 	UI.text(self, str(first), Vector2(14.0, lane_top + 26.0), 24, paper, UI.NUM)

@@ -13,6 +13,9 @@ extends RefCounted
 
 const AUDIO_EXTS := ["ogg", "mp3"]  ## what the game can play
 
+## The modes charts were left in, by chart file: the memory has to outlive the session.
+static var _modes := {}
+
 var doc: TkcDoc
 var edit: TkcEdit
 var stream: AudioStream
@@ -21,6 +24,7 @@ var path := ""  ## the chart file (absolute)
 var audio_path := ""  ## the audio file (absolute)
 var warning := ""  ## e.g. "audio changed since this chart was made"
 var saved_once := false  ## the file is on disk
+var maker_mode := "timing"  ## the maker mode (MakerModes.ORDER) this chart was left in: reopening it comes back in it
 var test_path := ""  ## the .tkc a test play opens (<song>/.testplay/<file>.tkc): never the chart
 var _made_dir := ""  ## a song folder this session made (absolute), emptied again if nothing is saved
 var _made_audio := ""  ## the audio copied into it
@@ -134,6 +138,16 @@ func _begin() -> void:
 	_clean = doc.clone()
 	_clean_rev = doc.revision
 	_dirty = false
+	maker_mode = _modes.get(path, "timing")
+
+
+## The mode the maker was left in is kept for the chart, not for the session: a session is dropped
+## when the maker closes, and reopening the chart must come back in the same mode. Only the mode
+## changes here; the chart and its history are untouched.
+func set_maker_mode(m: String) -> void:
+	maker_mode = m
+	if path != "":
+		_modes[path] = m
 
 
 # ---------- state ----------

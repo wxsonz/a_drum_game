@@ -54,8 +54,8 @@ func _draw() -> void:
 	var w := 520.0
 	var h := 64.0 + lines.size() * 24.0 + 70.0
 	var r := Rect2((size - Vector2(w, h)) / 2.0, Vector2(w, h))
-	UI.fill(self, UI.moved(UI.cut_panel_pts(r), Vector2(10, 9)), Color(0, 0, 0, 0.5))
-	UI.fill(self, UI.cut_panel_pts(r), paper)
+	draw_rect(Rect2(r.position + Vector2(10, 9), r.size), Color(0, 0, 0, 0.5))
+	draw_rect(r, paper)
 	UI.text(self, title, r.position + Vector2(28, 44), 24, ink, UI.BOLD)
 	var y := r.position.y + 80.0
 	for l in lines:

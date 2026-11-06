@@ -36,26 +36,28 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 	var ink := Palette.PRINT_INK
 	var grey := Palette.PRINT_GREY
 	var hero := cv.hero
-	var lean := UI.SLANT * H
+	var sh := t.strip_h()
 	var items := t.layout(r)
-	# 1. the plate, the graph's lane, the bar lines through them
-	UI.fill(ci, PackedVector2Array([Vector2(-mg, top), Vector2(w + cv.pad_r + lean, top),
-		Vector2(w + cv.pad_r, top + H), Vector2(-mg, top + H)]), Palette.PRINT_PLATE)
-	ci.draw_rect(Rect2(-mg, top + GY0 - 6.0, w + mg, GY1 - GY0 + 12.0), Color(0, 0, 0, 0.22))
+	var part := t.parts()
+	# 1. the plate, the graph's lane, the bar lines through them: a plain rectangle
+	ci.draw_rect(Rect2(-mg, top, w + cv.pad_r + mg, sh), Palette.PRINT_PLATE)
+	if part.graph:
+		ci.draw_rect(Rect2(-mg, top + t.gy0() - 6.0, w + mg, t.gy1() - t.gy0() + 12.0), Color(0, 0, 0, 0.22))
 	var bars := PackedVector2Array()
 	for bar in range(g.row_first_bar(r), g.row_last_bar(r) + 1):
 		var x := (g.bar_q[bar] - q0) * px
 		bars.append(Vector2(x, top))
-		bars.append(Vector2(x, top + H))
+		bars.append(Vector2(x, top + sh))
 	bars.append(Vector2(w, top))
-	bars.append(Vector2(w, top + H))
+	bars.append(Vector2(w, top + sh))
 	ci.draw_multiline(bars, Color(paper, 0.4), 1.0)
 	# the line at speed 1, dashed
-	var y1 := top + t.y_of_speed(1.0)
-	var dx := 0.0
-	while dx < w:
-		ci.draw_line(Vector2(dx, y1), Vector2(minf(dx + 4.0, w), y1), Color(paper, 0.22), 1.0)
-		dx += 9.0
+	if part.graph:
+		var y1 := top + t.y_of_speed(1.0)
+		var dx := 0.0
+		while dx < w:
+			ci.draw_line(Vector2(dx, y1), Vector2(minf(dx + 4.0, w), y1), Color(paper, 0.22), 1.0)
+			dx += 9.0
 	# 2. sections
 	for it in items:
 		if it.kind == "section":
@@ -81,7 +83,7 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 	for it in items:
 		if it.kind in ["tempo", "meter", "barline"]:
 			var rc4: Rect2 = it.rect
-			ci.draw_line(Vector2(it.x, rc4.position.y), Vector2(it.x, top + GY0 - 8.0), Color(paper, 0.35), 1.0)
+			ci.draw_line(Vector2(it.x, rc4.position.y), Vector2(it.x, top + t.gy0() - 8.0), Color(paper, 0.35), 1.0)
 			var fill := paper
 			var text_col := ink
 			match it.kind:
@@ -94,7 +96,8 @@ static func paint(ci: CanvasItem, cv: MakerCanvas, r: int) -> void:
 			ci.draw_rect(rc4, fill)
 			UI.text(ci, it.text, Vector2(rc4.position.x + 6.0, rc4.position.y + 12.0), 10, text_col, UI.CAPS)
 	# 5. the speed graph
-	_graph(ci, cv, t, r, items, q0, px, w, top)
+	if part.graph:
+		_graph(ci, cv, t, r, items, q0, px, w, top)
 
 
 static func _graph(ci: CanvasItem, cv: MakerCanvas, t: MakerTime, r: int, items: Array, q0: float, px: float, w: float, top: float) -> void:
@@ -245,16 +248,19 @@ static func paint_gutter(ci: CanvasItem, cv: MakerCanvas, x0: float) -> void:
 	if t == null:
 		return
 	var top := t.strip_top()
+	var sh := t.strip_h()
+	var part := t.parts()
 	var paper := Palette.PRINT_PAPER
-	var lean := UI.SLANT * H
-	ci.draw_rect(Rect2(0, top, x0, H), Palette.PRINT_PLATE)
-	UI.fill(ci, PackedVector2Array([Vector2(0, top), Vector2(x0 - 10.0 + lean, top),
-		Vector2(x0 - 10.0, top + H), Vector2(0, top + H)]), Color(Palette.PRINT_INK, 0.55))
-	UI.text(ci, "TIMING", Vector2(14.0, top + 26.0), UI.LABEL, Palette.PRINT_GREY, UI.CAPS)
+	ci.draw_rect(Rect2(0, top, x0, sh), Palette.PRINT_PLATE)
+	ci.draw_rect(Rect2(0, top, x0 - 10.0, sh), Color(Palette.PRINT_INK, 0.55))
+	UI.text(ci, MakerModes.GUTTER.get(cv.mode, "TIMING"), Vector2(14.0, top + 26.0), UI.LABEL, Palette.PRINT_GREY, UI.CAPS)
+	if not part.graph:
+		return
 	var last_y := -100.0
+	var gap := 13.0 if sh < 60.0 else 11.0  # a short strip's ticks would sit on each other
 	for sp in [8.0, 4.0, 2.0, 1.0, 0.5, 0.25]:
 		var y: float = top + t.y_of_speed(sp)
-		if y < top + GY0 - 1.0 or y > top + GY1 + 1.0 or y - last_y < 11.0:
+		if y < top + t.gy0() - 1.0 or y > top + t.gy1() + 1.0 or y - last_y < gap:
 			continue
 		last_y = y
 		UI.text(ci, "×" + TkcDoc.fmt_decimal(sp), Vector2(x0 - 22.0, y + 4.0), 10, Color(paper, 0.7), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)

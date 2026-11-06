@@ -88,9 +88,8 @@ static func _tape(ci: CanvasItem, cv: MakerCanvas, u: Dictionary, r: int, dim: b
 		return
 	var rect := Rect2(x, y, w, TAPE_H)
 	var k := 0.35 if dim else 1.0
-	var pts := UI.slab_pts(rect.position.x, rect.position.y, rect.end.x, rect.end.y, 5.0)
-	UI.fill(ci, UI.moved(pts, Vector2(2.0, 2.0)), Color(0, 0, 0, 0.45 * k))
-	UI.fill(ci, pts, Color(tint, k))
+	ci.draw_rect(Rect2(rect.position + Vector2(2.0, 2.0), rect.size), Color(0, 0, 0, 0.45 * k))
+	ci.draw_rect(rect, Color(tint, k))
 	UI.text(ci, label, Vector2(rect.position.x + 9.0, rect.position.y + 11.5), 10, Color(Palette.PRINT_INK, k), UI.CAPS)
 	cv.tapes.append({"rect": rect, "use": u})
 
@@ -161,9 +160,9 @@ static func _banner(ci: CanvasItem, cv: MakerCanvas) -> void:
 			tint = MakerLook.tint(u.pi)
 	var r := banner_rect(cv)
 	var w := r.size.x
-	UI.fill(ci, UI.moved(UI.cut_panel_pts(r), Vector2(5.0, 5.0)), Color(0, 0, 0, 0.5))
-	UI.fill(ci, UI.cut_panel_pts(r), Color(ink, 0.97))
-	UI.outline(ci, UI.cut_panel_pts(r), tint, 2.0)
+	ci.draw_rect(Rect2(r.position + Vector2(5.0, 5.0), r.size), Color(0, 0, 0, 0.5))
+	ci.draw_rect(r, Color(ink, 0.97))
+	ci.draw_rect(r, tint, false, 2.0)
 	UI.text(ci, "EDITING BLUEPRINT", r.position + Vector2(16.0, 17.0), 10, Palette.PRINT_GREY, UI.CAPS)
 	UI.cut_text(ci, cv.editing, r.position.x + 148.0, r.position.y + 18.0, w - 170.0, 16, tint, UI.BOLD)
 	var how := "%d USE%s CHANGE%s AS YOU EDIT  ·  ESC OR ENTER WHEN DONE" % [n, "" if n == 1 else "S", "S" if n == 1 else ""]

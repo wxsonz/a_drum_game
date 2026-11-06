@@ -6,30 +6,43 @@ extends Control
 ##   open(song or null)      the chooser: the song's charts and "new chart", or "from an audio file"
 ##   begin(session)          straight into a chart (what a pick does; the probes use it)
 ##
-## Frame: the top bar (MakerBar), the canvas (MakerCanvas, rows of 8 bars), the whole-song strip at
-## the foot (MakerStrip), the side panel (MakerSide: the brush, the tool, the keys). Every change to
-## the chart is a TkcEdit command (so Ctrl+Z / Ctrl+Y); the screen only reads the doc and tells the
-## model what to do (MakerHand does the notes).
+## The frame every mode hangs in (MakerTop): the paper header band with the song's skewed title
+## slab and the mode bar (TIMING F1 · NOTES F2 · SECTIONS F3 · BLUEPRINT F4, TAB cycles), then the
+## mode line with the mode's name, its hint and the transport at its right end, then the content
+## (the side panel and the rows), and the whole-song strip at the foot (MakerStrip).
+##
+## The modes are MakerModes': today's tools sorted into the four, one at a time. TIMING has the
+## tempo, the offset, TAP, the metro and set-bar-1; NOTES the brush, the radial, the rolls, the
+## snaps, the zoom, select and copy/paste, the speed graph under each row and the blueprint
+## shelves; SECTIONS the bar things (meter, barline, sections, go-go); BLUEPRINT its page. The mode
+## is kept per chart (MakerSession.maker_mode), Tab cycles, Shift+Tab goes back, F1..F4 jump. The
+## view, the snap and the selection stay where they are across a switch, and the undo history is
+## one history across every mode.
+##
+## Every change to the chart is a TkcEdit command (so Ctrl+Z / Ctrl+Y); the screen only reads the
+## doc and tells the model what to do (MakerHand does the notes).
 ##
 ## Keys: Space play from the bar under the mouse / pause (Shift+Space: carry on from the pause)
-## 1-8 snap (1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16) · wheel scrolls rows, Ctrl+wheel the snap
+## 1-8 snap (1/1 1/2 1/3 1/4 1/6 1/8 1/12 1/16) · Tab / Shift+Tab / F1-F4 the modes
+## wheel scrolls rows, Ctrl+wheel the snap
 ## T tap tempo, Enter applies it at 1:0 · M metronome · Left/Right nudge the offset 1 ms (Shift 10 ms)
 ## Shift+B set bar 1 at the playhead · Ctrl+Z / Ctrl+Y undo / redo · Ctrl+S save
 ## G the chart's files (the menu: export / import) · P test play in the real player, from the bar
 ## under the mouse (Esc there comes back here) · V the preview strip: the real lane at the cursor,
 ## or the song's time while it plays (no test play needed) · A autoplay, for a test play · Esc leave
 ## Up/Down/PageUp/PageDown/Home/End scroll the rows.
-## The brush: click places it (Shift: every note big) · hold Q the radial (wheel: rings, P pins, Esc
-## cancels) · / type a brush · F swaps don and ka · R then drag a roll (Shift: big) · B then drag a
-## balloon (then type its hits) · right click deletes · Shift+drag selects, Delete removes, Ctrl+C
-## and Ctrl+V copy and paste at the cursor · Alt+wheel (or - and =) the zoom of every row at once
-## (1x .. 8x), Shift+wheel or a drag on a ruler pans all rows together; it follows the playhead.
-## Blueprints: the shelves at the right (SONG: this chart's, GLOBAL: the editor folder's). Drag one
-## onto the rows (the notes show as a ghost at the snapped place; drop = a linked use, Alt = plain
-## written notes); drag selected notes onto SONG (a blueprint, the notes become a use) or GLOBAL
-## (a .tkb file, asks a name); drag a SONG entry onto GLOBAL to save it. A drag on a use's name tape
-## moves it. Right click on a use: edit it in place (Esc / Enter to finish), unlink, remove, select
-## all its uses, rename. Right click on a shelf entry: rename, delete, save to global / copy in.
+## The brush (TIMING and NOTES): click places it (Shift: every note big) · hold Q the radial
+## (wheel: rings, P pins, Esc cancels) · / type a brush · F swaps don and ka · R then drag a roll
+## (Shift: big) · B then drag a balloon (then type its hits) · right click deletes · Shift+drag
+## selects, Delete removes, Ctrl+C and Ctrl+V copy and paste at the cursor · Alt+wheel (or - and =)
+## the zoom of every row at once (1x .. 8x), Shift+wheel or a drag on a ruler pans all rows
+## together; it follows the playhead.
+## Blueprints (NOTES): the shelves at the right (SONG: this chart's, GLOBAL: the editor folder's).
+## Drag one onto the rows (the notes show as a ghost at the snapped place; drop = a linked use,
+## Alt = plain written notes); drag selected notes onto SONG (a blueprint, the notes become a use)
+## or GLOBAL (a .tkb file, asks a name); drag a SONG entry onto GLOBAL to save it. A drag on a use's
+## name tape moves it. Right click on a use: edit it here (BLUEPRINT mode, its own card), edit it in
+## place (today's way: Esc / Enter to finish), unlink, remove, select all its uses, rename.
 
 signal done  ## leave the maker (main.gd shows the song list again)
 signal saved(dir: String)  ## a chart was written into this song folder (the browser can look again)
@@ -37,6 +50,7 @@ signal test_play(dir: String, path: String, bar: int, speed: float, autoplay: bo
 
 const SIDE_W := 196.0
 const SHELF_W := 188.0  ## the blueprint shelves at the canvas's right
+const CONTENT_Y := 120.0  ## the content's top (the header and the mode line are above it)
 const NUDGE_REST := 0.5  ## s without a nudge, and the burst of nudges is one undo step
 const CARD_LIFE := 4.5  ## s the tap card stays after the last tap
 const TOAST_LIFE := 3.2
@@ -56,6 +70,7 @@ const BRANCH_WORD := {"M": "MASTER", "E": "EXPERT", "N": "NORMAL"}  ## a TJA bra
 
 var session: MakerSession
 var mode := "none"  ## "choose", "edit" or "none"
+var mode_name := "timing"  ## the maker mode in hand (MakerModes.ORDER): kept per chart
 var snap := 4
 var hero := Color.WHITE
 var audio: MakerAudio
@@ -66,7 +81,7 @@ var hand: MakerHand  ## the notes' commands, for the chart in hand
 var radial: MakerRadial
 var side: MakerSide
 var chooser: MakerChooser
-var bar: MakerBar
+var top: MakerTop
 var canvas: MakerCanvas
 var strip: MakerStrip
 var preview: MakerPreview  ## the real lane in a strip (V): the chart at the cursor, or while playing
@@ -106,6 +121,7 @@ var _hits_end := TkcPos.NONE  ## ... and, editing a blueprint, where it ends and
 var _hits_use := TkcPos.NONE
 var carry := {}  ## what is dragged: {src: "song" | "global" | "selection" | "use", name, notes, tint, ...}; empty for nothing
 var _bp_ctx := {}  ## what an open blueprint menu, question or name field is about
+var bp_pick := -1  ## BLUEPRINT mode: the blueprint picked on the panel (-1: none yet)
 
 
 func _ready() -> void:
@@ -114,9 +130,9 @@ func _ready() -> void:
 	audio = MakerAudio.new()
 	add_child(audio)
 	audio.ended.connect(_on_ended)
-	bar = MakerBar.new()
-	bar.act.connect(_on_act)
-	add_child(bar)
+	top = MakerTop.new()
+	top.act.connect(_on_top)
+	add_child(top)
 	canvas = MakerCanvas.new()
 	canvas.seek.connect(_seek)
 	canvas.snap_step.connect(func(d): _set_snap_index(TkcPos.SNAPS.find(snap) + d))
@@ -144,6 +160,7 @@ func _ready() -> void:
 	shelf.entry_menu.connect(_on_shelf_menu)
 	add_child(shelf)
 	side = MakerSide.new()
+	side.act.connect(_on_side)
 	add_child(side)
 	strip = MakerStrip.new()
 	strip.seek.connect(_seek)
@@ -275,6 +292,8 @@ func begin(s: MakerSession) -> void:
 	canvas.snap = snap
 	canvas.hero = hero
 	canvas.setup(grid)
+	mode_name = s.maker_mode if MakerModes.ORDER.has(s.maker_mode) else "timing"
+	_set_mode(mode_name, false)
 	strip.hero = hero
 	strip.setup(grid)
 	preview.open(s, grid)
@@ -329,12 +348,13 @@ func _leave() -> void:
 
 func _show_parts() -> void:
 	var edit := mode == "edit"
-	bar.visible = edit
-	canvas.visible = edit
+	var rows := mode_name != "blueprint"
+	top.visible = edit
+	canvas.visible = edit and rows
 	strip.visible = edit
-	preview.visible = edit and preview.shown
+	preview.visible = edit and rows and preview.shown
 	side.visible = edit
-	shelf.visible = edit
+	shelf.visible = edit and mode_name == "notes"
 	toasts.visible = edit
 	drag_layer.visible = edit
 	chooser.visible = mode == "choose"
@@ -344,24 +364,26 @@ func _show_parts() -> void:
 
 
 func _layout() -> void:
-	if bar == null:
+	if top == null:
 		return
 	var w := size.x
 	var h := size.y
-	var ph := preview.height_at(w) if preview != null and preview.shown else 0.0
-	bar.position = Vector2.ZERO
-	bar.size = Vector2(w, MakerBar.H)
+	var rows := mode_name != "blueprint"
+	var shelf_w := SHELF_W if mode_name == "notes" else 0.0
+	var content_h := maxf(h - CONTENT_Y - MakerStrip.H - 4.0, 40.0)
+	top.position = Vector2.ZERO
+	top.size = Vector2(w, MakerTop.H)
 	strip.position = Vector2(0.0, h - MakerStrip.H)
 	strip.size = Vector2(w, MakerStrip.H)
 	# the preview is a drawer over the bottom of the rows, not a share of the frame: the canvas's own
 	# 3 rows keep their height (squeezing them would make a 15 px paper at 720p), and V gives the
 	# covered rows back.
-	preview.position = Vector2(0.0, h - MakerStrip.H - minf(ph, (h - MakerBar.H - MakerStrip.H - 8.0) * 0.6))
-	preview.size = Vector2(w, minf(ph, (h - MakerBar.H - MakerStrip.H - 8.0) * 0.6))
-	canvas.position = Vector2(SIDE_W, MakerBar.H + 4.0)
-	canvas.size = Vector2(w - SIDE_W - SHELF_W, h - MakerBar.H - MakerStrip.H - 8.0)
-	shelf.position = Vector2(w - SHELF_W + 8.0, MakerBar.H + 8.0)
-	shelf.size = Vector2(SHELF_W - 16.0, h - MakerBar.H - MakerStrip.H - 16.0)
+	preview.position = Vector2(0.0, h - MakerStrip.H - minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
+	preview.size = Vector2(w, minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
+	canvas.position = Vector2(SIDE_W, CONTENT_Y)
+	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), content_h)
+	shelf.position = Vector2(w - SHELF_W + 8.0, CONTENT_Y + 4.0)
+	shelf.size = Vector2(SHELF_W - 16.0, maxf(content_h - 8.0, 20.0))
 	toasts.position = Vector2.ZERO
 	toasts.size = size
 	drag_layer.position = Vector2.ZERO
@@ -383,17 +405,66 @@ func _layout() -> void:
 
 
 func _panel_rect() -> Rect2:
-	return Rect2(14.0, MakerBar.H + 14.0, SIDE_W - 28.0, maxf(size.y - MakerBar.H - MakerStrip.H - 28.0, 0.0))
+	return Rect2(14.0, CONTENT_Y + 4.0, SIDE_W - 28.0, maxf(size.y - CONTENT_Y - MakerStrip.H - 12.0, 0.0))
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Palette.PRINT_INK)
+	if mode != "edit":
+		return
+	# the side panel's plate: a plain rectangle (the skewed end is gone from the maker)
 	var r := _panel_rect()
-	if mode == "edit" and r.size.y > 40.0:  # the side panel: its card is the MakerSide over it
-		var lean := minf(UI.SLANT * r.size.y, r.size.x * 0.3)  # the shared slant, but never more than the panel can take
-		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), Vector2(r.end.x - lean, r.end.y), Vector2(r.position.x, r.end.y)])
-		UI.fill(self, pts, Color(Palette.PRINT_PLATE, 0.6))
-		UI.outline(self, pts, Color(Palette.PRINT_PAPER, 0.12), 1.0)
+	if r.size.y > 40.0:
+		draw_rect(r, Color(Palette.PRINT_PLATE, 0.6))
+		draw_rect(r, Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
+	if mode_name == "blueprint":
+		_blueprint_page()
+	else:
+		# the wall behind the rows: the rows' own plates are drawn by the canvas
+		draw_rect(Rect2(SIDE_W, CONTENT_Y, size.x - SIDE_W, size.y - CONTENT_Y - MakerStrip.H - 4.0),
+			Color(Palette.PRINT_INK, 0.35))
+
+
+## BLUEPRINT's page, for now: the mode's name and its one-line hint are on the mode line above; this
+## is the room its own card fills, with how to reach today's editing of a blueprint from here. A
+## blueprint picked on the panel is named, its notes drawn, and its uses listed.
+func _blueprint_page() -> void:
+	var r := Rect2(SIDE_W + 8.0, CONTENT_Y, size.x - SIDE_W - 24.0, size.y - CONTENT_Y - MakerStrip.H - 12.0)
+	draw_rect(r, Color(Palette.PRINT_PLATE, 0.5))
+	draw_rect(r, Color(Palette.PRINT_PAPER, 0.12), false, 1.0)
+	var cx := r.get_center().x
+	var d := session.doc
+	var pats: Array = d.patterns
+	if bp_pick >= 0 and bp_pick < pats.size():
+		var p: Dictionary = pats[bp_pick]
+		var tint := MakerLook.tint(bp_pick)
+		UI.cut_text(self, str(p.name), r.position.x + 20.0, r.position.y + 36.0, r.size.x - 40.0, 20, Palette.PRINT_PAPER, UI.BOLD)
+		draw_rect(Rect2(r.position.x + 20.0, r.position.y + 44.0, UI.tw(str(p.name), 20, UI.BOLD), 3.0), tint)
+		UI.text(self, "%d NOTE%s · USED %d TIME%s" % [p.notes.size(), "" if p.notes.size() == 1 else "S",
+			p.uses.size(), "" if p.uses.size() == 1 else "S"],
+			Vector2(r.end.x - 20.0, r.position.y + 36.0), 10, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+		MakerShelf.paint_mini(self, Rect2(r.position.x + 20.0, r.position.y + 58.0, r.size.x - 40.0, 46.0), p.notes)
+		UI.text(self, "ITS USES", Vector2(r.position.x + 20.0, r.position.y + 130.0), 9, Palette.PRINT_GREY, UI.CAPS)
+		var uy := r.position.y + 144.0
+		for at in p.uses:
+			if uy > r.end.y - 90.0:
+				break
+			UI.text(self, TkcPos.text(at), Vector2(r.position.x + 28.0, uy), 10, tint, UI.NUM)
+			uy += 15.0
+		UI.text(self, "CLICK A USE IN NOTES (F2) TO GO THERE. THE PATTERN-ALONE VIEW, AT THE SONG'S TEMPO, COMES WITH THIS MODE'S CARD.",
+			Vector2(r.position.x + 20.0, r.end.y - 22.0), 9, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
+		return
+	UI.text(self, "BLUEPRINT", Vector2(cx, r.position.y + 70.0), 28, Palette.PRINT_PAPER, UI.BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.text(self, "PICK A BLUEPRINT ON THE LEFT", Vector2(cx, r.position.y + 100.0), 12, hero, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	var lines := [
+		"THIS MODE'S OWN VIEW — THE PATTERN ALONE, AT THE SONG'S TEMPO — COMES WITH ITS CARD.",
+		"FOR NOW: RIGHT-CLICK A USE IN NOTES AND \"EDIT IN PLACE\" CHANGES THE PATTERN THE WAY IT ALWAYS HAS;",
+		"ITS USES STAY IN STEP AND ESC OR ENTER FINISHES. \"EDIT BLUEPRINT HERE\" IN THE SAME MENU BRINGS YOU BACK HERE.",
+	]
+	var y := r.position.y + 140.0
+	for line in lines:
+		UI.text(self, line, Vector2(cx, y), 11, Color(Palette.PRINT_GREY, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		y += 18.0
 
 
 # ---------- every frame ----------
@@ -416,7 +487,7 @@ func _process(delta: float) -> void:
 		var ms := Time.get_ticks_msec()
 		if ms - _clock_ms >= 33 or not audio.playing:
 			_clock_ms = ms
-			bar.set_clock(_time_text(t), _bar_text(t))
+			top.set_clock(_time_text(t), _bar_text(t))
 	if canvas.step(delta):
 		strip.set_view(canvas.scroll, canvas.view_rows)
 	if preview.visible:  # the lane at the cursor, or the song's time while it plays
@@ -494,27 +565,22 @@ func _update_info() -> void:
 		return
 	var d := session.doc
 	var dirty := session.dirty()
-	var st := "SAVED" if session.saved_once else "NEW CHART  ·  CTRL+S"
+	var st := "SAVED" if session.saved_once else "NEW · CTRL+S"
 	var state := "clean"
 	if _save_err:
 		st = "NOT SAVED"
 		state = "error"
 	elif dirty:
-		st = "UNSAVED  ·  CTRL+S"
+		st = "UNSAVED"
 		state = "dirty"
 	elif _saved_at != "":
 		st = "SAVED  " + _saved_at
-	var extra := d.tempos.size() - 1
-	var hint := "FROM THE BAR UNDER THE CURSOR, THE CHART AS IT IS  ·  %s×  ·  ESC COMES BACK" % TkcDoc.fmt_decimal(audio.speed)
-	if autoplay:
-		hint = "AUTOPLAY HITS EVERY NOTE  ·  %s×  ·  ESC COMES BACK" % TkcDoc.fmt_decimal(audio.speed)
-	bar.set_info({
+	top.set_info({
 		"title": d.title, "name": d.name, "kind": d.kind, "level": d.level, "hero": hero,
-		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm), "bpm_note": ("+%d" % extra) if extra > 0 else "",
-		"offset_ms": "%s ms" % _offset_ms_text(d), "offset_smp": "%d smp" % d.offset,
-		"snap": snap, "speed": audio.speed, "playing": audio.playing, "metro": audio.metronome,
-		"tap_count": tap.count(), "save_text": st, "save_state": state, "auto": autoplay,
-		"test_hint": hint,
+		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm), "bars": d.last_bar(),
+		"mode": mode_name, "mode_i": MakerModes.index(mode_name),
+		"playing": audio.playing, "preview": preview != null and preview.shown,
+		"save_text": st, "save_state": state, "auto": autoplay,
 	})
 
 
@@ -560,7 +626,8 @@ func _paint_toast(ci: MakerLayer) -> void:
 		return
 	var w := minf(UI.tw(_toast, UI.SMALL + 1, UI.BOLD) + 44.0, size.x - 80.0)
 	var r := Rect2((size.x - w) / 2.0 + (SIDE_W - SHELF_W) / 2.0, size.y - MakerStrip.H - 54.0, w, 34.0)
-	UI.fill(ci, UI.cut_panel_pts(r), Color(Palette.PRINT_PAPER, 0.97))
+	ci.draw_rect(Rect2(r.position + Vector2(4.0, 4.0), r.size), Color(0, 0, 0, 0.4))
+	ci.draw_rect(r, Color(Palette.PRINT_PAPER, 0.97))
 	UI.cut_text(ci, _toast, r.position.x + 22.0, r.position.y + 22.0, w - 44.0, UI.SMALL + 1, Palette.PRINT_INK, UI.BOLD)
 
 
@@ -621,7 +688,7 @@ func _seek(t: float) -> void:
 	canvas.reveal_col(grid.locate(t).y)
 	canvas.set_playhead(t)
 	strip.set_playhead(t)
-	bar.set_clock(_time_text(t), _bar_text(t))
+	top.set_clock(_time_text(t), _bar_text(t))
 
 
 ## The moment the preview strip shows: the snapped place under the cursor in the rows (it follows
@@ -741,14 +808,223 @@ func save() -> bool:
 
 # ---------- the brush and the tools ----------
 
+# ---------- the modes ----------
+
+## The mode in hand: the same rows stay on screen (the view, the snap and the selection are not
+## touched), the strip takes its parts, the side panel its tools, and the mode is kept for this
+## chart in the session (reopened, the maker comes back in it). One undo history, across modes.
+func _set_mode(m: String, say := true) -> void:
+	if not MakerModes.ORDER.has(m):
+		return
+	var was := mode_name
+	if m != mode_name and bp != null and bp.editing != "":
+		_end_bp_edit()  # an in-place blueprint edit is a NOTES thing
+	mode_name = m
+	if session != null:
+		session.set_maker_mode(m)
+	canvas.set_mode(m)
+	canvas.notes_ok = MakerModes.notes_ok(m)
+	_show_parts()
+	_layout()
+	_update_side()
+	_update_info()
+	if say and mode == "edit" and was != m:
+		_say("%s · TAB CYCLES · SHIFT+TAB BACK · F1-F4 JUMPS" % MakerModes.NAME[m])
+
+
+# ---------- the frame's controls ----------
+
+func _on_top(id: String, arg: int) -> void:
+	if session == null:
+		return
+	match id:
+		"mode":
+			_set_mode(MakerModes.ORDER[clampi(arg, 0, MakerModes.ORDER.size() - 1)])
+			return
+		"cycle":
+			_set_mode(MakerModes.step(mode_name, 1))
+			return
+		"preview":
+			_toggle_preview()
+			return
+		"play":
+			_toggle_play()
+		"test":
+			test()
+		"save":
+			save()
+		"menu":
+			open_files()
+		"auto":
+			toggle_autoplay()
+		"bpm", "offset", "name":
+			_begin_field(id)
+		"kind":
+			_end_nudge()
+			var i := TkcDoc.KINDS.find(session.doc.kind)
+			_cmd(session.edit.set_header("kind", TkcDoc.KINDS[posmod(i + (1 if arg == 0 else arg), TkcDoc.KINDS.size())]))
+		"level":
+			_end_nudge()
+			var lv := clampi(session.doc.level + (1 if arg == 0 else arg), 1, 20)
+			if lv != session.doc.level:
+				_cmd(session.edit.set_header("level", lv))
+	if id in ["kind", "level"]:
+		hero = MakerLook.hero(session.doc.level)
+		canvas.set_hero(hero)
+		shelf.hero = hero
+		shelf.queue_redraw()
+		strip.hero = hero
+		strip.layer.queue_redraw()
+		_update_info()
+		_update_side()
+
+
+## The side panel: its mode's controls (the tempo, TAP, the snaps, the tool, the bar's meter...).
+func _on_side(id: String, arg: int) -> void:
+	if session == null or mode != "edit":
+		return
+	var d := session.doc
+	var bar := maxi(canvas.hover_bar(), 1)
+	match id:
+		"bpm", "offset":
+			_begin_field(id)
+		"tap":
+			_tap()
+		"metro":
+			audio.set_metronome(not audio.metronome)
+			_update_info()
+			_update_side()
+		"speed":
+			audio.set_speed(SPEEDS.get(arg, 1.0))
+			_update_info()
+			_update_side()
+		"bar1":
+			_set_bar_one()
+		"snap":
+			_set_snap_index(TkcPos.SNAPS.find(arg))
+		"tool":
+			_set_tool(MakerSide.TOOLS[clampi(arg, 0, MakerSide.TOOLS.size() - 1)])
+		"zoom":
+			_set_zoom(arg)
+		"meter":
+			var m: Array = MakerSide.METERS[clampi(arg, 0, MakerSide.METERS.size() - 1)]
+			_end_nudge()
+			_cmd(session.edit.set_meter(bar, m[0], m[1]))
+		"barline":
+			_end_nudge()
+			_cmd(session.edit.set_barline(bar, not _barline_at(d, bar)))
+		"gogo":
+			_toggle_gogo(bar)
+		"tempo":
+			var t: Dictionary = d.tempos[clampi(arg + 1, 0, d.tempos.size() - 1)]
+			_seek(d.time_of(t.pos))
+		"section":
+			if arg >= 0 and arg < d.sections.size():
+				_seek(d.time_of(Vector4i(int(d.sections[arg].from), 0, 0, 1)))
+		"bp":
+			if arg >= 0 and arg < d.patterns.size():
+				bp_pick = arg
+				_layout()
+				_say("%s picked: its uses are on the page · click one to go there in NOTES" % str(d.patterns[arg].name))
+	if id in ["meter", "barline", "gogo"]:
+		_update_side()
+
+
+## the go-go band at the cursor's bar: added one bar long, or taken away
+func _toggle_gogo(bar: int) -> void:
+	_end_nudge()
+	var d := session.doc
+	for gg in d.gogos:
+		if gg.from.x <= bar and gg.to.x >= bar:
+			_cmd(session.edit.remove_gogo(gg.from))
+			return
+	_cmd(session.edit.add_gogo(Vector4i(bar, 0, 0, 1), Vector4i(bar + 1, 0, 0, 1)))
+
+
+# ---------- the side panel's card ----------
+
 func _update_side() -> void:
 	if side == null or session == null:
 		return
+	var d := session.doc
+	var bar := 0
+	if canvas != null and canvas.cur_row >= 0:
+		bar = canvas.hover_bar()
+	var meter := d.meter_at(maxi(bar, 1))
 	side.info = {
+		"mode": mode_name, "hero": hero,
 		"cells": brush.cells, "big": brush.cells_for(true), "snap": snap, "tool": canvas.tool,
-		"zoom_i": canvas.zoom_i, "zoom_text": canvas.zoom_text(), "picked": hand.picked.size(), "clip": hand.clip.size(), "hero": hero,
+		"zoom_i": canvas.zoom_i, "zoom_text": canvas.zoom_text(),
+		"picked": hand.picked.size(), "clip": hand.clip.size(),
+		"bpm": TkcDoc.fmt_decimal(d.tempos[0].bpm),
+		"offset_s": "%.3f s" % (float(d.offset) / float(d.rate)),
+		"offset_ms": _offset_ms_text(d), "offset_smp": UI.grouped(d.offset),
+		"metro": audio.metronome, "speed": audio.speed, "tap_count": tap.count(),
+		"bars": d.last_bar(), "audio_s": grid.audio_len,
+		"cur_bar": bar, "meter_num": meter.x, "meter_den": meter.y,
+		"bar_notes": _notes_at_bar(d, bar),
+		"barline_on": _barline_at(d, bar), "gogo": _gogo_at(d, bar),
+		"cur_section": _section_at(d, bar),
+		"sections": _section_list(d), "tempo_changes": _tempo_list(d), "patterns": _pattern_list(d),
 	}
 	side.refresh()
+
+
+## the notes that start in a bar (written and pattern ones)
+static func _notes_at_bar(d: TkcDoc, bar: int) -> int:
+	if bar <= 0:
+		return 0
+	var n := 0
+	for note in d.expanded():
+		if note.pos.x == bar:
+			n += 1
+	return n
+
+
+## the barline's state in a bar: the last one written at it, else on (barlines as before)
+static func _barline_at(d: TkcDoc, bar: int) -> bool:
+	var on := true
+	for bl in d.barlines:
+		if bl.pos.x == bar:
+			on = bl.on
+	return on
+
+
+static func _gogo_at(d: TkcDoc, bar: int) -> bool:
+	if bar <= 0:
+		return false
+	for gg in d.gogos:
+		if gg.from.x <= bar and gg.to.x >= bar:
+			return true
+	return false
+
+
+static func _section_at(d: TkcDoc, bar: int) -> String:
+	for s in d.sections:
+		if s.from <= bar and s.to >= bar:
+			return str(s.label)
+	return ""
+
+
+static func _section_list(d: TkcDoc) -> Array:
+	var out: Array = []
+	for s in d.sections:
+		out.append({"label": s.label, "from": s.from, "to": s.to})
+	return out
+
+
+static func _tempo_list(d: TkcDoc) -> Array:
+	var out: Array = []
+	for i in range(1, d.tempos.size()):
+		out.append({"bar": d.tempos[i].pos.x, "bpm": d.tempos[i].bpm})
+	return out
+
+
+static func _pattern_list(d: TkcDoc) -> Array:
+	var out: Array = []
+	for p in d.patterns:
+		out.append({"name": p.name, "uses": p.uses.size(), "notes": p.notes.size()})
+	return out
 
 
 ## a left click with the brush
@@ -955,6 +1231,19 @@ func _keep_use_sel() -> void:
 		canvas.set_use_sel(name, keep)
 
 
+## BLUEPRINT mode with a blueprint picked: the mode that owns it (its own card fills the page; for
+## now the page names it and lists its uses, and today's in-place editing is one menu row away).
+func _open_blueprint(pname: String) -> void:
+	var i := -1
+	for k in session.doc.patterns.size():
+		if str(session.doc.patterns[k].name) == pname:
+			i = k
+			break
+	bp_pick = i
+	_set_mode("blueprint")
+	_say("%s: BLUEPRINT mode · its own view comes with its card · right-click a use in NOTES → EDIT IN PLACE keeps today's way" % pname)
+
+
 func _begin_bp_edit(pname: String) -> void:
 	_end_nudge()
 	hand.clear_selection()
@@ -989,7 +1278,8 @@ func _on_use_menu(u: Dictionary, gpos: Vector2) -> void:
 	_bp_ctx = {"use": u, "g": gpos}
 	var n := bp.use_count(u.name)
 	var rows: Array = [
-		{"id": "edit", "label": "EDIT BLUEPRINT HERE", "sub": "in place: %d use%s follow" % [n, "" if n == 1 else "s"], "on": false},
+		{"id": "edit", "label": "EDIT BLUEPRINT HERE", "sub": "its own mode, BLUEPRINT (F4)", "on": false},
+		{"id": "edit_in_place", "label": "EDIT IN PLACE", "sub": "for now: %d use%s follow" % [n, "" if n == 1 else "s"], "on": bp.editing == u.name},
 		{"id": "unlink", "label": "UNLINK HERE", "sub": "this use becomes written notes", "on": false},
 		{"id": "remove", "label": "REMOVE USE", "sub": "its notes go with it", "on": false},
 		{"id": "select", "label": "SELECT ALL USES", "sub": "%d of them" % n, "on": false},
@@ -1005,6 +1295,8 @@ func _run_use_menu(id: String) -> void:
 		return
 	match id:
 		"edit":
+			_open_blueprint(u.name)
+		"edit_in_place":
 			_begin_bp_edit(u.name)
 		"unlink":
 			if _cmd(bp.unlink(u)):
@@ -1318,9 +1610,9 @@ func _paint_carry(ci: MakerLayer) -> void:
 		r.position.x = carry.g.x - w - 16.0
 	if r.end.y > size.y - 6.0:
 		r.position.y = size.y - 58.0
-	UI.fill(ci, UI.moved(UI.cut_panel_pts(r), Vector2(4.0, 4.0)), Color(0, 0, 0, 0.5))
-	UI.fill(ci, UI.cut_panel_pts(r), Color(ink, 0.97))
-	UI.outline(ci, UI.cut_panel_pts(r), carry.tint, 2.0)
+	ci.draw_rect(Rect2(r.position + Vector2(4.0, 4.0), r.size), Color(0, 0, 0, 0.5))
+	ci.draw_rect(r, Color(ink, 0.97))
+	ci.draw_rect(r, carry.tint, false, 2.0)
 	UI.cut_text(ci, str(carry.name), r.position.x + 12.0, r.position.y + 17.0, w - 30.0, 12, paper, UI.BOLD)
 	MakerShelf.paint_mini(ci, Rect2(r.position.x + 12.0, r.position.y + 21.0, w - 36.0, 14.0), carry.notes)
 	UI.text(ci, str(carry.hint), Vector2(r.position.x + 12.0, r.position.y + 46.0), 9, Palette.PRINT_GREY, UI.CAPS)
@@ -1363,7 +1655,7 @@ func _pin_here() -> void:
 # ---------- typing a value ----------
 
 func _begin_field(id: String) -> void:
-	var r := bar.rect_of(id)
+	var r := top.rect_of(id)
 	var d := session.doc
 	match id:
 		"bpm":
@@ -1374,18 +1666,18 @@ func _begin_field(id: String) -> void:
 			field.text = d.name
 		"brush":  # over the brush's card in the side panel
 			field.text = brush.cells
-			r = Rect2(_panel_rect().position + Vector2(0.0, 28.0) - bar.position, Vector2(SIDE_W - 40.0, 0.0))
+			r = Rect2(_panel_rect().position + Vector2(0.0, 28.0) - top.position, Vector2(SIDE_W - 40.0, 0.0))
 		"hits":  # beside the end of the balloon
 			var written = canvas.hand.edit.note_at(_hits_at)
 			var xy := canvas.xy_of(written.end if written != null else _hits_end)
 			field.text = str(written.hits if written != null else hand.default_hits(_hits_at, _hits_end))
 			if is_nan(xy.x):
 				xy = Vector2(canvas.size.x * 0.5, canvas.size.y * 0.5)
-			r = Rect2(canvas.position + xy + Vector2(14.0, -14.0) - bar.position, Vector2(60.0, 0.0))
+			r = Rect2(canvas.position + xy + Vector2(14.0, -14.0) - top.position, Vector2(60.0, 0.0))
 	if r.size == Vector2.ZERO and not id in ["brush", "hits"]:
 		return
 	_field_id = id
-	field.position = bar.position + r.position + Vector2(-6.0, -8.0)
+	field.position = top.position + r.position + Vector2(-6.0, -8.0)
 	field.size = Vector2(maxf(r.size.x + 40.0, 110.0), 34.0)
 	field.placeholder_text = "d k D K .  (. = rest)" if id == "brush" else ""
 	field.visible = true
@@ -1447,54 +1739,7 @@ func _apply_field(text: String) -> void:
 			_cmd(session.edit.set_header("name", text.strip_edges()))
 
 
-# ---------- the bar's controls ----------
-
-func _on_act(id: String, arg: int) -> void:
-	if session == null:
-		return
-	match id:
-		"play":
-			_toggle_play()
-		"speed":
-			audio.set_speed(SPEEDS.get(arg, 1.0))
-			_update_info()
-		"snap":
-			_set_snap_index(TkcPos.SNAPS.find(arg))
-		"metro":
-			audio.set_metronome(not audio.metronome)
-			_update_info()
-		"tap":
-			_tap()
-		"bar1":
-			_set_bar_one()
-		"save":
-			save()
-		"menu":
-			open_files()
-		"test":
-			test()
-		"auto":
-			toggle_autoplay()
-		"bpm", "offset", "name":
-			_begin_field(id)
-		"kind":
-			_end_nudge()
-			var i := TkcDoc.KINDS.find(session.doc.kind)
-			_cmd(session.edit.set_header("kind", TkcDoc.KINDS[posmod(i + arg, TkcDoc.KINDS.size())]))
-		"level":
-			_end_nudge()
-			var lv := clampi(session.doc.level + arg, 1, 20)
-			if lv != session.doc.level:
-				_cmd(session.edit.set_header("level", lv))
-	if id in ["kind", "level"]:
-		hero = MakerLook.hero(session.doc.level)
-		canvas.set_hero(hero)
-		shelf.hero = hero
-		shelf.queue_redraw()
-		strip.hero = hero
-		strip.layer.queue_redraw()
-		_update_info()
-
+# ---------- the tap tempo's card ----------
 
 func _tap() -> void:
 	tap.tap(Time.get_ticks_usec() / 1e6)
@@ -1566,10 +1811,10 @@ func open_files() -> void:
 	menu.open_list(_menu_anchor(), "CHART FILES", rows, hero)
 
 
-## where the menu drops from: the bar's own MENU chip
+## where the menu drops from: the header's own FILES chip
 func _menu_anchor() -> Rect2:
-	var r := bar.rect_of("menu")
-	return r if r.size.x > 1.0 else Rect2(MakerBar.SLAB_W + 30.0, 0.0, 60.0, MakerBar.LINE3 + 24.0)
+	var r := top.rect_of("menu")
+	return r if r.size.x > 1.0 else Rect2(MakerTop.TAB_X, 0.0, 120.0, MakerTop.BAND_H)
 
 
 ## The song's folder: where an import goes (a chart lives beside its audio) and where the dialog
@@ -1853,6 +2098,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	match event.keycode:
 		KEY_ESCAPE:
 			_escape()
+		KEY_TAB:
+			if not event.echo:
+				_set_mode(MakerModes.step(mode_name, -1 if event.shift_pressed else 1))
+		KEY_F1, KEY_F2, KEY_F3, KEY_F4:
+			if not event.echo and not ctrl:
+				_set_mode(MakerModes.ORDER[event.keycode - KEY_F1])
+			else:
+				used = false
 		KEY_SPACE:
 			if not event.echo:
 				_toggle_play(event.shift_pressed)

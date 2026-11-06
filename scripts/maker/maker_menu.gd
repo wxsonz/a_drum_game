@@ -219,10 +219,10 @@ func _draw() -> void:
 	var grey := Palette.PRINT_GREY
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.34))
 	_hits_now()
-	var body := UI.slab_pts(_rect.position.x, _rect.position.y, _rect.end.x, _rect.end.y, 8.0)
-	UI.fill(self, UI.moved(body, Vector2(6.0, 7.0)), Color(0, 0, 0, 0.5))
-	UI.fill(self, body, Color(Palette.plate, 0.98))
-	UI.outline(self, body, Color(paper, 0.22), 1.0)
+	var body := Rect2(_rect.position, _rect.size)  # a plain rectangle: no skewed end in the maker
+	draw_rect(Rect2(body.position + Vector2(6.0, 7.0), body.size), Color(0, 0, 0, 0.5))
+	draw_rect(body, Color(Palette.plate, 0.98))
+	draw_rect(body, Color(paper, 0.22), false, 1.0)
 	UI.text(self, title, _rect.position + Vector2(16.0, 23.0), 12, Color(paper, 0.62), UI.CAPS)
 	var n: int = _lines.size() if not pickable else rows.size()
 	if not pickable:
@@ -241,7 +241,7 @@ func _draw() -> void:
 		var it: Dictionary = rows[i]
 		var hot: bool = i == sel
 		if hot:
-			UI.fill(self, UI.slab_pts(row.position.x, row.position.y, row.end.x, row.end.y, 5.0), stock)
+			draw_rect(row, stock)
 		if it.get("on", false):
 			UI.icon(self, "check", row.position + Vector2(16, 14), 11.0, Color(ink if hot else paper))
 		var fg := ink if hot else paper
