@@ -20,14 +20,27 @@ const METERS := [[4, 4], [3, 4], [2, 4], [6, 8]]  ## the SECTIONS meter chips, b
 const DRIFT_LEGEND_H := 14.5  ## one row of the TIMING panel's drift lesson, px
 const KEY_ROW_H := 12.0  ## one row of the mode's key list, px (9 px caps)
 const KEY_GAP := 8.0  ## px between two key entries on a row
+const TEMPO_ROW_H := 13.0  ## one row of the TEMPO CHANGES list (BAR 1 is its first row), px
+const TEMPO_ROWS := 4  ## rows of that list the panel shows at once; the rest scroll under the pointer
+const BLOCK_LEAD := 10.0  ## px between a block's foot and the next block's heading
 
 var info := {}  ## what the screen fills, see refresh()
 var hover := ""
 var hover_arg := 0
 var keys_cut := 0  ## key-list rows the last draw had no room for (0: the whole list is on the panel)
 var keys_end := 0.0  ## the y the last key row was drawn at
+var blocks: Array = []  ## the TIMING card's blocks as last drawn, top to bottom (a probe reads them:
+## none may overlap, and none may leave the panel's foot)
 var _hits: Array = []  ## [Rect2, id, arg]
 var _bsc := 0.0  ## px the BLUEPRINT list is scrolled by
+var _tsc := 0  ## the TEMPO CHANGES list's scroll: the first of its rows shown
+var _t_cursor := -1  ## the cur_bar the tempo list was last scrolled to (a wheel scroll then stays put)
+var _tempo_rect := Rect2()  ## the tempo list's window as last drawn (the wheel scrolls it)
+var tempo_hi := -1  ## the tempo row the last draw lit as the cursor's (0 is BAR 1), -1 for none
+var tempo_shown := 0  ## tempo rows the last draw showed
+var tempo_more := 0  ## tempo rows the list could not show (0: the whole list is on the panel)
+var tempo_first := 0  ## the row of the list the window starts at (0: BAR 1)
+var tempo_head := ""  ## the TEMPO CHANGES head's right label as last drawn (a probe measures it)
 
 
 func _init() -> void:
@@ -76,10 +89,10 @@ func _hero() -> Color:
 	return info.get("hero", Color.WHITE)
 
 
-func _head(text: String, y: float, right := "") -> void:
+func _head(text: String, y: float, right := "", r_size := 9) -> void:
 	UI.text(self, text, Vector2(_x0(), y), 10, Palette.PRINT_GREY, UI.CAPS)
 	if right != "":
-		UI.text(self, right, Vector2(_x0() + _wide(), y), 9, Color(Palette.PRINT_GREY, 0.8), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.text(self, right, Vector2(_x0() + _wide(), y), r_size, Color(Palette.PRINT_GREY, 0.8), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## a plain button: a rectangle, lit when `on`, and a hit
@@ -134,25 +147,28 @@ func _keys(y: float) -> void:
 # ---------- TIMING ----------
 
 ## The mockup's panel: the tempo and the offset big and editable, TAP and METRO with the slow clicks,
-## where the tempo changes go (and the list of them), the suggestion (nothing changes until it is
-## accepted) and the drift lesson the helpers fill in.
+## the tempo changes (a window of rows, the cursor's one lit, the rest scrolled to), where a new one
+## goes, the suggestion (nothing changes until it is accepted), the drift lesson the helpers fill in,
+## and the zoom. Every block is placed from the foot of the one above it, so a long tempo list or a
+## long reason can never land on a block below: the panel is 542 px tall at 720p and the mode's key
+## list flows into what the card leaves (keys_cut says when even that did not fit).
 func _timing() -> void:
-	# The panel is 542 px tall at 720p and it holds the mode's whole key list as well as this card,
-	# so every block below is spaced by the last one's own bottom (a control ends at its rect's foot,
-	# a line of type at its baseline): the card ends at about 335 and the keys take the rest.
 	var x := _x0()
 	var wide := _wide()
+	blocks.clear()
 	# 1. the tempo, big and clickable
 	_head("TEMPO", 22.0)
 	var bpm: String = str(info.get("bpm", "—"))
 	_value("bpm", Rect2(x - 2.0, 24.0, wide, 26.0), bpm, x, 46.0, 26, UI.NUM)
 	UI.text(self, "BPM · CLICK TO TYPE", Vector2(x, 57.0), 8, Palette.PRINT_GREY, UI.CAPS)
+	_block(11.0, 59.0)
 	# 2. the offset, in seconds, milliseconds and samples
 	_head("OFFSET", 70.0)
 	var off: String = str(info.get("offset_s", "—"))
 	_value("offset", Rect2(x - 2.0, 73.0, wide, 23.0), off, x, 90.0, 20, UI.NUM)
 	UI.text(self, "%s ms · %s smp" % [str(info.get("offset_ms", "")), str(info.get("offset_smp", ""))],
 		Vector2(x, 101.0), 9, Palette.PRINT_GREY, UI.NUM)
+	_block(61.0, 103.0)
 	# 3. tap, and the metro with its slow clicks
 	var bw := (wide - 6.0) * 0.5
 	_btn("tap", 0, Rect2(x, 107.0, bw, 20.0), "TAP", int(info.get("tap_count", 0)) > 0)
@@ -163,56 +179,94 @@ func _timing() -> void:
 		var sw := (wide - 12.0) / 3.0
 		_btn("speed", s, Rect2(sx, 131.0, sw, 16.0), label, is_equal_approx(float(info.get("speed", 1.0)), float(s) / 100.0), 9)
 		sx += sw + 6.0
-	# 4. the tempo changes, and where a new one goes
+	_block(105.0, 149.0)
+	# 4. the tempo changes: BAR 1 and the changes after it, in a window of TEMPO_ROWS rows. The row
+	# for the bar under the cursor is lit and kept in the window; the wheel over the list scrolls it.
 	var ch: Array = info.get("tempo_changes", [])
-	_head("TEMPO CHANGES", 159.0, "%d" % (ch.size() + 1))
+	var cur_bar := maxi(int(info.get("cur_bar", 0)), 1)
+	var total := ch.size() + 1
+	var rows := mini(total, TEMPO_ROWS)
+	var at := _tempo_row(ch, cur_bar)
+	if cur_bar != _t_cursor:  # the cursor moved: its row comes into the window
+		_t_cursor = cur_bar
+		if at < _tsc or at >= _tsc + rows:
+			_tsc = clampi(at - rows + 1, 0, maxi(total - rows, 0))
+	_tsc = clampi(_tsc, 0, maxi(total - rows, 0))
+	var more := total - rows
+	# the head's right label is the window's place in the list while it scrolls ("4/18"), else the count
+	tempo_head = ("%d/%d" % [_tsc + rows, total]) if more > 0 else "%d" % total
+	_head("TEMPO CHANGES", 159.0, tempo_head, 8 if more > 0 else 9)
 	var y := 164.0
-	var r0 := Rect2(x, y, wide, 15.0)
-	_hits.append([r0, "tempo", 0])
-	UI.text(self, "BAR 1", Vector2(x + 2.0, y + 11.0), 9, Palette.PRINT_PAPER, UI.CAPS)
-	UI.text(self, "%s BPM" % bpm, Vector2(x + wide - 2.0, y + 11.0), 9, Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
-	y += 15.0
-	for i in ch.size():
-		var t: Dictionary = ch[i]
-		var r := Rect2(x, y, wide, 13.0)
-		if hover == "tempo" and hover_arg == i + 1:
-			draw_rect(r, Color(Palette.PRINT_PAPER, 0.1))
-		_hits.append([r, "tempo", i + 1])
-		UI.text(self, "BAR %d" % int(t.bar), Vector2(x + 2.0, y + 10.0), 9, Palette.PRINT_PAPER, UI.CAPS)
-		UI.text(self, "%s BPM" % TkcDoc.fmt_decimal(t.bpm), Vector2(x + wide - 2.0, y + 10.0), 9,
-			Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
-		y += 13.0
+	tempo_hi = at if int(info.get("cur_bar", 0)) > 0 else -1
+	tempo_shown = rows
+	tempo_more = more
+	tempo_first = _tsc
+	var vx := x + wide - (6.0 if more > 0 else 2.0)  # the BPM column, clear of the scroll bar
+	for i in rows:
+		var r := i + _tsc
+		var lit := r == tempo_hi
+		var rr := Rect2(x, y, wide, TEMPO_ROW_H)
+		if lit:
+			draw_rect(rr, Color(_hero(), 0.18))
+		elif hover == "tempo" and hover_arg == r:
+			draw_rect(rr, Color(Palette.PRINT_PAPER, 0.1))
+		if r == 0:
+			_hits.append([rr, "tempo", 0])
+			UI.text(self, "BAR 1", Vector2(x + 2.0, y + 10.0), 9, Palette.PRINT_PAPER, UI.CAPS)
+			UI.text(self, "%s BPM" % bpm, Vector2(vx, y + 10.0), 9, Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+		else:
+			var t: Dictionary = ch[r - 1]
+			_hits.append([rr, "tempo", r])
+			UI.text(self, "BAR %d" % int(t.bar), Vector2(x + 2.0, y + 10.0), 9,
+				_hero() if lit else Palette.PRINT_PAPER, UI.CAPS)
+			UI.text(self, "%s BPM" % TkcDoc.fmt_decimal(t.bpm), Vector2(vx, y + 10.0), 9,
+				Palette.PRINT_GREY, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+		y += TEMPO_ROW_H
+	_tempo_rect = Rect2(x, 164.0, wide, y - 164.0)
+	if more > 0:  # a thin bar at the window's own edge: where in the list the window sits
+		var frac := float(_tsc) / float(more)
+		var track := y - 164.0
+		draw_rect(Rect2(x + wide - 2.0, 164.0 + (track - track * 0.4) * frac, 2.0, track * 0.4),
+			Color(Palette.PRINT_PAPER, 0.35))
+	_block(151.0, y)
 	# the bar the cursor is on: where a tempo change would go
-	var add_label := "+ TEMPO AT BAR %d" % maxi(int(info.get("cur_bar", 0)), 1)
-	_btn("tempo_add", maxi(int(info.get("cur_bar", 0)), 1), Rect2(x, y + 4.0, wide, 16.0),
+	var add_label := "+ TEMPO AT BAR %d" % cur_bar
+	_btn("tempo_add", cur_bar, Rect2(x, y + 4.0, wide, 16.0),
 		UI.fit(add_label, wide - 12.0, 9, UI.CAPS), false, 9)
+	y += 20.0
+	_block(y - 20.0, y)
 	# 5. the suggestion (nothing changes until it is accepted)
-	_head("SUGGESTED", 224.0, str(info.get("suggest_span", "")))
+	var hd := y + BLOCK_LEAD + 14.0
+	_head("SUGGESTED", hd, str(info.get("suggest_span", "")))
 	var sug: Dictionary = info.get("suggest", {})
 	if sug.is_empty():
 		var why := str(info.get("suggest_why", ""))
 		if why == "":
 			why = "MEASURING THE SONG" if str(info.get("wave_state", "")) == "decoding" \
 				else "NOTHING MEASURED YET"
-		var wy := 238.0
+		var wy := hd + 14.0
 		for line in UI.wrap(why, wide - 4.0, 8, UI.CAPS):
 			UI.text(self, line, Vector2(x, wy), 8, Color(Palette.PRINT_GREY, 0.65), UI.CAPS)
 			wy += 10.0
+		y = wy - 8.0
 	else:
 		var sv := "%.2f BPM" % float(sug.get("bpm", 0.0))
-		UI.text(self, sv, Vector2(x, 242.0), 16, Color(Palette.PRINT_PAPER, 0.78), UI.NUM)
+		UI.text(self, sv, Vector2(x, hd + 18.0), 16, Color(Palette.PRINT_PAPER, 0.78), UI.NUM)
 		UI.text(self, "%.3f s" % float(sug.get("offset_s", 0.0)),
-			Vector2(x + UI.tw(sv, 16, UI.NUM) + 8.0, 242.0), 10, Color(Palette.PRINT_GREY, 0.9), UI.NUM)
+			Vector2(x + UI.tw(sv, 16, UI.NUM) + 8.0, hd + 18.0), 10, Color(Palette.PRINT_GREY, 0.9), UI.NUM)
 		UI.text(self, UI.fit("CONF %d%% · %d/%d · %s" % [
 			int(round(float(sug.get("confidence", 0.0)) * 100.0)), int(sug.get("matched", 0)),
 			int(sug.get("total", 0)), str(info.get("suggest_from", ""))],
-			wide, 7, UI.CAPS), Vector2(x, 252.0), 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
-		_btn("accept", 0, Rect2(x, 257.0, wide, 16.0), "ACCEPT", false, 9)
+			wide, 7, UI.CAPS), Vector2(x, hd + 28.0), 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+		_btn("accept", 0, Rect2(x, hd + 33.0, wide, 16.0), "ACCEPT", false, 9)
 		UI.text(self, UI.fit("NOTHING CHANGES UNTIL ACCEPTED", wide, 6, UI.CAPS),
-			Vector2(x, 281.0), 6, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+			Vector2(x, hd + 57.0), 6, Color(Palette.PRINT_GREY, 0.7), UI.CAPS)
+		y = hd + 59.0
+	_block(hd - 10.0, y)
 	# 6. the drift lesson (the strip under the rows is what it explains)
-	_head("DRIFT", 294.0, "±250 ms")
-	var dy := 299.0
+	var dh := y + BLOCK_LEAD
+	_head("DRIFT", dh, "±250 ms")
+	var dy := dh + 5.0
 	var lessons := [[[0.0, 0.0, 0.0, 0.0, 0.0], "ON ZERO: RIGHT"],
 		[[0.6, 0.6, 0.6, 0.6, 0.6], "FLAT: OFFSET"],
 		[[0.7, 0.45, 0.2, -0.05, -0.3], "SLOPE: BPM"]]
@@ -226,18 +280,35 @@ func _timing() -> void:
 		draw_polyline(pts, _hero(), 1.2, true)
 		UI.cut_text(self, row[1], x + 50.0, dy + 9.0, wide - 50.0, 7, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
 		dy += 12.0
+	_block(dh - 10.0, dy)
 	# 7. the zoom, and how deep it is
-	_head("ZOOM", 348.0, "NO LIMIT")
-	UI.text(self, str(info.get("zoom_text", "1×")), Vector2(x, 362.0), 13, Palette.PRINT_PAPER, UI.NUM)
+	var zh := dy + BLOCK_LEAD
+	_head("ZOOM", zh, "NO LIMIT")
+	UI.text(self, str(info.get("zoom_text", "1×")), Vector2(x, zh + 13.0), 13, Palette.PRINT_PAPER, UI.NUM)
 	var span := float(info.get("smp_span", 0.0))
 	var depth := ("%s SMP" % UI.grouped(int(round(span)))) if span < 4000.0 else ""
-	UI.text(self, depth, Vector2(x + wide, 362.0), 9, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-	var ky := 375.0
+	UI.text(self, depth, Vector2(x + wide, zh + 13.0), 9, Palette.PRINT_GREY, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	_block(zh - 10.0, zh + 15.0)
+	var ky := zh + 22.0
 	if str(info.get("wave_why", "")) != "":  # a decode that failed: say it above the keys
 		for line in UI.wrap(str(info.get("wave_why", "")), wide, 8, UI.CAPS):
 			UI.text(self, line, Vector2(x, ky), 8, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
 			ky += 10.0
 	_keys(ky)
+
+
+## The row of the TEMPO CHANGES list the bar `bar` is in: 0 is BAR 1, then each change at or before it
+func _tempo_row(ch: Array, bar: int) -> int:
+	var at := 0
+	for i in ch.size():
+		if int(ch[i].bar) <= bar:
+			at = i + 1
+	return at
+
+
+## One block of the TIMING card, from its first ink to its foot: the probe asserts no two overlap
+func _block(top: float, bot: float) -> void:
+	blocks.append(Rect2(_x0() - 2.0, top, _wide() + 4.0, maxf(bot - top, 1.0)))
 
 
 # ---------- NOTES ----------
@@ -454,6 +525,13 @@ func _gui_input(event: InputEvent) -> void:
 			hover = id
 			hover_arg = arg
 			queue_redraw()
+	elif event is InputEventMouseButton and event.pressed \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
+			and str(info.get("mode", "")) == "timing" and tempo_more > 0 \
+			and _tempo_rect.has_point(event.position):  # the tempo list scrolls under the pointer
+		_tsc = clampi(_tsc + (-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1), 0, tempo_more)
+		queue_redraw()
+		accept_event()
 	elif event is InputEventMouseButton and event.pressed \
 			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
 			and str(info.get("mode", "")) == "blueprint":  # the list scrolls under the pointer

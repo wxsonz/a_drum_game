@@ -53,6 +53,8 @@ const ZOOMS := [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]  ## the time axis stretched t
 const MARGIN := 16.0  ## px of paper left of each row's first bar, so a note on the downbeat is whole
 const DRAG_PX := 5.0  ## a Shift+press that moves further than this is a selection, not a click
 const PAPER_H := 112.0  ## a row's lane and its ruler, without the strip under it
+const LANE_MIN := 70.0  ## px a row's paper keeps: below it the canvas shows fewer rows instead (the
+## preview drawer takes the bottom of the canvas at 720p, and two whole rows beat three 33 px ones)
 const HEAD_SPAN := 32.0  ## quarter notes the head row reaches back before bar 1 (8 bars)
 const HEAD_H := 66.0  ## the head row above row 1 in TIMING: the audio before bar 1, px
 const LINE_GRAB := 5.0  ## px either side of a bar or beat line that a press takes as that line
@@ -183,9 +185,15 @@ func relayout() -> void:
 		return
 	var strip := MakerModes.strip_h(mode) + MakerTimeline.GAP
 	head_h = HEAD_H if mode == "timing" else 0.0
-	view_rows = maxi(3, int(round(maxf(size.y - head_h, 40.0) / (PAPER_H + strip))))
-	row_h = maxf(size.y - head_h, 40.0) / float(view_rows)
 	row_gap = 10.0
+	# As many rows as the screen holds at a row's natural height, but never at the cost of a squashed
+	# lane: the preview drawer takes the bottom of the canvas, and giving a row back its height (two
+	# rows at 720p with V on) keeps the waveform readable and the row number whole, where five 33 px
+	# papers read as a crack. Fewer rows on screen is the trade; the wheel still scrolls them all.
+	var fit := maxf(size.y - head_h, 40.0)
+	view_rows = maxi(1, int(round(fit / (PAPER_H + strip))))
+	view_rows = mini(view_rows, maxi(1, int(floor(fit / (LANE_MIN + row_gap + strip)))))
+	row_h = fit / float(view_rows)
 	rh = row_h - row_gap - strip  ## the notes' paper: the mode's strip is under it
 	ruler_h = 22.0
 	note_r = clampf((rh - ruler_h) * 0.125, 8.0, 14.0)

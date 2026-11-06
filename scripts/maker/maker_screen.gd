@@ -689,13 +689,11 @@ func _paint_toast(ci: MakerLayer) -> void:
 		toast_rect = Rect2()
 		return
 	var w := minf(UI.tw(_toast, UI.SMALL + 1, UI.BOLD) + 44.0, size.x - 80.0)
-	# the foot: above the preview drawer while it is up (it covers the bottom of the rows), else just
-	# over the whole-song strip; the toast is centred on the lane, which the drawer is narrower than
-	var foot := size.y - MakerStrip.H - 8.0
-	if preview != null and preview.visible:
-		foot = minf(foot, preview.position.y - 8.0)
+	# The foot of the screen, over the whole-song strip: that band is the song's map, not a control
+	# being worked while timing (the rows, the drift strip, the panel and the preview drawer all stay
+	# clear of it, at every size and whether the drawer is up or not).
 	var cx := SIDE_W + (size.x - SIDE_W) * 0.5
-	var r := Rect2(cx - w * 0.5, foot - 34.0, w, 34.0)
+	var r := Rect2(cx - w * 0.5, size.y - MakerStrip.H + 6.0, w, 34.0)
 	toast_rect = r  # the probe reads it: it must sit above the drawer, never on it
 	ci.draw_rect(Rect2(r.position + Vector2(4.0, 4.0), r.size), Color(0, 0, 0, 0.4))
 	ci.draw_rect(r, Color(Palette.PRINT_PAPER, 0.97))
