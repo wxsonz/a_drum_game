@@ -117,9 +117,11 @@ Order of cards (who is free takes the next):
   1. modes-frame DONE (9c3c518); audio-decode DONE (9bcaf1b);
      sections-model DONE (4ec06ac);
      blueprint-mode DONE
-  2. timing-mode (worker-1: screen, waveform, head row, zoom, drags) +
-     timing-helpers (worker-2: snap, drift, suggest, slow click as
-     separate files worker-1 wires) [running].
+  2. timing-mode DONE (c1f4aed); timing-helpers (worker-2) [running]:
+     on merge, check worker-1's wiring (maker_screen._wire_helpers expects
+     maker_snap.gd nearest(), maker_drift.gd Control setup(doc,grid,wave),
+     maker_suggest.gd suggest()); a small wiring card to worker-1 if names
+     differ.
      TIMING's strip shows only tempo changes (today it still shows the
      speed graph, meters, go-go: remove them there): waveform in
      the rows from TaikoAudio.peaks, head row above bar 1, zoom to sample
@@ -141,7 +143,7 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- timing-mode (worker-1) + timing-helpers (worker-2): TIMING mode.
+- timing-helpers (worker-2): TIMING's snap, drift, suggest, slow click.
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
