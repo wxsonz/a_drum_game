@@ -111,6 +111,8 @@ built and merged, on every mail:
 - Decisions the human left open (sections-model's "what travels when bars
   move"): take the choice a mapper would expect, merge, and list it under
   "For the human to review" below; don't block on it.
+- Restart after a Claude Code update: team/bin/restart-manager (respawns
+  the manager pane with --continue; the conversation comes back).
 - Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
   low/medium, new features beyond the modes, layering, rule changes.
 Order of cards (who is free takes the next):
@@ -139,14 +141,17 @@ Order of cards (who is free takes the next):
      with its own snaps, play alone at the song's tempo, where-used list
      (click = jump in NOTES), edit there (all uses follow), rename/delete;
      NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
-  5. When all merged: a whole-maker pass (screenshots of every mode beside
+  5. maker-pass DONE (13 faults, reports/maker_pass/FAULTS.md). Fixes:
+     drift-fast DONE (1678493: 16-23 ms);
+     maker-fix-screen DONE (eea2c51); maker-fix-rows
+     (worker-2: F7, F8, F12 rows full width). When all merged: a short
+     re-check, then tell the human it's ready. Was: a whole-maker pass (screenshots of every mode beside
      its mockup, a scripted session across modes, memory over 10 minutes),
      fix cards for what's off; then tell the human it's ready to try.
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- maker-pass (worker-2): review + measure the whole maker (faults list,
-  10-min session numbers), no fixes.
+- maker-fix-rows (worker-2): F7, F8, F12 (rows full width).
 Next, in order:
 1. After both: TIMING mode (worker-1: waveform rows, head row, sample
    zoom, drag beat lines, hit markers, drift graph, suggest, slow click);

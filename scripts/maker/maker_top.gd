@@ -169,11 +169,32 @@ func _mode_line() -> void:
 	clock_layer.position = Vector2(tx - cw - 10.0, LINE_Y)
 	clock_layer.size = Vector2(cw, H - LINE_Y - 4.0)
 	clock_layer.queue_redraw()
-	# 3. the hint between the name and the clock, one line, cut to fit
+	# 3. the hint between the name and the clock, one line, cut to fit between whole words
 	var hx := 16.0 + UI.tw(name, UI.TITLE, UI.BOLD) + 26.0
 	var room := maxf(tx - cw - 30.0 - hx, 40.0)
 	var hint_text: String = str(info.get("hint", MakerModes.HINT.get(mode, "")))
-	UI.text(self, UI.fit(hint_text, room, UI.SMALL), Vector2(hx, 104.0), UI.SMALL, Color(grey, 0.85))
+	UI.text(self, _fit_words(hint_text, room, UI.SMALL), Vector2(hx, 104.0), UI.SMALL, Color(grey, 0.85))
+
+
+## The hint cut to `room`: whole words only, so it never ends mid-word. The ellipsis is the last
+## resort and only when it fits with the words that stayed; a hint that already fits is untouched.
+static func _fit_words(s: String, room: float, size_px: int) -> String:
+	if UI.tw(s, size_px) <= room:
+		return s
+	var words := s.split(" ")
+	var out := ""
+	var i := 0
+	while i < words.size():
+		var trial: String = words[i] if out == "" else out + " " + words[i]
+		if UI.tw(trial, size_px) > room:
+			break
+		out = trial
+		i += 1
+	if out == "":
+		return words[0] if words.size() > 0 else s  # not even the first word: nothing to cut at
+	if UI.tw(out + "…", size_px) <= room:
+		return out + "…"
+	return out
 
 
 ## PLAY/PAUSE, TEST PLAY, PREVIEW (V), SAVE/UNSAVED: one row at the right end of the mode line.

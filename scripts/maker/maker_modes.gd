@@ -23,11 +23,14 @@ const NAME := {
 
 const FKEY := {"timing": "F1", "notes": "F2", "sections": "F3", "blueprint": "F4"}
 
+## One line each, and short enough to fit beside the transport at 1280 wide (measured: TIMING 501 px
+## in a 554 px room, NOTES 436/574, SECTIONS 380/495, BLUEPRINT 369/459). The mode line never cuts a
+## hint mid-word: maker_top.gd drops whole words and adds its ellipsis only if that fits too.
 const HINT := {
-	"timing": "DRAG BAR 1 TO A HIT · DRAG A BEAT FOR THE BPM · TAP OR TYPE THE TEMPO · WHEEL ZOOM, NO LIMIT",
+	"timing": "DRAG BAR 1 · DRAG A BEAT FOR THE BPM · TAP THE TEMPO · WHEEL ZOOM",
 	"notes": "BRUSH, RADIAL, SNAPS, SELECT · DRAG USES IN FROM THE SHELF",
-	"sections": "DRAG BARS TO REORDER · RESIZE CHANGES METER · SHIFT+CLICK SELECTS · BARS REST ON FIXED AUDIO GRID",
-	"blueprint": "ONE PATTERN ALONE AT THE SONG'S TEMPO · USES JUMP TO NOTES",
+	"sections": "DRAG BARS TO REORDER · RESIZE = METER · SHIFT+CLICK",
+	"blueprint": "ONE PATTERN AT THE SONG'S TEMPO · USES TO NOTES",
 }
 
 ## the timing strip's height per mode, px (blueprint has no rows)

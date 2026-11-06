@@ -30,6 +30,7 @@ var rate := 48000  ## the file's own rate (samples a second)
 var length := 0  ## mono samples
 var peak := 1.0  ## the loudest sample of the whole song, for the drawing's scale
 var onsets := PackedInt64Array()  ## hit positions, samples
+var head_tag := Rect2()  ## the head row's BAR 1 tag as last drawn (the probe reads it)
 var hold_offset := -1  ## during a bar 1 drag: draw with this offset (samples), frozen
 var decodes := 0  ## opens finished (the probe counts them)
 var clips := 0  ## peaks()/samples() calls the drawing made (the probe counts them)
@@ -429,13 +430,16 @@ func paint_head(ci: CanvasItem, cv: MakerCanvas, top: float, bot: float, off := 
 		if x < x0 or x > x1:
 			continue
 		ci.draw_line(Vector2(x, bot - 12.0), Vector2(x, bot - 5.0), Color(paper, 0.8), 1.0)
-	# 4. bar 1: its line, its handle and its tag
+	# 4. bar 1: its line, its handle and its tag (the tag is a chip on the line: at the lane's right
+	#    end it leans back from the canvas's edge instead of poking past it)
 	if xb >= cv.gutter and xb <= cv.size.x:
 		ci.draw_line(Vector2(xb, top), Vector2(xb, bot + 3.0), paper, 2.0)
-		var tag := Rect2(xb - 40.0, top + 1.0, 46.0, 13.0)
+		var tx := clampf(xb - 40.0, cv.gutter, maxf(cv.size.x - 48.0, cv.gutter))
+		var tag := Rect2(tx, top + 1.0, 46.0, 13.0)
+		head_tag = tag  # the probe reads it: the tag must stay inside the canvas
 		ci.draw_rect(tag, ink)
 		ci.draw_rect(tag, Color(paper, 0.45), false, 1.0)
-		UI.text(ci, "BAR 1", Vector2(xb - 11.0, top + 11.0), 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.text(ci, "BAR 1", Vector2(tag.get_center().x, top + 11.0), 8, paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 		var hd := Rect2(xb - 5.0, (top + bot) * 0.5 - 9.0, 10.0, 18.0)
 		ci.draw_rect(hd, paper)
 		ci.draw_rect(hd, ink, false, 1.0)
