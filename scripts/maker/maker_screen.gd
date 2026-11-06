@@ -56,6 +56,7 @@ const CARD_LIFE := 4.5  ## s the tap card stays after the last tap
 const TOAST_LIFE := 3.2
 const AUTOSAVE_S := 60.0  ## s between two autosaves while the chart has unsaved edits
 const DRIFT_H := 54.0  ## the band under the rows for the DRIFT helper's strip, px
+const DRIFT_DEBOUNCE := 0.25  ## s a timing edit waits for quiet before the drift strip measures again
 const SPEEDS := {25: 0.25, 50: 0.5, 75: 0.75, 100: 1.0}
 
 ## What the menu (G, or MENU on the bar) offers: [id, label, what it does], in this order.
@@ -114,6 +115,7 @@ var _nudging := false
 var _nudge_t := 0.0
 var _toast := ""
 var _toast_t := 0.0
+var toast_rect := Rect2()  ## where the toast was last drawn (the probe reads it)
 var _saved_at := ""
 var _save_err := false
 var _follow_row := -1
@@ -129,6 +131,10 @@ var _sug_span := {}  ## the span it measured: {t0, t1, pos, bpm, label, from}
 var _sug_why := ""  ## why SUGGEST refused, for the panel
 var _drift_piece: Control = null  ## worker-2's DRIFT strip (maker_drift.gd's view) under the rows
 var _drift_cost_us := 0  ## what the last drift measurement and repaint cost, us
+var _drift_sig := ""  ## the timing facts the strip was last measured from (see _drift_sig_text)
+var _drift_due := false  ## a measure is owed: the edit settled, the debounce is running
+var _drift_t := 0.0  ## s left of it
+var drift_runs := 0  ## measures since the maker opened (the probe's count of them)
 var click: MakerClick  ## TIMING's own metronome at a slow speed (worker-2's MakerClick)
 var _click_on := false  ## the slow click is sounding (its beat list is rebuilt when it starts)
 
@@ -310,7 +316,13 @@ func begin(s: MakerSession) -> void:
 	session = s
 	var stream_len: float = s.stream.get_length() if s.stream else 0.0
 	var stream_samples: int = int(round(stream_len * float(s.doc.rate)))
-	s.edit.end_from_audio(stream_samples)
+	# A chart with no `end BAR` gets one from the audio, so the song's own length is what the last
+	# bar is held to. It is a change to the chart (the file on disk has no such line): it is kept,
+	# said out loud below, and the chart reads UNSAVED until it is saved.
+	var no_end: bool = s.doc.end_bar == null
+	var repair := ""
+	if no_end and s.edit.end_from_audio(stream_samples) == "":
+		repair = "end set to bar %d (the audio ends there)" % int(s.doc.end_bar)
 	s.edit.clear_history()
 	grid = MakerGrid.new(s.doc, stream_len)
 	audio.setup(s.doc, grid, s.stream)
@@ -356,6 +368,8 @@ func begin(s: MakerSession) -> void:
 	strip.set_view(0.0, canvas.view_rows)
 	if s.warning != "":
 		_say(s.warning)
+	if repair != "":
+		_say(repair)
 
 
 ## what a chart in hand needs closing: the sound, and a new chart nobody saved leaves no folder
@@ -427,16 +441,24 @@ func _layout() -> void:
 	strip.size = Vector2(w, MakerStrip.H)
 	# the preview is a drawer over the bottom of the rows, not a share of the frame: the canvas's own
 	# 3 rows keep their height (squeezing them would make a 15 px paper at 720p), and V gives the
-	# covered rows back.
-	preview.position = Vector2(0.0, h - MakerStrip.H - minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
-	preview.size = Vector2(w, minf(preview.height_at(w) if preview != null else 0.0, content_h * 0.6))
+	# covered rows back. It starts at the canvas's left edge, so it is narrower than the side panel:
+	# the panel keeps its full height and its per-mode key list is never behind the lane.
+	var pw := maxf(w - SIDE_W, 120.0)
+	var ph := minf(preview.height_at(pw) if preview != null else 0.0, content_h * 0.6)
+	preview.position = Vector2(SIDE_W, h - MakerStrip.H - ph)
+	preview.size = Vector2(pw, ph)
 	canvas.position = Vector2(SIDE_W, CONTENT_Y)
 	# TIMING's drift band takes its height from the rows; SECTIONS' bar blocks fill the content as
-	# they did (they are SECTIONS' only, so they take the full height)
-	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), maxf(content_h - band, 120.0))
+	# they did (they are SECTIONS' only, so they take the full height). The band is the bottom of the
+	# content, so while the preview drawer is up it sits ABOVE the drawer (the drawer would hide it
+	# otherwise: it covers the bottom of the content), and the rows end at its top.
+	var band_top := CONTENT_Y + content_h - band
+	if band > 0.0 and preview.visible:
+		band_top = maxf(minf(band_top, preview.position.y - band), CONTENT_Y)
+	canvas.size = Vector2(maxf(w - SIDE_W - shelf_w, 120.0), maxf(band_top - CONTENT_Y, 120.0))
 	if _drift_piece != null:
 		_drift_piece.visible = mode == "edit" and mode_name == "timing"
-		_drift_piece.position = Vector2(SIDE_W, CONTENT_Y + content_h - band)
+		_drift_piece.position = Vector2(SIDE_W, band_top)
 		_drift_piece.size = Vector2(maxf(w - SIDE_W, 120.0), band)
 	sections.position = Vector2(0.0, CONTENT_Y)
 	sections.size = Vector2(w, content_h)
@@ -502,7 +524,7 @@ func _process(delta: float) -> void:
 	if wave != null and wave.update():  # the song finished decoding: the lanes can draw it
 		canvas.refresh(true)
 		_refresh_suggest()
-		_refresh_drift()
+		_drift_measure_soon(0.0)
 		_update_side()
 	var t := audio.now()
 	if audio.playing or t != _shown_t:
@@ -522,6 +544,13 @@ func _process(delta: float) -> void:
 		preview.moment(_preview_t(), audio.playing)
 	_tick_timers(delta)
 	_tick_autosave(delta)
+	if _drift_due:  # a timing edit settled: measure the strip once, off the edit's own frame
+		_drift_t -= delta
+		if _drift_t <= 0.0:
+			_drift_due = false
+			if mode_name == "timing":
+				_refresh_drift()
+			# in another mode the strip is not on screen: entering TIMING measures it there
 	cost_us += Time.get_ticks_usec() - t0
 	frames += 1
 
@@ -555,7 +584,7 @@ func _tick_timers(delta: float) -> void:
 	if _nudging:
 		_nudge_t -= delta
 		if _nudge_t <= 0.0:
-			_end_nudge()
+			_end_nudge(true)
 	if _toast != "":
 		_toast_t -= delta
 		if _toast_t <= 0.0:
@@ -578,7 +607,7 @@ func _changed() -> void:
 	_keep_use_sel()
 	canvas.refresh()
 	_refresh_suggest()
-	_refresh_drift()
+	_drift_note_edit()
 	_update_shelf()
 	_update_side()
 	if sections != null and mode_name == "sections":
@@ -657,9 +686,17 @@ func _say(text: String) -> void:
 
 func _paint_toast(ci: MakerLayer) -> void:
 	if _toast == "":
+		toast_rect = Rect2()
 		return
 	var w := minf(UI.tw(_toast, UI.SMALL + 1, UI.BOLD) + 44.0, size.x - 80.0)
-	var r := Rect2((size.x - w) / 2.0 + (SIDE_W - SHELF_W) / 2.0, size.y - MakerStrip.H - 54.0, w, 34.0)
+	# the foot: above the preview drawer while it is up (it covers the bottom of the rows), else just
+	# over the whole-song strip; the toast is centred on the lane, which the drawer is narrower than
+	var foot := size.y - MakerStrip.H - 8.0
+	if preview != null and preview.visible:
+		foot = minf(foot, preview.position.y - 8.0)
+	var cx := SIDE_W + (size.x - SIDE_W) * 0.5
+	var r := Rect2(cx - w * 0.5, foot - 34.0, w, 34.0)
+	toast_rect = r  # the probe reads it: it must sit above the drawer, never on it
 	ci.draw_rect(Rect2(r.position + Vector2(4.0, 4.0), r.size), Color(0, 0, 0, 0.4))
 	ci.draw_rect(r, Color(Palette.PRINT_PAPER, 0.97))
 	UI.cut_text(ci, _toast, r.position.x + 22.0, r.position.y + 22.0, w - 44.0, UI.SMALL + 1, Palette.PRINT_INK, UI.BOLD)
@@ -833,12 +870,16 @@ func _cmd(why: String) -> bool:
 	return true
 
 
-func _end_nudge() -> void:
+func _end_nudge(say := false) -> void:
 	if _nudging:
 		_nudging = false
 		session.edit.end_group()
+		if say and session != null:
+			_say("offset %s ms now (UNDO puts it back)" % _offset_ms_text(session.doc))
 
 
+## LEFT/RIGHT in TIMING: the whole chart's offset, one sample at a time (SHIFT: ten). The burst of
+## presses is one undo step, ended by NUDGE_REST of quiet.
 func _nudge(ms: int) -> void:
 	var d := session.doc
 	var samples := int(round(float(ms) * float(d.rate) / 1000.0))
@@ -963,6 +1004,12 @@ func _set_mode(m: String, say := true) -> void:
 	if not MakerModes.ORDER.has(m):
 		return
 	var was := mode_name
+	if m != mode_name:
+		# a mode switch puts the mode's tools down: the brush radial is a NOTES gesture and a menu
+		# answers for the page it was opened from
+		_close_radial(false)
+		if menu != null:
+			menu.visible = false
 	if m != mode_name and page != null:
 		page.stop_play()  # the pattern alone is not heard in another mode
 	mode_name = m
@@ -970,6 +1017,7 @@ func _set_mode(m: String, say := true) -> void:
 		session.set_maker_mode(m)
 	if m == "timing" and session != null and wave != null:
 		wave.open(session.audio_path)  # entering TIMING: the song opens off the frame
+		_drift_measure_soon(0.0)  # ... and the drift strip measures the chart in hand
 	canvas.set_mode(m)
 	canvas.notes_ok = MakerModes.notes_ok(m)
 	page.set_look(hero, snap, audio.metronome)
@@ -1196,11 +1244,19 @@ func _refresh_suggest() -> void:
 
 
 ## The DRIFT strip, remeasured from the chart in hand: worker-2's beats() walks every beat of the
-## song once, a binary search over the onsets for each (a 5-minute song is ~600 of them: well under
-## a millisecond), and only the 54 px band is repainted. Called after every timing edit.
-func _refresh_drift() -> void:
+## song once, a binary search over the onsets for each, and only the 54 px band is repainted.
+##
+## It reads the tempo map, bar 1's offset, the meters, the rate and the chart's notes (the trend line
+## is fitted through the notes when there are enough) — so it is measured on entering TIMING and
+## after a TIMING edit that moved one of those, once, after DRIFT_DEBOUNCE of quiet (a burst of nudges
+## is one measure). Never per frame, and never for an edit made in another mode (the strip is not on
+## screen there; entering TIMING measures it).
+func _refresh_drift(force := false) -> void:
 	if _drift_piece == null or session == null or wave == null or not wave.ready():
 		return
+	var sig := _drift_sig_text()
+	if not force and drift_runs > 0 and sig == _drift_sig:
+		return  # nothing the strip reads has moved since its last measure
 	var t0 := Time.get_ticks_usec()
 	var length_s := float(wave.length) / float(wave.rate)
 	var d := MakerDrift.beats(session.doc, wave.onsets, length_s, wave.rate)
@@ -1211,6 +1267,44 @@ func _refresh_drift() -> void:
 	_drift_kit()
 	_drift_view_window()
 	_drift_cost_us = Time.get_ticks_usec() - t0
+	_drift_sig = sig
+	drift_runs += 1
+
+
+## The facts the drift strip measures: the tempo map, bar 1's offset, the rate, the meters, and the
+## chart's notes — the trend line is fitted through them when there are enough of them (drift-real),
+## so a note that moves or goes asks for a measure too. The notes are a count and a rolling hash of
+## their places: cheap, and the same chart always spells the same number.
+func _drift_sig_text() -> String:
+	var d := session.doc
+	var parts := PackedStringArray(["%d|%d" % [d.offset, d.rate]])
+	for t in d.tempos:
+		parts.append("%s=%s" % [TkcPos.text(t.pos), TkcDoc.fmt_decimal(float(t.bpm))])
+	for m in d.meters:
+		parts.append("%d=%d/%d" % [int(m.bar), int(m.num), int(m.den)])
+	var ns := d.expanded()  # the written notes and the pattern uses, in time order
+	var h := 17
+	for e in ns:
+		var p: Vector4i = e.pos
+		h = (h * 31 + p.x * 7 + p.y * 13 + p.z * 19 + p.w * 23 + int(e.kind)) & 0x3FFFFFFF
+	parts.append("n%d:%d" % [ns.size(), h])
+	return " ".join(parts)
+
+
+## The drift strip will be measured again after `delay` s of quiet, in TIMING only.
+func _drift_measure_soon(delay := DRIFT_DEBOUNCE) -> void:
+	if _drift_piece == null:
+		return
+	_drift_due = true
+	_drift_t = delay
+
+
+## An edit landed: only one that moved a fact the strip reads asks for a measure.
+func _drift_note_edit() -> void:
+	if _drift_piece == null or session == null:
+		return
+	if _drift_sig_text() != _drift_sig:
+		_drift_measure_soon()
 
 
 ## The bracket at the strip's foot: the bars the rows have on screen.
@@ -2523,10 +2617,15 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_set_zoom(canvas.zoom_i - 1)
 		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD:
 			_set_zoom(canvas.zoom_i + 1)
-		KEY_LEFT:
-			_nudge(-10 if event.shift_pressed else -1)
-		KEY_RIGHT:
-			_nudge(10 if event.shift_pressed else 1)
+		KEY_LEFT, KEY_RIGHT:
+			# the offset nudge is TIMING's (bar 1's line is what moves): in another mode the arrows
+			# are not a chart edit, so NOTES placing notes cannot move bar 1 by accident
+			if mode_name != "timing":
+				used = false
+			elif event.keycode == KEY_LEFT:
+				_nudge(-10 if event.shift_pressed else -1)
+			else:
+				_nudge(10 if event.shift_pressed else 1)
 		KEY_UP:
 			canvas.scroll_to_row(canvas.scroll_target - 1.0)
 		KEY_DOWN:

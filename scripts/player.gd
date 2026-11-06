@@ -824,7 +824,8 @@ func _draw_all() -> void:
 	Hud.backdrop(self, W, H)
 	if course.is_empty():
 		return
-	Hud.header(self, W)
+	if not preview:  # the maker's preview is the lane alone: no title slab, score or gauge
+		Hud.header(self, W)
 	_mark("draw title")
 	var now := chart_now() if run else -INF
 	_draw_chart = now
@@ -876,13 +877,15 @@ func _draw_all() -> void:
 					_text(h, Vector2(x, LANE_Y + LANE_H / 2.0 + 30), 20, Color("#a8d8ff") if h == "L" else Color("#ffd0a8"), HORIZONTAL_ALIGNMENT_CENTER)
 
 	_mark("draw notes")
-	# left panel and drum, over the notes so misses slide under it
-	if not skin.bar_left(self, LANE_Y):
-		Look.bar_left(self, LANE_Y)
+	# left panel and drum, over the notes so misses slide under it (not in the maker's preview:
+	# the strip is the lane alone, so the drum and its ring stay out of it)
 	var pads: Dictionary = run.pads if run else {}
-	if not skin.drum(self, LANE_Y, pads, Time.get_ticks_msec()):
-		Look.drum(self, LANE_Y, pads, Time.get_ticks_msec(), Settings.get_v("fx_rings"), run.layout if run else Settings.layout())
-	if run and run.stats.combo >= 10:  # combo on the drum, as on the cabinet
+	if not preview:
+		if not skin.bar_left(self, LANE_Y):
+			Look.bar_left(self, LANE_Y)
+		if not skin.drum(self, LANE_Y, pads, Time.get_ticks_msec()):
+			Look.drum(self, LANE_Y, pads, Time.get_ticks_msec(), Settings.get_v("fx_rings"), run.layout if run else Settings.layout())
+	if not preview and run and run.stats.combo >= 10:  # combo on the drum, as on the cabinet
 		var label := str(run.stats.combo)
 		var cx: float = skin.drum_x()
 		if cx < 0.0:
@@ -904,8 +907,9 @@ func _draw_all() -> void:
 		if Settings.get_v("fx_explosion") and run.judge and skin.kind_of("effects") != "argon":
 			Look.burst(self, LANE_Y, run.judge, Time.get_ticks_msec())
 		_mark("draw burst")
-		_draw_hud(W, cur, br)
-		_mark("draw hud")
+		if not preview:  # the preview is the lane alone: no score, gauge or measure panel
+			_draw_hud(W, cur, br)
+			_mark("draw hud")
 		_draw_balloons(now)
 		_draw_flying(W)
 		_mark("draw flying")
