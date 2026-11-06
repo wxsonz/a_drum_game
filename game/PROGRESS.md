@@ -87,15 +87,20 @@ Exports write each note's curve speed; P1/P2 balloons follow the core
 and reads like the core (tkc-decimals: 101025 library decimals exact);
 tja.gd and typed numbers read correctly rounded too (tja-numbers, scan +3.7%).
 Running (worktrees ../taiko_game@<task>):
-- maker modes mockups DONE (reports/mockups/maker_mode_*.png): waiting for
-  the human to pick/adjust. Design: TIMING (rows + waveform, head row above
-  bar 1, hit markers, drift graph, suggest, slow click, zoom to sample dots),
-  NOTES (painting + speed graph + shelves), SECTIONS (bars as blocks, meter,
-  names, go-go, swap/copy bars, no insert/delete, partial last bar),
-  BLUEPRINT (one pattern alone, where-used list). Plain rectangles in the
-  maker; only the song title slab keeps its skew. Mode bar F1-F4, Tab.
+- modes-frame (worker-1): the maker's mode frame (approved mockups,
+  reports/mockups/maker_mode_*.png): plain rectangles, mode bar F1-F4/Tab,
+  mode line with the transport, today's tools sorted into the four modes,
+  hooks for the waveform, head row, bar blocks and BLUEPRINT mode.
+- audio-decode (worker-2): stb_vorbis + dr_mp3 + dr_wav in the bridge (the
+  human OKed, 2026-11-06); TaikoAudio: open/samples/peaks pyramid/onsets,
+  off the frame; contract in engine/godot/CONTRACT.md.
 Next, in order:
-1. LATER (human's idea, not now): layering, blueprint over blueprint.
+1. After both: TIMING mode (worker-1: waveform rows, head row, sample
+   zoom, drag beat lines, hit markers, drift graph, suggest, slow click);
+   SECTIONS mode (worker-2: bar blocks, swap bars (lengths travel, bars
+   between shift), copy a bar with its timing, meter shifts later bars, the
+   last bar cut at the audio's end); BLUEPRINT mode (worker-3).
+2. LATER (human's idea, not now): layering, blueprint over blueprint.
 Decided 2026-11-05: copy/paste of bars = notes only (G-007).
 Team notes:
 - 2026-11-06: claude-b's WEEKLY limit is nearly out (the human): no new
