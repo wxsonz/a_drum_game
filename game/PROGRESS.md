@@ -111,6 +111,8 @@ built and merged, on every mail:
 - Decisions the human left open (sections-model's "what travels when bars
   move"): take the choice a mapper would expect, merge, and list it under
   "For the human to review" below; don't block on it.
+- Restart after a Claude Code update: team/bin/restart-manager (respawns
+  the manager pane with --continue; the conversation comes back).
 - Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
   low/medium, new features beyond the modes, layering, rule changes.
 Order of cards (who is free takes the next):
