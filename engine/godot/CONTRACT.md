@@ -91,7 +91,14 @@ One song alive per instance; `open` frees the previous one.
   within 15 ms over 20 TJA songs is in the card's report.
 - **A7** `flux() -> PackedFloat32Array`: the spectral flux envelope
   (computed during find_onsets, 100 frames a second: hop = rate / 100).
-- **A8** Memory: mono 4 bytes per sample plus the pyramid (2x that)
+- **A8** `drift_fit(points_t: PackedFloat64Array, points_q: PackedFloat64Array) -> Dictionary`:
+  straight-line trend search of chart times against onsets, returning `a`
+  (offset error in seconds) and `slope` (seconds per quarter note). Grid
+  search over `a` in [-0.100, +0.100] s and `slope` in [-0.008, +0.008] s/q
+  with precomputed onset binning and iterative least-squares refinement.
+  Static method `drift_trend(points_t, points_q, onsets, rate)` provides
+  the same search for callers holding onsets directly.
+- **A9** Memory: mono 4 bytes per sample plus the pyramid (2x that)
   ≈ 96 MB for a 3-minute 44.1 kHz song; onsets 8 bytes each; flux 4 bytes
   per 10 ms frame (≈ 72 KB for 3 minutes). One song alive at a time per
   instance.

@@ -7,7 +7,9 @@
 # define TAIKO_AUDIO_H
 
 # include <godot_cpp/classes/ref_counted.hpp>
+# include <godot_cpp/variant/dictionary.hpp>
 # include <godot_cpp/variant/packed_float32_array.hpp>
+# include <godot_cpp/variant/packed_float64_array.hpp>
 # include <godot_cpp/variant/packed_int64_array.hpp>
 # include <godot_cpp/variant/string.hpp>
 
@@ -53,6 +55,12 @@ public:
 					int64_t count) const;
 	PackedInt64Array	onsets(void) const;
 	PackedFloat32Array	flux(void) const;
+	Dictionary			drift_fit(const PackedFloat64Array &pts_t,
+							const PackedFloat64Array &pts_q) const;
+	static Dictionary	drift_trend(const PackedFloat64Array &pts_t,
+							const PackedFloat64Array &pts_q,
+							const PackedInt64Array &onsets,
+							double rate);
 };
 
 }

@@ -29,19 +29,32 @@ static func view() -> MakerDriftView:
 
 
 ## Every beat of the song and its distance to its hit. See the API note above.
-static func beats(doc: TkcDoc, onsets: PackedInt64Array, length_s: float, rate := 0) -> Dictionary:
+## `onsets` can be a PackedInt64Array or an open TaikoAudio instance.
+static func beats(doc: TkcDoc, onsets, length_s: float, rate := 0) -> Dictionary:
 	var r := float(doc.rate) if rate <= 0 else float(rate)
+	var onsets_arr: PackedInt64Array
+	var audio = null
+	if onsets is PackedInt64Array:
+		onsets_arr = onsets
+	elif onsets != null and onsets.has_method("onsets"):
+		audio = onsets
+		onsets_arr = audio.onsets()
+		if rate <= 0 and audio.has_method("rate"):
+			r = float(audio.rate())
+	else:
+		return {"q": PackedFloat64Array(), "t": PackedFloat64Array(), "ms": PackedFloat64Array()}
+
 	var os := PackedFloat64Array()
-	os.resize(onsets.size())
-	for i in onsets.size():
-		os[i] = float(onsets[i]) / r
+	os.resize(onsets_arr.size())
+	for i in onsets_arr.size():
+		os[i] = float(onsets_arr[i]) / r
 	var q := PackedFloat64Array()
 	var t := PackedFloat64Array()
 	var ms := PackedFloat64Array()
 	if os.is_empty():
 		return {"q": q, "t": t, "ms": ms}
 
-	var trend := _find_trend(doc, os, length_s)
+	var trend := _find_trend(doc, os, length_s, onsets_arr, r, audio)
 	var est_a: float = trend.a
 	var est_slope: float = trend.slope
 	var win := 0.035
@@ -65,7 +78,8 @@ static func beats(doc: TkcDoc, onsets: PackedInt64Array, length_s: float, rate :
 	return {"q": q, "t": t, "ms": ms}
 
 
-static func _find_trend(doc: TkcDoc, os: PackedFloat64Array, length_s: float) -> Dictionary:
+static func _find_trend(doc: TkcDoc, os: PackedFloat64Array, length_s: float,
+		onsets_arr: PackedInt64Array, rate: float, audio = null) -> Dictionary:
 	var notes: Array = []
 	for n in doc.expanded():
 		if n.kind >= TkcCheck.KIND_ROLL:
@@ -92,79 +106,17 @@ static func _find_trend(doc: TkcDoc, os: PackedFloat64Array, length_s: float) ->
 	if pts.is_empty():
 		return {"a": 0.0, "slope": 0.0}
 
-	var sampled: Array = []
-	var step_n: int = maxi(1, pts.size() / 100)
-	for i in range(0, pts.size(), step_n):
-		sampled.append(pts[i])
+	var pts_t := PackedFloat64Array()
+	var pts_q := PackedFloat64Array()
+	pts_t.resize(pts.size())
+	pts_q.resize(pts.size())
+	for i in pts.size():
+		pts_t[i] = pts[i].t
+		pts_q[i] = pts[i].q
 
-	var M := sampled.size()
-	var sq := PackedFloat64Array()
-	var st := PackedFloat64Array()
-	sq.resize(M)
-	st.resize(M)
-	for i in M:
-		sq[i] = sampled[i].q
-		st[i] = sampled[i].t
-
-	var os_sz := os.size()
-	var best_a := 0.0
-	var best_slope := 0.0
-	var best_score := -1.0
-
-	for a_i in range(-40, 41):
-		var ca: float = float(a_i) * 0.0025
-		for s_i in range(-40, 41):
-			var cs: float = float(s_i) * 0.0002
-			var score := 0.0
-			for i in M:
-				var target: float = st[i] - (ca + cs * sq[i])
-				var lo := 0
-				var hi := os_sz
-				while hi - lo > 1:
-					var mid := (lo + hi) >> 1
-					if os[mid] <= target:
-						lo = mid
-					else:
-						hi = mid
-				var best_d := 0.025
-				if lo >= 0 and lo < os_sz:
-					var d := absf(os[lo] - target)
-					if d < best_d:
-						best_d = d
-				if lo + 1 < os_sz:
-					var d2 := absf(os[lo + 1] - target)
-					if d2 < best_d:
-						best_d = d2
-				if best_d < 0.025:
-					score += 1.0 - best_d / 0.025
-			score *= (1.0 - 0.04 * (absf(ca) / 0.10) - 0.04 * (absf(cs) / 0.008))
-			if score > best_score:
-				best_score = score
-				best_a = ca
-				best_slope = cs
-
-	# Refine using least squares on all points
-	var a: float = best_a
-	var slope: float = best_slope
-	var win := 0.030
-	for pass_i in 3:
-		var mq := PackedFloat64Array()
-		var mr := PackedFloat64Array()
-		for p in pts:
-			var target: float = p.t - (a + slope * p.q)
-			var hit: float = _nearest(os, target, win)
-			if hit < 0.0:
-				continue
-			mq.append(p.q)
-			mr.append((p.t - hit) * 1000.0)
-		if mq.size() < 6:
-			break
-		var line: Dictionary = fit(mr, mq)
-		a = line.a_ms / 1000.0
-		slope = line.slope_ms_q / 1000.0
-		win = 0.020
-
-	return {"a": a, "slope": slope}
+	if audio != null and audio.has_method("drift_fit"):
+		return audio.drift_fit(pts_t, pts_q)
+	return TaikoAudio.drift_trend(pts_t, pts_q, onsets_arr, rate)
 
 
 ## The straight line through the beats that have a hit: a wrong offset shows as `a_ms`
