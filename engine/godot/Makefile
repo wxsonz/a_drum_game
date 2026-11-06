@@ -29,6 +29,14 @@ LIB      := $(BIN)/libtaiko_core.so
 SRC      := $(wildcard bridge/*.cpp)
 OBJ      := $(SRC:bridge/%.cpp=$(BIN)/obj/%.o)
 
+# the vendored decoders (bridge/third_party/README.md): one C object,
+# warnings off - that TU is almost entirely library code, not ours to fix
+THIRD_DIR := bridge/third_party
+THIRD_SRC := $(THIRD_DIR)/decoders.c
+THIRD_HDR := $(THIRD_DIR)/decoders.h $(THIRD_DIR)/stb_vorbis.c \
+             $(THIRD_DIR)/dr_mp3.h $(THIRD_DIR)/dr_wav.h
+THIRD_OBJ := $(BIN)/obj/decoders.o
+
 CPPFLAGS := -I $(CORE_DIR) -I $(BIN) \
             -isystem $(GODOT_CPP)/include -isystem $(GEN_INC)
 LDLIBS   := -lm -ldl -pthread
@@ -65,8 +73,13 @@ $(BIN)/obj/%.o: bridge/%.cpp $(BIN)/build_id.h $(GCB_LIB)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 
-$(LIB): $(OBJ) $(GCB_LIB) $(CORE_LIB)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $(OBJ) $(GCB_LIB) $(CORE_LIB) $(LDLIBS)
+$(THIRD_OBJ): $(THIRD_SRC) $(THIRD_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) -std=c11 -O2 -g -fPIC -w -c $(THIRD_SRC) -o $@
+
+$(LIB): $(OBJ) $(THIRD_OBJ) $(GCB_LIB) $(CORE_LIB)
+	$(CXX) $(CXXFLAGS) -shared -o $@ $(OBJ) $(THIRD_OBJ) $(GCB_LIB) \
+		$(CORE_LIB) $(LDLIBS)
 
 clean:
 	rm -rf $(BIN)

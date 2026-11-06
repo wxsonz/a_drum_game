@@ -114,10 +114,12 @@ built and merged, on every mail:
 - Never: claude-b cards (weekly limit), Argon (qa-3) except core C tests at
   low/medium, new features beyond the modes, layering, rule changes.
 Order of cards (who is free takes the next):
-  1. modes-frame DONE (9c3c518); audio-decode (worker-2) [running];
+  1. modes-frame DONE (9c3c518); audio-decode DONE (9bcaf1b);
      sections-model DONE (4ec06ac);
-     blueprint-mode (worker-1) [running]
-  2. timing-mode (worker-2, it knows TaikoAudio; after audio-decode).
+     blueprint-mode DONE
+  2. timing-mode (worker-1: screen, waveform, head row, zoom, drags) +
+     timing-helpers (worker-2: snap, drift, suggest, slow click as
+     separate files worker-1 wires) [running].
      TIMING's strip shows only tempo changes (today it still shows the
      speed graph, meters, go-go: remove them there): waveform in
      the rows from TaikoAudio.peaks, head row above bar 1, zoom to sample
@@ -129,7 +131,7 @@ Order of cards (who is free takes the next):
      blocks sized by meter, section + go-go bands, swap by drag, copy with
      everything (Alt), multi-select, meter inspector, partial last bar from
      the audio's end. Mockups maker_mode_3_*.
-  4. blueprint-mode (worker-1) [running]: pattern alone in its lane
+  4. blueprint-mode DONE: pattern alone in its lane
      with its own snaps, play alone at the song's tempo, where-used list
      (click = jump in NOTES), edit there (all uses follow), rename/delete;
      NOTES' right-click "edit blueprint" opens it. Mockup maker_mode_4_*.
@@ -139,10 +141,7 @@ Order of cards (who is free takes the next):
 For the human to review: in the briefing (team/bin/brief), not here.
 
 Running (worktrees ../taiko_game@<task>):
-- blueprint-mode (worker-1): BLUEPRINT mode per its mockup.
-- audio-decode (worker-2): stb_vorbis + dr_mp3 + dr_wav in the bridge (the
-  human OKed, 2026-11-06); TaikoAudio: open/samples/peaks pyramid/onsets,
-  off the frame; contract in engine/godot/CONTRACT.md.
+- timing-mode (worker-1) + timing-helpers (worker-2): TIMING mode.
 - sections-mode (worker-3): SECTIONS mode per its mockups (bar blocks,
   drag swap/Alt copy, inspector, partial last bar).
 Next, in order:

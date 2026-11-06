@@ -762,6 +762,8 @@ func _draw_partial_last_bar(bx: float, y: float, bw: float) -> void:
 
 	var audio_w := (bw - gap) * frac_audio
 	var dead_w := (bw - gap) * (1.0 - frac_audio)
+	var is_narrow: bool = audio_w < 55.0
+	var m: Vector2i = bar_meters.get(end_b, Vector2i(4, 4))
 
 	# 1. Active audio portion
 	var active_r := Rect2(full_r.position.x, full_r.position.y, audio_w, full_r.size.y)
@@ -769,22 +771,24 @@ func _draw_partial_last_bar(bx: float, y: float, bw: float) -> void:
 	draw_line(Vector2(active_r.position.x, active_r.position.y),
 		Vector2(active_r.position.x, active_r.end.y), Color(paper, 0.85), 2.0)
 
-	tx(str(end_b), active_r.position.x + 6.0, active_r.position.y + 14.0, 13, Color("#ffcf3d"), UI.NUM)
-	var m: Vector2i = bar_meters.get(end_b, Vector2i(4, 4))
-	var mr := Rect2(active_r.end.x - 30.0, active_r.position.y + 3.0, 26.0, 14.0)
-	box(mr, Color(paper, 0.05), Color(paper, 0.2))
-	tx("%d/%d" % [m.x, m.y], mr.get_center().x, mr.position.y + 11.0, 8, Color(paper, 0.7), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+	if not is_narrow:
+		tx(str(end_b), active_r.position.x + 6.0, active_r.position.y + 14.0, 13, Color("#ffcf3d"), UI.NUM)
+		var mr := Rect2(active_r.end.x - 30.0, active_r.position.y + 3.0, 26.0, 14.0)
+		box(mr, Color(paper, 0.05), Color(paper, 0.2))
+		tx("%d/%d" % [m.x, m.y], mr.get_center().x, mr.position.y + 11.0, 8, Color(paper, 0.7), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 
-	var gx := active_r.position.x + active_r.size.x * 0.45
-	for row_i in 2:
-		for col_i in 3:
-			draw_circle(Vector2(gx + col_i * 6.0, active_r.position.y + 6.0 + row_i * 4.0), 1.0, Color(paper, 0.35))
+		var gx := active_r.position.x + active_r.size.x * 0.45
+		for row_i in 2:
+			for col_i in 3:
+				draw_circle(Vector2(gx + col_i * 6.0, active_r.position.y + 6.0 + row_i * 4.0), 1.0, Color(paper, 0.35))
 
-	_draw_mini_notes(end_b, active_r, m)
+		_draw_mini_notes(end_b, active_r, m)
 
-	var badge_r := Rect2(active_r.position.x + 6.0, active_r.end.y - 16.0, maxf(active_r.size.x - 12.0, 20.0), 13.0)
-	box(badge_r, Color(Color("#ffcf3d"), 0.20), Color("#ffcf3d", 0.8), 1.0)
-	tx("PARTIAL · %d%%" % int(round(frac_audio * 100.0)), badge_r.get_center().x, badge_r.position.y + 10.0, 7, Color("#ffcf3d"), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		var badge_r := Rect2(active_r.position.x + 6.0, active_r.end.y - 16.0, maxf(active_r.size.x - 12.0, 20.0), 13.0)
+		box(badge_r, Color(Color("#ffcf3d"), 0.20), Color("#ffcf3d", 0.8), 1.0)
+		tx("PARTIAL · %d%%" % int(round(frac_audio * 100.0)), badge_r.get_center().x, badge_r.position.y + 10.0, 7, Color("#ffcf3d"), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		_draw_mini_notes(end_b, active_r, m)
 
 	# 2. Audio End Boundary Barrier Line
 	var cut_x := active_r.end.x
@@ -803,9 +807,26 @@ func _draw_partial_last_bar(bx: float, y: float, bw: float) -> void:
 	box(dead_r, Color(ink, 0.85), Color(Color("#ffcf3d"), 0.5), 1.0)
 	_draw_diagonal_hatch(dead_r, Color(Color("#ffcf3d"), 0.35), 8.0)
 
-	var cut_lbl := Rect2(dead_r.position.x + 2.0, dead_r.position.y + 6.0, maxf(dead_r.size.x - 4.0, 10.0), 14.0)
-	box(cut_lbl, Color(ink, 0.9), Color("#ffcf3d", 0.7))
-	tx("CUT", cut_lbl.get_center().x, cut_lbl.position.y + 11.0, 6, Color("#ffcf3d"), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	if is_narrow:
+		# Draw the bar number, meter badge, and PARTIAL badge in the hatched area to its right
+		tx(str(end_b), dead_r.position.x + 8.0, dead_r.position.y + 15.0, 13, Color("#ffcf3d"), UI.NUM)
+		var num_w := UI.tw(str(end_b), 13, UI.NUM)
+		var mr := Rect2(dead_r.position.x + num_w + 14.0, dead_r.position.y + 4.0, 26.0, 14.0)
+		box(mr, Color(paper, 0.08), Color(paper, 0.3))
+		tx("%d/%d" % [m.x, m.y], mr.get_center().x, mr.position.y + 11.0, 8, Color(paper, 0.8), UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+
+		var badge_w := 78.0
+		var badge_r := Rect2(dead_r.position.x + 8.0, dead_r.end.y - 18.0, badge_w, 13.0)
+		box(badge_r, Color(Color("#ffcf3d"), 0.25), Color("#ffcf3d", 0.8), 1.0)
+		tx("PARTIAL · %d%%" % int(round(frac_audio * 100.0)), badge_r.get_center().x, badge_r.position.y + 10.0, 7, Color("#ffcf3d"), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+
+		var cut_lbl := Rect2(badge_r.end.x + 6.0, dead_r.end.y - 18.0, 32.0, 13.0)
+		box(cut_lbl, Color(ink, 0.9), Color("#ffcf3d", 0.7))
+		tx("CUT", cut_lbl.get_center().x, cut_lbl.position.y + 10.0, 6, Color("#ffcf3d"), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var cut_lbl := Rect2(dead_r.position.x + 2.0, dead_r.position.y + 6.0, maxf(dead_r.size.x - 4.0, 10.0), 14.0)
+		box(cut_lbl, Color(ink, 0.9), Color("#ffcf3d", 0.7))
+		tx("CUT", cut_lbl.get_center().x, cut_lbl.position.y + 11.0, 6, Color("#ffcf3d"), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 # ---------- Mid-Drag Overlay ----------
