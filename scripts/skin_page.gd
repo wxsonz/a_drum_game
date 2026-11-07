@@ -80,6 +80,7 @@ var _audio := AudioStreamPlayer.new()  ## the song, playing under its lane
 var _clock := SongClock.new()  ## the heard time of _audio, smooth (the lane follows it, as in play)
 var _s_t0 := 0.0  ## where the loop starts (a bar's start), audio seconds
 var _paused := false
+var lane_auto := true  ## the song lane plays itself; off: you play it with your drum keys
 var _hold_t := 0.0
 
 
@@ -150,7 +151,9 @@ func show_song(entry: Dictionary, parsed: Dictionary, course_name: String, audio
 	_spl.preview = true
 	_spl.preview_bare = true
 	_spl.preview_drum = true
-	_spl.autoplay = true
+	_spl.autoplay = lane_auto
+	_spl.preview_play = true  # its sounds are the skin's: you hear what you pick
+	_spl.preview_clock = _clock
 	_spl.position = Vector2(0.0, VIEW_H / 2.0 - Player.LANE_Y)
 	_svp.add_child(_spl)
 	_spl.set_skin(_view)
@@ -237,6 +240,9 @@ func _current_value(part: String) -> String:
 
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if _spl != null and _open == "" and _spl.preview_key(int(event.physical_keycode), Time.get_ticks_usec()):
+		get_viewport().set_input_as_handled()  # a drum key: the song lane's (a hit when you play it, a sound on autoplay)
 		return
 	match event.physical_keycode:
 		KEY_ESCAPE:
@@ -353,6 +359,11 @@ func _clicked(h: Array) -> void:
 			load_requested.emit(h[2] == "dir")
 		"test":
 			_test_sounds()
+		"auto":
+			lane_auto = not lane_auto
+			if _spl != null:
+				_spl.autoplay = lane_auto
+				_restart_song()
 		"pause":
 			if _spl == null or _audio.stream == null:
 				return
@@ -504,6 +515,15 @@ func _draw_source(W: float) -> void:
 	else:
 		UI.text(self, "PLAY ON LANE", Vector2(r.end.x - 14.0, y + 23.0), UI.LABEL, Color(paper, 0.8 if hov else 0.5), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.text(self, "THE LANE PLAYS", Vector2(dx, y + 52.0), 9, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
+	# AUTOPLAY (the song lane only): on, it plays itself; off, your drum keys play it
+	if song_mode:
+		var ar := Rect2(dx - 112.0, y, 104.0, 38.0)
+		var ah: bool = _hover == "auto:"
+		draw_rect(ar, Palette.PRINT_STOCK if lane_auto else Color(Palette.PRINT_STOCK, 0.2 if ah else 0.08))
+		UI.text(self, "AUTOPLAY", ar.get_center() + Vector2(0.0, 5.0), UI.LABEL, Palette.PRINT_INK if lane_auto else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		_hits.append([ar, "auto", ""])
+		if not lane_auto:
+			UI.text(self, "PLAY IT: %s" % Settings.keys_text(), Vector2(ar.position.x, y + 52.0), 9, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
 
 
 func _draw_lane(W: float) -> void:

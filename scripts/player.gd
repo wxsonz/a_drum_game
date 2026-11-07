@@ -95,6 +95,8 @@ var report: DebugReport  ## this run's debug report (written when the run ends)
 var preview := false
 var preview_bare := false  ## a preview with no backdrop (it lies on the host's own page: the skin page)
 var preview_drum := false  ## a preview that draws the left bar and the drum too (the skin page shows drum skins)
+var preview_play := false  ## a preview with sound, that the host can play by hand (preview_key): the skin page
+var preview_clock: SongClock = null  ## the host's clock of the song it plays, to time those keys
 var preview_chart := PackedByteArray()
 var _preview_s := 0.0  ## the audio second the preview shows
 
@@ -456,6 +458,9 @@ func _read_events(events: Array) -> void:
 					if int(e.pressed) == 1 and big:
 						if not _snd("bigd" if kind == "D" else "bigk"):
 							_snd("finish")
+				if preview_play and autoplay and grade != "bad" and not big:  # the skin page hears the skin on autoplay too
+					if not _snd(kind.to_lower()):
+						_drum(kind.to_lower())
 				if int(e.pressed) == 1:
 					run.ticks.append([at, float(e.dt_s), grade])
 					if timing_log:  # the core's own dt for that press (ENGINE-2)
@@ -622,14 +627,27 @@ func preview_start_s() -> float:
 ## A sound the skin would make: the preview is silent (the maker's own song is what is heard), and a
 ## skin that "played" it keeps the step's fallback from running.
 func _snd(what: String) -> bool:
-	if preview:
+	if preview and not preview_play:
 		return true
 	return skin.play(what)
 
 
 func _drum(color: String) -> void:
-	if not preview:
+	if not preview or preview_play:
 		drum_players[color].play()
+
+
+## A drum key on a preview played by hand (the skin page passes its keys: a SubViewport gets none):
+## its sound, and the hit, timed by the host's clock of the heard song. False: not a drum key.
+func preview_key(code: int, usec: int) -> bool:
+	if not _keymap.has(code):
+		return false
+	var key: Array = _keymap[code]
+	if not _snd(key[0]):
+		_drum(key[0])
+	if run and not results and preview_clock != null and not autoplay:
+		_hit(key[0], key[1], preview_clock.heard(usec), PADS[key[2]])
+	return true
 
 
 # ---------- input ----------
