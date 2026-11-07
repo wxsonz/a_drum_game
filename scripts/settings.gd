@@ -31,7 +31,7 @@ var catalog_path := root.path_join("taiko_sim/catalog.json")
 var render_due := true
 var render_hz := 240.0
 var unlimited := false  ## draw on every loop (the "max out" mode)
-var _last_render := 0
+var _last_render := 0.0  ## usec, fractional: a whole-usec period (4166 for 4166.7) drifted 0.16 ms a second against the screen
 ## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N
 var args := {}
 
@@ -67,9 +67,12 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
-	render_due = unlimited or now - _last_render >= int(1e6 / render_hz) - 300  # a little early: the loop wakes in steps
+	var period := 1e6 / render_hz
+	render_due = unlimited or now - _last_render >= period - 300  # a little early: the loop wakes in steps
 	if render_due:
-		_last_render = now
+		# on a fixed schedule: `= now` carried each frame's lateness into the next, so frames
+		# came ~4.3 ms apart on a 4.17 ms screen and ~6% of refreshes showed no new frame
+		_last_render = now if now - _last_render > 2 * period else _last_render + period
 	RenderingServer.render_loop_enabled = render_due
 
 
