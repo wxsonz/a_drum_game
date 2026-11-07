@@ -328,7 +328,7 @@ func _draw_lane(W: float) -> void:
 		var base_t := -T + k * CYCLE
 		for bar in [0.0, CYCLE / 2.0]:
 			var x: float = Player.JUDGE_X + (base_t + bar) * SPEED
-			if x > Player.JUDGE_X - 40 and x < W and not v.barline(self, x, top, Player.LANE_H):
+			if x > -20 and x < W and not v.barline(self, x, top, Player.LANE_H):
 				Look.barline(self, x, Y)
 		var rx1: float = Player.JUDGE_X + (base_t + ROLL[0]) * SPEED
 		var rx2: float = Player.JUDGE_X + (base_t + ROLL[1]) * SPEED

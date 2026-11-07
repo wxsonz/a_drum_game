@@ -877,7 +877,7 @@ func _draw_all() -> void:
 			skin.explosion(self, JUDGE_X, LANE_Y, run.judge, Time.get_ticks_msec())  # under the notes
 		for b in run.bars:
 			var x := _x_at(b.t, b, now)
-			if x > JUDGE_X - 40 and x < W and not skin.barline(self, x, top, LANE_H):
+			if x > -20 and x < W and not skin.barline(self, x, top, LANE_H):  # on to the screen edge, under the left panel as the notes go
 				Look.barline(self, x, LANE_Y)
 		var hands: bool = Settings.get_v("hands") and run.alt
 		var labels := []  ## [x, note] for the hand labels, drawn after the notes
