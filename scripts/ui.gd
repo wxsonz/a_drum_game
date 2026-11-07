@@ -461,6 +461,21 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color)
 		"course":  # a drum
 			ci.draw_arc(c, 0.85 * u, 0.0, TAU, 28, col, w, true)
 			ci.draw_circle(c, 0.42 * u, col, true, -1, true)
+		"pitch", "pitch_keep":  # a note; beside it an up-down arrow (the pitch moves with the speed) or a lock (it stays)
+			ci.draw_set_transform(c + Vector2(-0.55, 0.55) * u, -0.35, Vector2(1.0, 0.72))
+			ci.draw_circle(Vector2.ZERO, 0.32 * u, col, true, -1, true)  # the head, leaning
+			ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			line.call([[-0.27, 0.48], [-0.27, -0.9]])  # the stem
+			line.call([[-0.27, -0.9], [0.05, -0.55]])  # the flag
+			if name == "pitch":
+				line.call([[0.62, -0.85], [0.62, 0.85]])
+				line.call([[0.38, -0.55], [0.62, -0.9], [0.86, -0.55]])
+				line.call([[0.38, 0.55], [0.62, 0.9], [0.86, 0.55]])
+			else:
+				ci.draw_rect(Rect2(c + Vector2(0.28, -0.05) * u, Vector2(0.7, 0.62) * u), col)  # the lock's body
+				ci.draw_arc(c + Vector2(0.63, -0.1) * u, 0.23 * u, PI, TAU, 12, col, w, true)  # its shackle
+				line.call([[0.4, -0.1], [0.4, -0.05]])
+				line.call([[0.86, -0.1], [0.86, -0.05]])
 		"flag":  # in practice
 			line.call([[-0.55, 0.95], [-0.55, -0.9]])
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.55, -0.9) * u, c + Vector2(0.8, -0.45) * u, c + Vector2(-0.55, 0.0) * u]), col)
