@@ -78,6 +78,7 @@ func _ready() -> void:
 	skin_page.base_picked.connect(func(v): _use_skin(v))
 	skin_page.part_picked.connect(_on_part_picked)
 	skin_page.load_requested.connect(func(dir): _on_skin_picked_dialog(dir))
+	skin_page.song_wanted.connect(_skin_song)
 	add_child(skin_page)
 	maker = MakerScreen.new()
 	maker.visible = false
@@ -538,13 +539,37 @@ func _input(event: InputEvent) -> void:  # before any focused field can take Esc
 		get_viewport().set_input_as_handled()
 
 
+## The skin page's lane on the song selected in the list: the chart is read on a worker, then the
+## page plays a stretch of it (no sound, autoplay) in the skin being tried.
+func _skin_song() -> void:
+	var s := browser.selected_song()
+	if s.is_empty():
+		skin_page.song_failed("No song is selected in the list")
+		return
+	var entry := _chart_entry(s, browser.course)
+	if entry.is_empty() or str(entry.get("tkc_path", "")) != "" or str(entry.get("tja", "")) == "":
+		skin_page.song_failed("This chart shows in the demo only (a chart made in the maker)")
+		return
+	var path := Settings.library.path_join(str(entry.tja))
+	var box: Array = []
+	var task := WorkerThreadPool.add_task(func(): box.append(Tja.parse(Tja.read_file(path))))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	var parsed: Dictionary = box[0]
+	if parsed.get("courses", []).is_empty():
+		skin_page.song_failed("Could not read this song's chart")
+		return
+	skin_page.show_song(entry, parsed, browser.course)
+
+
 ## Whether the screen under the pointer leaves the mouse wheel alone, so a turn sets the volume
 ## (VolumeOverlay). The play screen never uses it; the song list does over its songs and the speed;
-## the other pages keep the wheel for their own lists and zoom for now.
+## a page with wheel_used() keeps it only where it says; the others keep it everywhere.
 func _wheel_free() -> bool:
 	for page in [settings_page, skin_page, maker, progress_page, diagnose_page, calib]:
-		if page.visible:
-			return false
+		if page.visible:  # a page that says where it uses the wheel gives it up elsewhere
+			return page.has_method("wheel_used") and not page.wheel_used()
 	if player.visible:
 		return true
 	if browser.visible:

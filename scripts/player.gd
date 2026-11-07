@@ -93,6 +93,8 @@ var report: DebugReport  ## this run's debug report (written when the run ends)
 ## time comes from the maker (preview_step) instead of the song clock; `preview_chart` is the
 ## chart's bytes, read from memory so no copy of the chart goes to disk.
 var preview := false
+var preview_bare := false  ## a preview with no backdrop (it lies on the host's own page: the skin page)
+var preview_drum := false  ## a preview that draws the left bar and the drum too (the skin page shows drum skins)
 var preview_chart := PackedByteArray()
 var _preview_s := 0.0  ## the audio second the preview shows
 
@@ -879,7 +881,7 @@ func _draw_all() -> void:
 			var x := _x_at(b.t, b, now)
 			if x > -20 and x < W and not skin.barline(self, x, top, LANE_H):  # on to the screen edge, under the left panel as the notes go
 				Look.barline(self, x, LANE_Y)
-		var hands: bool = Settings.get_v("hands") and run.alt
+		var hands: bool = Settings.get_v("hands") and run.alt and not preview_bare  # not on the skin page's strip
 		var labels := []  ## [x, note] for the hand labels, drawn after the notes
 		for i in range(run.notes.size() - 1, -1, -1):  # back to front: earlier notes on top
 			var n: Dictionary = run.notes[i]
@@ -909,7 +911,7 @@ func _draw_all() -> void:
 	# left panel and drum, over the notes so misses slide under it (not in the maker's preview:
 	# the strip is the lane alone, so the drum and its ring stay out of it)
 	var pads: Dictionary = run.pads if run else {}
-	if not preview:
+	if not preview or preview_drum:
 		if not skin.bar_left(self, LANE_Y):
 			Look.bar_left(self, LANE_Y)
 		if not skin.drum(self, LANE_Y, pads, Time.get_ticks_msec()):
@@ -1087,7 +1089,8 @@ func _draw_back() -> void:
 	ink = _back
 	var W := get_viewport_rect().size.x
 	var H := 720.0 if preview else get_viewport_rect().size.y  # the preview shows a strip of a 1280x720 screen
-	Hud.backdrop(self, W, H)
+	if not (preview and preview_bare):
+		Hud.backdrop(self, W, H)
 	if not course.is_empty() and not preview:  # the maker's preview is the lane alone: no title slab
 		Hud.header(self, W)
 	ink = self

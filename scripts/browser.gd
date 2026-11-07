@@ -543,6 +543,12 @@ func set_speed(v: float) -> void:
 	speed_changed.emit(speed)
 
 
+## the song the list is on, or {} (the skin page shows it on its lane)
+func selected_song() -> Dictionary:
+	var s = _selected()
+	return s if s != null else {}
+
+
 func _selected():
 	return shown[sel] if sel < shown.size() else null
 

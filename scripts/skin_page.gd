@@ -1,19 +1,28 @@
 class_name SkinPage
 extends Control
-## The skin page, in the street-print style: a workbench. The live lane lies on a full-width
-## sheet of paper as the hero, and every part of it that can wear another skin (lane, notes,
-## drum, hit effects, sounds) is a small label pinned beside it, like a parts diagram. Pick a
-## part, then a skin for it from the list; hovering a choice previews it on the lane. Parts left
-## on "Same as base skin" follow the base skin, so any mix is a hybrid skin.
+## The skin page, in the street-print style. The live lane lies on a sheet of paper at the top; under
+## it every part that can wear another skin (lane, notes, drum, hit effects, sounds) has its own tile:
+## the part drawn on its own, and a dropdown of skins under it. Hovering a choice tries it on the tile
+## and on the lane. Parts left on "Same as base skin" follow the base skin (its own row), so any mix
+## is a hybrid skin. The full list of parts is a drawer at the bottom: hidden, it slides up when the
+## pointer reaches the bottom edge, and for a moment after a pick, saying what changed.
 
 signal done
 signal base_picked(value: String)
 signal part_picked(part: String, value: String)  ## value "" = same as the base skin
 signal load_requested(dir: bool)
+signal song_wanted  ## the lane should play the song selected in the list (main loads it: show_song / song_failed)
 
-const Y := 250.0  ## the preview lane's centre on this page
-const PAPER_TOP := 90.0  ## the bench: a full-width sheet of paper on the ink wall
-const PAPER_FOOT := 474.0
+const Y := 196.0  ## the preview lane's centre on this page
+const PAPER_TOP := 84.0  ## the bench: a full-width sheet of paper on the ink wall
+const PAPER_FOOT := 318.0
+const TILES_Y := 346.0  ## the part tiles
+const TILE_H := 214.0
+const BASE_Y := 590.0  ## the base skin row
+const DRAWER_H := 236.0
+const FLASH_S := 2.6  ## how long the drawer stays up after a pick
+const VIEW_H := 236.0  ## the song lane's strip (a SubViewport), centred on Y
+const LOOP_S := 20.0  ## the song lane plays this long from the song's preview point, then again
 const CYCLE := 5.0  ## s, the demo pattern
 const SPEED := 500.0  ## px/s, as a 120 BPM song at scroll 1
 const PATTERN := [[0.6, "d"], [0.85, "d"], [1.1, "k"], [1.6, "d"], [1.85, "k"], [2.1, "D"], [2.6, "K"], [3.1, "d"], [3.35, "d"]]
@@ -28,6 +37,7 @@ const INFO := {
 }
 const ORDER := ["base", "lane", "notes", "drum", "effects", "sounds"]
 const SHORT := {"base": "BASE", "lane": "LANE", "notes": "NOTES", "drum": "DRUM", "effects": "EFFECTS", "sounds": "SOUNDS"}
+const TILES := ["lane", "notes", "drum", "effects", "sounds"]
 const ROW_H := 30.0
 const NONE := "<none>"  ## _hover_opt when no option is hovered ("" is a real value: same as base)
 
@@ -48,6 +58,19 @@ var _pads := {}
 var _judge = null
 var _hand := 0
 var _click := AudioStreamPlayer.new()
+var _open := ""  ## the part whose dropdown is open ("" none)
+var _dd_hi := -1  ## the dropdown row the keys are on
+var _drawer := 0.0  ## 0 hidden .. 1 up (eased)
+var _changed := {}  ## the last pick: {part, from, to, at}
+var _flash_until := 0.0
+var song_mode := false  ## the lane plays the selected song (else the demo pattern)
+var _song_note := ""  ## what the song lane is doing, when it isn't playing: loading, or why not
+var _song_name := ""
+var _svp: SubViewport  ## the song lane: a Player in preview mode, autoplay, no sound
+var _spl: Player
+var _s_args: Array = []  ## [entry, parsed, course name, bar] to start it again
+var _s_at := 0.0
+var _s_end := 0.0
 
 
 func _ready() -> void:
@@ -63,6 +86,8 @@ func _ready() -> void:
 
 func open() -> void:
 	visible = true
+	if song_mode:
+		_want_song()
 	_t0 = Time.get_ticks_usec()
 	_prev = 0.0
 	_scroll = 0.0
@@ -72,6 +97,85 @@ func open() -> void:
 ## after the skin settings changed: rebuild what the lane shows
 func refresh() -> void:
 	_view = _compose(base_value, Settings.get_v("skin_parts"))
+	if _spl:
+		_spl.set_skin(_view)
+
+
+# ---------- the song lane ----------
+
+func _want_song() -> void:
+	_drop_song()
+	_song_note = "Loading the song…"
+	song_wanted.emit()
+
+
+## main: the song's chart is read; play a stretch of it from its preview point
+func show_song(entry: Dictionary, parsed: Dictionary, course_name: String) -> void:
+	if not visible or not song_mode:
+		return
+	_drop_song()
+	var course: Dictionary = parsed.courses[0]
+	for c in parsed.courses:
+		if c.name == course_name or (course_name == "Ura" and c.name == "Edit"):
+			course = c
+	var t0 := float(entry.get("pv", 0.0)) if entry.get("pv") != null else 0.0
+	var bar := 1
+	for m in course.get("measures", []):
+		if float(m.t) <= t0:
+			bar = int(m.m)
+	_svp = SubViewport.new()
+	_svp.size = Vector2i(int(size.x), int(VIEW_H))
+	_svp.transparent_bg = true
+	_svp.disable_3d = true
+	_svp.gui_disable_input = true
+	_svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_svp)
+	_spl = Player.new()
+	_spl.preview = true
+	_spl.preview_bare = true
+	_spl.preview_drum = true
+	_spl.autoplay = true
+	_spl.position = Vector2(0.0, VIEW_H / 2.0 - Player.LANE_Y)
+	_svp.add_child(_spl)
+	_spl.set_skin(_view)
+	_spl.preview_chart = FileAccess.get_file_as_bytes(Settings.library.path_join(str(entry.get("tja", ""))))  # a preview opens the core on bytes
+	_s_args = [entry, parsed, course_name, bar]
+	_song_name = str(entry.get("title", ""))
+	_song_note = ""
+	_restart_song()
+
+
+func song_failed(why: String) -> void:
+	_drop_song()
+	_song_note = why
+
+
+func _restart_song() -> void:
+	_spl.results = null
+	_spl.setup(_s_args[0], _s_args[1], _s_args[2], null)
+	_spl.start({"from": _s_args[3], "to": 0, "speed": 1.0, "lead": 0.0})
+	if _spl.run == null or _spl.core == null:
+		song_failed("The core would not open this chart")
+		return
+	_spl.preview_step(0.0)  # the run's first tick: the core says where it starts
+	_s_at = _spl.preview_start_s()
+	_spl.preview_step(_s_at)
+	_s_end = _s_at + LOOP_S
+
+
+func _drop_song() -> void:
+	if _spl != null:
+		_spl.stop()
+		_spl.run = null
+	if _svp != null:
+		_svp.queue_free()
+	_svp = null
+	_spl = null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not visible:
+		_drop_song()  # nothing ticks behind the song list
 
 
 func _opened(value: String) -> TaikoSkin:
@@ -115,14 +219,30 @@ func _input(event: InputEvent) -> void:
 		return
 	match event.physical_keycode:
 		KEY_ESCAPE:
-			visible = false
-			done.emit()
-		KEY_UP, KEY_LEFT:
-			sel = ORDER[posmod(ORDER.find(sel) - 1, ORDER.size())]
-			_scroll = 0.0
-		KEY_DOWN, KEY_RIGHT, KEY_TAB:
-			sel = ORDER[posmod(ORDER.find(sel) + 1, ORDER.size())]
-			_scroll = 0.0
+			if _open != "":
+				_close_dropdown()
+			else:
+				visible = false
+				done.emit()
+		KEY_LEFT:
+			if _open == "":
+				sel = ORDER[posmod(ORDER.find(sel) - 1, ORDER.size())]
+		KEY_RIGHT, KEY_TAB:
+			if _open == "":
+				sel = ORDER[posmod(ORDER.find(sel) + 1, ORDER.size())]
+		KEY_UP, KEY_DOWN:
+			if _open != "":
+				var rows := _options(_open)
+				_dd_hi = posmod(_dd_hi + (-1 if event.physical_keycode == KEY_UP else 1), rows.size())
+				_scroll = clampf(_scroll, _dd_hi - 8.0, float(_dd_hi))
+				_hover_opt = rows[_dd_hi][1] if rows[_dd_hi][2] == "opt" else NONE
+				_hover_changed()
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if _open == "":
+				_open_dropdown(sel)
+			elif _dd_hi >= 0:
+				var row: Array = _options(_open)[_dd_hi]
+				_clicked([Rect2(), row[2], row[1]])
 		_:
 			return
 	get_viewport().set_input_as_handled()
@@ -138,7 +258,7 @@ func _gui_input(event: InputEvent) -> void:
 			_hover = "%s:%s" % [h[1], h[2]]
 			if h[1] == "opt":
 				_hover_opt = h[2]
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if h else Control.CURSOR_ARROW
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if h != null and h[1] not in ["box", "drawer"] else Control.CURSOR_ARROW
 		if was != _hover + _hover_opt:
 			_hover_changed()
 	elif event is InputEventMouseButton and event.pressed:
@@ -151,7 +271,33 @@ func _gui_input(event: InputEvent) -> void:
 				var h = _hit_at(event.position)
 				if h != null:
 					_clicked(h)
+				elif _open != "":
+					_close_dropdown()
 		accept_event()
+
+
+## The wheel is this page's only while a dropdown is open (it scrolls the list); else it's the volume's.
+func wheel_used() -> bool:
+	return _open != ""
+
+
+func _open_dropdown(part: String) -> void:
+	sel = part
+	_open = part
+	_scroll = 0.0
+	var rows := _options(part)
+	_dd_hi = -1
+	for k in rows.size():
+		if rows[k][2] == "opt" and rows[k][1] == _current_value(part):
+			_dd_hi = k
+	if _dd_hi > 6:
+		_scroll = _dd_hi - 3
+
+
+func _close_dropdown() -> void:
+	_open = ""
+	_hover_opt = NONE
+	_hover_changed()
 
 
 func _hit_at(pos: Vector2):
@@ -163,18 +309,37 @@ func _hit_at(pos: Vector2):
 
 func _clicked(h: Array) -> void:
 	match h[1]:
-		"part":
-			sel = h[2]
-			_scroll = 0.0
+		"part", "dd", "row":  # a tile, its dropdown button, or its row in the drawer: open (or close) its list
+			if _open == h[2]:
+				_close_dropdown()
+			else:
+				_open_dropdown(h[2])
 		"opt":
-			if sel == "base":
+			var part := _open if _open != "" else sel
+			var before := _current_text(part)
+			if part == "base":
 				base_picked.emit(h[2])
 			else:
-				part_picked.emit(sel, h[2])
+				part_picked.emit(part, h[2])
+			_close_dropdown()
+			var after := _current_text(part)
+			if after != before:  # the drawer comes up and says what changed
+				_changed = {"part": part, "from": before, "to": after}
+				_flash_until = Time.get_ticks_msec() / 1000.0 + FLASH_S
 		"load":
+			_close_dropdown()
 			load_requested.emit(h[2] == "dir")
 		"test":
 			_test_sounds()
+		"src":
+			var want: bool = h[2] == "song"
+			if want != song_mode:
+				song_mode = want
+				if song_mode:
+					_want_song()
+				else:
+					_drop_song()
+					_song_note = ""
 		"back":
 			visible = false
 			done.emit()
@@ -184,7 +349,7 @@ func _clicked(h: Array) -> void:
 func _hover_changed() -> void:
 	var picks: Dictionary = Settings.get_v("skin_parts").duplicate()
 	var base := base_value
-	if _hover_opt != NONE:
+	if _hover_opt != NONE and _open != "":  # a choice hovered in the open dropdown (sel is that part)
 		if sel == "base":
 			base = _hover_opt
 		elif _hover_opt == "":
@@ -194,6 +359,8 @@ func _hover_changed() -> void:
 		if sel == "sounds":
 			_hear(_hover_opt if _hover_opt != "" else base_value, "d")
 	_view = _compose(base, picks)
+	if _spl:
+		_spl.set_skin(_view)
 
 
 # ---------- sounds ----------
@@ -221,11 +388,6 @@ func _test_sounds() -> void:
 
 # ---------- drawing ----------
 
-func _process(_delta: float) -> void:
-	if visible and Settings.render_due:
-		queue_redraw()
-
-
 func _draw() -> void:
 	if _view == null:
 		return
@@ -233,11 +395,16 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, W, size.y), Palette.PRINT_INK)
 	_hits.clear()
 	UI.text(self, "SKINS", Vector2(40, 40), UI.LABEL, Color(Palette.PRINT_PAPER, 0.8), UI.CAPS)
-	UI.text(self, "Click a part of the lane, or pick one below. Hover a choice to preview it.", Vector2(40, 64), UI.SMALL, Color(Palette.PRINT_GREY, 0.85))
+	UI.text(self, "Pick a skin for each part below. Hover a choice to try it on the lane.", Vector2(40, 64), UI.SMALL, Color(Palette.PRINT_GREY, 0.85))
 	_back_chip(W)
 	_draw_lane(W)
-	_draw_parts_list()
-	_draw_options(W)
+	_draw_source(W)
+	for i in TILES.size():
+		_draw_tile(TILES[i], _tile_rect(i, W))
+	_draw_base_row(W)
+	_draw_drawer(W)
+	if _open != "":
+		_draw_dropdown(W)
 
 
 ## an interactive chip: paper on the ink wall, ink text; hover lights it up
@@ -254,49 +421,23 @@ func _back_chip(W: float) -> void:
 	_hits.append([r, "back", ""])
 
 
-func _part_rect(part: String, W: float) -> Rect2:
-	match part:
-		"drum": return Rect2(Player.DRUM_X - 78, Y - 72, 156, 144)
-		"effects": return Rect2(Player.JUDGE_X - 64, Y - 128, 128, 74)
-		"notes": return Rect2(Player.JUDGE_X + 66, Y - 52, W - Player.JUDGE_X - 100, 104)
-		"lane": return Rect2(0, Y - Player.LANE_H / 2.0 - 6, W, Player.LANE_H + 12)
-	return Rect2()  # "sounds" has no region on the lane: its pinned label is its hit zone
-
-
-## the parts-diagram feedback on the lane itself: a thin ink outline with a paper halo under it,
-## so it reads on any skin's lane band (dark or light); a touch heavier when the part is the
-## selection. Two polylines a frame at most, and only for the hovered or selected part.
-func _part_outline(part: String, _W: float) -> void:
-	var on: bool = sel == part
-	if not on and _hover != "part:" + part:
-		return
-	var pts := UI.cut_panel_pts(_part_rect(part, _W))
-	UI.outline(self, pts, Color(Palette.PRINT_STOCK, 0.9), 3.0 if on else 2.4)
-	UI.outline(self, pts, Color(Palette.PRINT_INK, 0.95 if on else 0.6), 1.8 if on else 1.2)
-
-
-## one pinned label of the parts diagram: small capitals, a leader line from the label's edge to
-## a dot on the part itself (dot = ZERO for a part with nothing drawn: no line)
-func _diagram_label(part: String, tp: Vector2, dot: Vector2) -> void:
-	var ink := Palette.PRINT_INK
-	var label: String = SHORT[part]
-	var on := sel == part
-	var hov := _hover == "part:" + part
-	var tw := UI.tw(label, UI.LABEL, UI.CAPS)
-	if dot != Vector2.ZERO:
-		var start := Vector2(tp.x + tw / 2.0, tp.y + (8.0 if dot.y > tp.y else -14.0))
-		draw_line(start, dot, Color(ink, 0.5 if on or hov else 0.28), 1.2, true)
-		draw_circle(dot, 4.2, Palette.PRINT_STOCK)  # a paper halo: the dot reads on the dark lane too
-		draw_circle(dot, 2.6, Color(ink, 0.9))
-	var r := Rect2(tp.x - 10.0, tp.y - 14.0, tw + 20.0, 22.0)
-	if on:
-		UI.fill(self, UI.cut_panel_pts(r), ink)
-		UI.text(self, label, tp, UI.LABEL, Palette.PRINT_STOCK, UI.CAPS)
-	else:
-		if hov:
-			UI.outline(self, UI.cut_panel_pts(r), Color(ink, 0.65))
-		UI.text(self, label, tp, UI.LABEL, Color(ink, 0.95 if hov else 0.62), UI.CAPS)
-	_hits.append([r, "part", part])
+## DEMO | THIS SONG over the lane's right end: what the lane plays. The song's name, or why it isn't
+## playing, beside it.
+func _draw_source(W: float) -> void:
+	var x := W - 420.0
+	var y := 22.0
+	for spec in [["demo", "DEMO", 100.0], ["song", "THIS SONG", 130.0]]:
+		var r := Rect2(x, y, spec[2], 34.0)
+		var on: bool = (spec[0] == "song") == song_mode
+		var hov: bool = _hover == "src:" + spec[0]
+		var pts := UI.cut_panel_pts(r)
+		UI.fill(self, pts, Palette.PRINT_STOCK if on else Color(Palette.PRINT_STOCK, 0.2 if hov else 0.08))
+		UI.text(self, spec[1], Vector2(r.position.x + r.size.x / 2.0, y + 22.0), UI.LABEL, Palette.PRINT_INK if on else Palette.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		_hits.append([r, "src", spec[0]])
+		x += spec[2] + 6.0
+	var note := _song_note if _song_note != "" else (_song_name if song_mode else "")
+	if note != "":
+		UI.text(self, UI.fit(note, 300.0, UI.SMALL), Vector2(W - 420.0 - 14.0, y + 22.0), UI.SMALL, Color(Palette.PRINT_GREY, 0.95), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func _draw_lane(W: float) -> void:
@@ -306,18 +447,17 @@ func _draw_lane(W: float) -> void:
 	var T := fposmod(now_s, CYCLE)
 	_demo_hits(T, now_s, now_ms)
 	var top := Y - Player.LANE_H / 2.0
-	var foot := Y + Player.LANE_H / 2.0
 	# the bench: paper across the wall, its top edge on the shared slant, its shadow under it
 	var pts := UI.slab_pts(0.0, PAPER_TOP, W, PAPER_FOOT, UI.SLANT * (PAPER_FOOT - PAPER_TOP))
 	UI.fill(self, UI.moved(pts, UI.POSTER_SHADOW), Color(0, 0, 0, 0.5))
 	UI.fill(self, pts, Palette.PRINT_STOCK)
-	# printed dots bleeding from the sheet's cut corner, fading along the top edge: the band's
-	# left edge lies on the sheet's own slanted cut. Constant shape = one baked texture, one
-	# textured polygon a frame (the ink band below is the same: one baked screen + one fill).
 	var lean := UI.SLANT * (PAPER_FOOT - PAPER_TOP)
-	UI.halftone_in(self, UI.slant_pts(lean, lean + 280.0, PAPER_TOP, PAPER_TOP + 48.0), 10.0, 4.5,
+	UI.halftone_in(self, UI.slant_pts(lean, lean + 280.0, PAPER_TOP, PAPER_TOP + 40.0), 10.0, 4.5,
 		Vector3(0.9 + 0.0032 * lean + 0.004 * PAPER_TOP, -0.0032, -0.004), Color(Palette.PRINT_INK, 0.9))
-	UI.text(self, "SKIN", Vector2(92.0, 410.0), 28, Palette.PRINT_INK, UI.BOLD)
+	if _spl != null:  # the selected song, in its strip
+		draw_texture(_svp.get_texture(), Vector2(0.0, Y - VIEW_H / 2.0))
+		UI.ink_band(self, Rect2(0.0, PAPER_FOOT - 20.0, W, 20.0), Palette.PRINT_INK)
+		return
 	if not v.lane(self, W, Y, false):
 		Look.lane(self, W, Y, false)
 	if not v.target(self, Player.JUDGE_X, Y, false):
@@ -350,18 +490,7 @@ func _draw_lane(W: float) -> void:
 			Look.burst(self, Y, _judge, now_ms)
 		if Settings.get_v("fx_judge") and not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
 			Look.judge(self, Y, _judge, now_ms, font, cjk)
-	# the clickable parts: the regions over the drawing (outlined when hovered or selected),
-	# then the labels pinned beside them
-	for part in ["lane", "notes", "effects", "drum"]:  # later = on top when they overlap
-		_hits.append([_part_rect(part, W), "part", part])
-		_part_outline(part, W)
-	_diagram_label("drum", Vector2(Player.DRUM_X - 108.0, top - 22.0), Vector2(Player.DRUM_X - 33.0, Y - 38.0))
-	_diagram_label("effects", Vector2(Player.JUDGE_X + 88.0, top - 22.0), Vector2(Player.JUDGE_X, Y - 56.0))
-	_diagram_label("lane", Vector2(Player.DRUM_X + 176.0, foot + 44.0), Vector2(Player.DRUM_X + 140.0, foot + 6.0))
-	_diagram_label("notes", Vector2(W * 0.5, foot + 44.0), Vector2(W * 0.5 - 34.0, foot + 6.0))
-	_diagram_label("sounds", Vector2(W - 262.0, foot + 44.0), Vector2.ZERO)
-	# the ink band along the sheet's foot
-	UI.ink_band(self, Rect2(0.0, PAPER_FOOT - 24.0, W, 24.0), Palette.PRINT_INK)
+	UI.ink_band(self, Rect2(0.0, PAPER_FOOT - 20.0, W, 20.0), Palette.PRINT_INK)
 
 
 ## the demo plays itself: each note that reaches the judge mark is "hit" on alternating hands
@@ -378,7 +507,7 @@ func _demo_hits(T: float, now_s: float, now_ms: int) -> void:
 			_hand += 1
 			_pads[("R" if _hand % 2 == 0 else "L") + color] = now_ms
 			_judge = {"grade": "good", "slip": false, "at": now_ms, "big": kind == "D" or kind == "K", "kind": kind}
-			if sel == "sounds" and _hover_opt == NONE:
+			if _open == "sounds" and _hover_opt == NONE:
 				_hear(_sound_value(), "bigd" if kind == "D" else "bigk" if kind == "K" else color)
 
 
@@ -393,64 +522,246 @@ func _row(r: Rect2, on: bool, hov: bool) -> void:
 		UI.fill(self, pts, Color(Palette.PRINT_STOCK, 0.1))
 
 
-func _draw_parts_list() -> void:
-	var x := 40.0
-	var y := 512.0
-	var w := 360.0
-	UI.text(self, "PARTS", Vector2(x, y - 12.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+# ---------- the part tiles ----------
+
+func _tile_rect(i: int, W: float) -> Rect2:
+	var gap := 16.0
+	var w := (W - 80.0 - gap * (TILES.size() - 1)) / TILES.size()
+	return Rect2(40.0 + i * (w + gap), TILES_Y, w, TILE_H)
+
+
+## One part: its name, the part drawn on its own (with the skin hovered in its dropdown, if any),
+## and the dropdown button with the skin it wears now.
+func _draw_tile(part: String, r: Rect2) -> void:
+	var paper := Palette.PRINT_PAPER
+	var on: bool = sel == part or _open == part
+	var hov: bool = _hover == "part:" + part or _hover == "dd:" + part
+	var mixed := _is_mixed(part)
+	var pts := UI.cut_panel_pts(r)
+	UI.fill(self, pts, Color(paper, 0.07 if hov else 0.04))
+	UI.outline(self, pts, Color(paper, 0.6 if on else (0.3 if hov else 0.14)), 1.5 if on else 1.0)
+	UI.text(self, SHORT[part], r.position + Vector2(16.0, 24.0), UI.LABEL, paper if on else Color(paper, 0.8), UI.CAPS)
+	if mixed:  # not the base skin's: a mark beside the name
+		draw_circle(r.position + Vector2(24.0 + UI.tw(SHORT[part], UI.LABEL, UI.CAPS), 19.0), 3.0, Palette.accent)
+	var area := Rect2(r.position.x + 8.0, r.position.y + 34.0, r.size.x - 16.0, r.size.y - 34.0 - 52.0)
+	_tile_preview(part, area)
+	# the dropdown button
+	var b := Rect2(r.position.x + 12.0, r.end.y - 46.0, r.size.x - 24.0, 34.0)
+	var bh: bool = _hover == "dd:" + part or _open == part
+	var bp := UI.cut_panel_pts(b)
+	UI.fill(self, bp, Palette.PRINT_STOCK if bh else Color(Palette.PRINT_STOCK, 0.16))
+	var label := _current_text(part)
+	if label == "Same as base":
+		label = "Same as base (%s)" % _label_of(base_value)
+	var tcol := Palette.PRINT_INK if bh else paper
+	UI.text(self, UI.fit(label, b.size.x - 44.0, UI.SMALL), Vector2(b.position.x + 12.0, b.position.y + 22.0), UI.SMALL, tcol)
+	UI.icon(self, "chevron", Vector2(b.end.x - 18.0, b.position.y + 17.0), 11.0, tcol)
+	_hits.append([r, "part", part])
+	_hits.append([b, "dd", part])
+
+
+## the part wears a skin of its own (not the base skin's)
+func _is_mixed(part: String) -> bool:
+	var v: String = str(Settings.get_v("skin_parts").get(part, ""))
+	return part != "base" and v != "" and v != base_value
+
+
+## the skin a tile shows: its part's dropdown hovered choice tried on, else the current mix
+func _tile_skin(part: String) -> TaikoSkin:
+	return _view
+
+
+## Draws `part` alone in `area`. Skins draw at the play screen's own places, so each piece is
+## drawn through a transform that brings its spot (judge mark, drum...) into the tile, scaled.
+func _tile_preview(part: String, area: Rect2) -> void:
+	var v := _tile_skin(part)
+	var now_ms := Time.get_ticks_msec()
+	var c := area.get_center()
+	match part:
+		"lane":
+			var s := 0.42
+			draw_set_transform(Vector2(area.position.x, c.y) - Vector2(0.0, Y) * s, 0.0, Vector2(s, s))
+			var w := area.size.x / s
+			if not v.lane(self, w, Y, false):
+				Look.lane(self, w, Y, false)
+			if not v.bar_left(self, Y):
+				Look.bar_left(self, Y)
+			if not v.target(self, Player.JUDGE_X, Y, false):
+				Look.target(self, Y)
+		"notes":
+			var s := 0.5
+			var row := c.y - 22.0
+			draw_set_transform(Vector2(area.position.x, row) - Vector2(0.0, Y) * s, 0.0, Vector2(s, s))
+			var top := Y - Player.LANE_H / 2.0
+			if not v.barline(self, 10.0 / s, top + 20.0, Player.LANE_H - 40.0):
+				Look.barline(self, 10.0 / s, Y)
+			var xs := [[34.0, "d"], [74.0, "k"], [124.0, "D"], [area.size.x - 36.0, "K"]]
+			for n in xs:
+				if not v.note(self, Vector2(n[0] / s, Y), n[1], 0):
+					Look.note(self, Vector2(n[0] / s, Y), n[1])
+			draw_set_transform(Vector2(area.position.x, row + 50.0) - Vector2(0.0, Y) * s, 0.0, Vector2(s, s))
+			if not v.roll(self, 34.0 / s, (area.size.x - 30.0) / s, Y, "roll", 0):
+				Look.roll(self, 34.0 / s, (area.size.x - 30.0) / s, Y, "roll")
+		"drum":
+			var s := 0.62
+			draw_set_transform(c - Vector2(Player.DRUM_X, Y) * s, 0.0, Vector2(s, s))
+			if not v.drum(self, Y, _pads, now_ms):
+				Look.drum(self, Y, _pads, now_ms, Settings.get_v("fx_rings"))
+		"effects":
+			var s := 0.62
+			draw_set_transform(c - Vector2(Player.JUDGE_X, Y) * s, 0.0, Vector2(s, s))
+			if not v.target(self, Player.JUDGE_X, Y, false):
+				Look.target(self, Y)
+			if _judge:
+				v.explosion(self, Player.JUDGE_X, Y, _judge, now_ms)
+				if v.kind_of("effects") != "argon":
+					Look.burst(self, Y, _judge, now_ms)
+				if not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
+					Look.judge(self, Y, _judge, now_ms, font, cjk)
+		"sounds":
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			var tr := Rect2(c.x - 70.0, c.y - 30.0, 140.0, 38.0)
+			_chip(tr, "TEST", _hover == "test:")
+			UI.icon(self, "play", Vector2(tr.end.x - 26.0, tr.position.y + 19.0), 12.0, Palette.PRINT_INK if _hover == "test:" else Palette.PRINT_PAPER)
+			_hits.append([tr, "test", ""])
+			UI.text(self, "don · ka · big don · big ka", Vector2(c.x, c.y + 32.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+# ---------- base skin, dropdowns ----------
+
+func _options(part: String) -> Array:
+	var rows: Array = []  # [label, value, kind]
+	if part != "base":
+		rows.append(["Same as base skin (%s)" % _label_of(base_value), "", "opt"])
+	for e in TaikoSkin.available():
+		rows.append([e[0], e[1], "opt"])
+	rows.append(["Load skin file…", "file", "load"])
+	rows.append(["Load skin folder…", "dir", "load"])
+	return rows
+
+
+func _draw_base_row(W: float) -> void:
+	var paper := Palette.PRINT_PAPER
+	UI.text(self, "BASE SKIN", Vector2(40.0, BASE_Y + 22.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+	var b := Rect2(140.0, BASE_Y, 300.0, 34.0)
+	var bh: bool = _hover == "dd:base" or _open == "base"
+	UI.fill(self, UI.cut_panel_pts(b), Palette.PRINT_STOCK if bh else Color(Palette.PRINT_STOCK, 0.16))
+	var tcol := Palette.PRINT_INK if bh else paper
+	UI.text(self, UI.fit(_label_of(base_value), b.size.x - 44.0, UI.SMALL), Vector2(b.position.x + 12.0, b.position.y + 22.0), UI.SMALL, tcol)
+	UI.icon(self, "chevron", Vector2(b.end.x - 18.0, b.position.y + 17.0), 11.0, tcol)
+	_hits.append([b, "dd", "base"])
+	UI.text(self, "Every part not set to its own skin above comes from this one.", Vector2(462.0, BASE_Y + 22.0), UI.SMALL, Color(Palette.PRINT_GREY, 0.85))
+	var lx := W - 40.0
+	for spec in [["dir", "LOAD FOLDER"], ["file", "LOAD SKIN FILE"]]:
+		var w := UI.tw(spec[1], UI.SMALL, UI.CAPS) + 44.0
+		lx -= w
+		var r := Rect2(lx, BASE_Y - 2.0, w, 38.0)
+		_chip(r, spec[1], _hover == "load:" + spec[0])
+		_hits.append([r, "load", spec[0]])
+		lx -= 12.0
+
+
+## the open dropdown: a list under its button (over it when there is no room below), drawn last
+func _draw_dropdown(W: float) -> void:
+	var b: Rect2
+	if _open == "base":
+		b = Rect2(140.0, BASE_Y, 300.0, 34.0)
+	else:
+		var r := _tile_rect(TILES.find(_open), W)
+		b = Rect2(r.position.x + 12.0, r.end.y - 46.0, r.size.x - 24.0, 34.0)
+	var rows := _options(_open)
+	var w := maxf(b.size.x, 340.0)
+	# under its button, so the tile stays in sight while choices are tried; it scrolls if it can't
+	# all fit, and only opens upward when fewer than 4 rows fit below
+	var y := b.end.y + 4.0
+	var below := int((size.y - 8.0 - y - 12.0) / ROW_H)
+	var fit := mini(rows.size(), mini(9, below))
+	if below < 4:
+		fit = mini(rows.size(), 9)
+		y = b.position.y - 4.0 - (fit * ROW_H + 12.0)
+	_scroll = clampf(_scroll, 0.0, maxf(0.0, rows.size() - fit))
+	var h := fit * ROW_H + 12.0
+	var x := minf(b.position.x, W - 40.0 - w)
+	var box := Rect2(x, y, w, h)
+	UI.fill(self, UI.moved(UI.cut_panel_pts(box), Vector2(6.0, 6.0)), Color(0, 0, 0, 0.5))
+	UI.fill(self, UI.cut_panel_pts(box), Palette.PRINT_INK)
+	UI.outline(self, UI.cut_panel_pts(box), Color(Palette.PRINT_PAPER, 0.5))
+	_hits.append([box, "box", ""])  # a click on the box's edge doesn't close it
+	var cur := _current_value(_open)
+	for k in range(int(_scroll), int(_scroll) + fit):
+		var row: Array = rows[k]
+		var rr := Rect2(x + 6.0, y + 6.0 + (k - int(_scroll)) * ROW_H, w - 12.0, ROW_H - 2.0)
+		var is_cur: bool = row[2] == "opt" and row[1] == cur
+		var hov: bool = _hover == "%s:%s" % [row[2], row[1]] or k == _dd_hi
+		_row(rr, is_cur, hov)
+		var tcol := Palette.PRINT_INK if is_cur else (Color(Palette.PRINT_GREY, 0.9) if row[2] == "load" else Color(Palette.PRINT_PAPER, 0.95 if hov else 0.75))
+		UI.text(self, UI.fit(row[0], w - 60.0, UI.SMALL), Vector2(rr.position.x + 12.0, rr.position.y + 19.0), UI.SMALL, tcol)
+		if is_cur:
+			UI.icon(self, "check", Vector2(rr.end.x - 22.0, rr.position.y + 13.0), 12.0, Palette.PRINT_INK)
+		_hits.append([rr, row[2], row[1]])
+	if int(_scroll) + fit < rows.size():  # more under: a small down arrow on the box's foot (the wheel scrolls)
+		var ac := Vector2(box.get_center().x, box.end.y - 4.0)
+		draw_polyline(PackedVector2Array([ac + Vector2(-6.0, -3.0), ac, ac + Vector2(6.0, -3.0)]), Color(Palette.PRINT_PAPER, 0.8), 1.5, true)
+
+
+# ---------- the drawer ----------
+
+## Every part and the skin it wears, in a drawer at the bottom edge: hidden (a tab shows where it
+## is), up while the pointer is at the bottom or on it, and for FLASH_S after a pick, with the
+## changed part lit and "from -> to". A click on a row opens that part's dropdown.
+func _draw_drawer(W: float) -> void:
+	var H := size.y
+	var top := H - DRAWER_H * _drawer
+	var paper := Palette.PRINT_PAPER
+	# the tab, always there, riding on the drawer's top edge
+	var tab := Rect2(W / 2.0 - 90.0, top - 26.0, 180.0, 26.0)
+	UI.fill(self, UI.slab_pts(tab.position.x, tab.position.y, tab.end.x, tab.end.y + 1.0, 8.0), Color(Palette.PRINT_STOCK, 0.9 if _drawer > 0.5 else 0.25))
+	UI.text(self, "ALL PARTS", tab.get_center() + Vector2(-8.0, 5.0), UI.LABEL, Palette.PRINT_INK if _drawer > 0.5 else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	var cc := tab.get_center() + Vector2(52.0, 0.0)  # an up arrow: the drawer comes up from here
+	var ac: Color = Palette.PRINT_INK if _drawer > 0.5 else paper
+	draw_polyline(PackedVector2Array([cc + Vector2(-5.0, 2.5), cc + Vector2(0.0, -2.5), cc + Vector2(5.0, 2.5)]), ac, 1.5, true)
+	_hits.append([tab, "drawer", ""])
+	if _drawer <= 0.01:
+		return
+	var r := Rect2(0.0, top, W, DRAWER_H)
+	draw_rect(r, Palette.PRINT_STOCK)
+	draw_rect(Rect2(0.0, top, W, 3.0), Color(Palette.PRINT_INK, 0.6))
+	_hits.append([r, "drawer", ""])
+	var ink := Palette.PRINT_INK
+	var now := Time.get_ticks_msec() / 1000.0
+	UI.text(self, "ALL PARTS", Vector2(40.0, top + 30.0), UI.LABEL, Color(ink, 0.7), UI.CAPS)
+	if not _changed.is_empty() and now < _flash_until + 0.5:
+		UI.text(self, "%s:  %s  →  %s" % [INFO[_changed.part][0].to_upper(), _changed.from, _changed.to], Vector2(W - 40.0, top + 30.0), UI.LABEL, ink, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	var y := top + 46.0
 	for id in ORDER:
-		var r := Rect2(x, y, w, ROW_H - 2.0)
-		var on: bool = sel == id
-		var hov: bool = _hover == "part:" + id
-		_row(r, on, hov)
-		var mixed: bool = id != "base" and Settings.get_v("skin_parts").has(id)
-		UI.text(self, UI.fit(INFO[id][0], 200.0, UI.SMALL), Vector2(x + 14.0, y + 19.0), UI.SMALL,
-			Palette.PRINT_INK if on else Color(Palette.PRINT_PAPER, 0.9 if hov else 0.75))
-		UI.text(self, UI.fit(_current_text(id), 136.0, UI.LABEL, UI.CAPS), Vector2(x + w - 14.0, y + 19.0), UI.LABEL,
-			Color(Palette.PRINT_INK, 0.7) if on else (Palette.PRINT_PAPER if mixed else Color(Palette.PRINT_GREY, 0.8)),
-			UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-		_hits.append([r, "part", id])
+		var rr := Rect2(40.0, y, W - 80.0, ROW_H - 2.0)
+		var lit: bool = not _changed.is_empty() and _changed.part == id and now < _flash_until + 0.5
+		var hov: bool = _hover == "row:" + id
+		if lit or hov:
+			UI.fill(self, UI.cut_panel_pts(rr), Color(ink, 0.9 if lit else 0.08))
+		var col := Palette.PRINT_STOCK if lit else ink
+		UI.text(self, INFO[id][0], Vector2(rr.position.x + 14.0, y + 19.0), UI.SMALL, col)
+		var mixed := _is_mixed(id)
+		UI.text(self, _current_text(id), Vector2(rr.end.x - 14.0, y + 19.0), UI.SMALL, col if mixed or lit or id == "base" else Color(ink, 0.55), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		_hits.append([rr, "row", id])
 		y += ROW_H
 
 
-func _draw_options(W: float) -> void:
-	var x := 440.0
-	var y := 512.0
-	var w := 380.0
-	UI.text(self, INFO[sel][0].to_upper(), Vector2(x, y - 12.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
-	var rows: Array = []  # [label, value, kind]
-	if sel != "base":
-		rows.append(["Same as base skin", "", "opt"])
-	for e in TaikoSkin.available():
-		rows.append([e[0], e[1], "opt"])
-	if sel == "base":
-		rows.append(["Load skin file…", "file", "load"])
-		rows.append(["Load skin folder…", "dir", "load"])
-	var visible_rows := int((size.y - y - 16.0) / ROW_H)
-	_scroll = clampf(_scroll, 0.0, maxf(0.0, rows.size() - visible_rows))
-	var cur := _current_value(sel)
-	for i in range(int(_scroll), mini(rows.size(), int(_scroll) + visible_rows)):
-		var row: Array = rows[i]
-		var r := Rect2(x, y + (i - int(_scroll)) * ROW_H, w, ROW_H - 2.0)
-		var is_cur: bool = row[2] == "opt" and row[1] == cur
-		var hov: bool = _hover == "%s:%s" % [row[2], row[1]]
-		_row(r, is_cur, hov)
-		var tcol := Palette.PRINT_INK if is_cur else (Color(Palette.PRINT_GREY, 0.9) if row[2] == "load" else Color(Palette.PRINT_PAPER, 0.9 if hov else 0.7))
-		UI.text(self, UI.fit(row[0], w - 60.0, UI.SMALL), Vector2(x + 14.0, r.position.y + 19.0), UI.SMALL, tcol)
-		if is_cur:
-			UI.icon(self, "check", Vector2(r.end.x - 26.0, r.position.y + 13.0), 12.0, Palette.PRINT_INK)
-		_hits.append([r, row[2], row[1]])
-	if rows.size() > visible_rows:
-		UI.text(self, "WHEEL: MORE", Vector2(x, y + visible_rows * ROW_H + 12.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
-	# what the part covers, and the sounds test
-	var ix := x + w + 40.0
-	var dw := W - ix - 40.0
-	UI.text(self, INFO[sel][0], Vector2(ix, y + 16.0), UI.SMALL, Palette.PRINT_PAPER)
-	var lines := UI.wrap(INFO[sel][1], dw, UI.SMALL)
-	for i in lines.size():
-		UI.text(self, lines[i], Vector2(ix, y + 42.0 + i * 20.0), UI.SMALL, Color(Palette.PRINT_GREY, 0.95))
-	if sel == "sounds":
-		var tr := Rect2(ix, y + 130.0, 190.0, 38.0)
-		_chip(tr, "TEST SOUNDS", _hover == "test:")
-		_hits.append([tr, "test", ""])
-		UI.text(self, "The demo plays hit sounds while this part is open.", Vector2(ix, y + 196.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.8))
+func _process(delta: float) -> void:
+	if not visible:
+		return
+	if _spl != null and _spl.run != null:
+		_s_at += delta
+		if _s_at > _s_end or _spl.results != null:
+			_restart_song()
+		else:
+			_spl.preview_step(_s_at)
+	var m := get_local_mouse_position()
+	var now := Time.get_ticks_msec() / 1000.0
+	var up: bool = now < _flash_until or m.y > size.y - 28.0 or (_drawer > 0.5 and m.y > size.y - DRAWER_H - 28.0)
+	if _open != "":
+		up = false  # a dropdown open: the drawer stays out of its way
+	_drawer = move_toward(_drawer, 1.0 if up else 0.0, delta / 0.18)
+	if Settings.render_due:
+		queue_redraw()
