@@ -551,8 +551,11 @@ func _skin_song() -> void:
 		skin_page.song_failed("This chart shows in the demo only (a chart made in the maker)")
 		return
 	var path := Settings.library.path_join(str(entry.tja))
+	var audio_path := Settings.library.path_join(str(entry.get("audio", ""))) if str(entry.get("audio", "")) != "" else ""
 	var box: Array = []
-	var task := WorkerThreadPool.add_task(func(): box.append(Tja.parse(Tja.read_file(path))))
+	var task := WorkerThreadPool.add_task(func():
+		box.append(Tja.parse(Tja.read_file(path)))
+		box.append(Browser.load_audio(audio_path) if audio_path != "" else null))
 	while not WorkerThreadPool.is_task_completed(task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
@@ -560,7 +563,7 @@ func _skin_song() -> void:
 	if parsed.get("courses", []).is_empty():
 		skin_page.song_failed("Could not read this song's chart")
 		return
-	skin_page.show_song(entry, parsed, browser.course)
+	skin_page.show_song(entry, parsed, browser.course, box[1])
 
 
 ## Whether the screen under the pointer leaves the mouse wheel alone, so a turn sets the volume
@@ -590,6 +593,7 @@ func _open_skin_page() -> void:
 			_set_settings(false)
 		browser.visible = false
 		skin_page.base_value = skin_value
+		skin_page.song_title = str(browser.selected_song().get("title", ""))
 		skin_page.open(), _swipe_colors(browser.current_cover()), Vector2.UP)
 
 

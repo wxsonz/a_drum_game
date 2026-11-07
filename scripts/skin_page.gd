@@ -20,7 +20,8 @@ const TILES_Y := 346.0  ## the part tiles
 const TILE_H := 214.0
 const BASE_Y := 590.0  ## the base skin row
 const DRAWER_H := 236.0
-const FLASH_S := 2.6  ## how long the drawer stays up after a pick
+const TOAST_S := 2.4  ## how long the bar saying what changed stays up
+const SLIDE_S := 0.22  ## the drawer's and the bar's slide
 const VIEW_H := 236.0  ## the song lane's strip (a SubViewport), centred on Y
 const LOOP_S := 20.0  ## the song lane plays this long from the song's preview point, then again
 const CYCLE := 5.0  ## s, the demo pattern
@@ -61,8 +62,9 @@ var _click := AudioStreamPlayer.new()
 var _open := ""  ## the part whose dropdown is open ("" none)
 var _dd_hi := -1  ## the dropdown row the keys are on
 var _drawer := 0.0  ## 0 hidden .. 1 up (eased)
-var _changed := {}  ## the last pick: {part, from, to, at}
-var _flash_until := 0.0
+var _drawer_p := 0.0  ## the drawer's progress, linear; _drawer is it eased
+var _toast := ""  ## the last pick, as the bar from the bottom says it
+var _toast_at := -100.0
 var song_mode := false  ## the lane plays the selected song (else the demo pattern)
 var _song_note := ""  ## what the song lane is doing, when it isn't playing: loading, or why not
 var _song_name := ""
@@ -71,6 +73,12 @@ var _spl: Player
 var _s_args: Array = []  ## [entry, parsed, course name, bar] to start it again
 var _s_at := 0.0
 var _s_end := 0.0
+var song_title := ""  ## the song selected in the list (main sets it when the page opens)
+var _audio := AudioStreamPlayer.new()  ## the song, playing under its lane
+var _clock := SongClock.new()  ## the heard time of _audio, smooth (the lane follows it, as in play)
+var _s_t0 := 0.0  ## where the loop starts (a bar's start), audio seconds
+var _paused := false
+var _hold_t := 0.0
 
 
 func _ready() -> void:
@@ -82,6 +90,8 @@ func _ready() -> void:
 	vp.size_changed.connect(func(): size = vp.get_visible_rect().size)
 	_click.bus = "Drum"
 	add_child(_click)
+	_audio.bus = "Song"
+	add_child(_audio)
 
 
 func open() -> void:
@@ -110,7 +120,7 @@ func _want_song() -> void:
 
 
 ## main: the song's chart is read; play a stretch of it from its preview point
-func show_song(entry: Dictionary, parsed: Dictionary, course_name: String) -> void:
+func show_song(entry: Dictionary, parsed: Dictionary, course_name: String, audio: AudioStream = null) -> void:
 	if not visible or not song_mode:
 		return
 	_drop_song()
@@ -120,9 +130,13 @@ func show_song(entry: Dictionary, parsed: Dictionary, course_name: String) -> vo
 			course = c
 	var t0 := float(entry.get("pv", 0.0)) if entry.get("pv") != null else 0.0
 	var bar := 1
+	_s_t0 = 0.0
 	for m in course.get("measures", []):
 		if float(m.t) <= t0:
 			bar = int(m.m)
+			_s_t0 = float(m.t)  # the loop starts on the bar: the audio and the run start together
+	_audio.stream = audio
+	_paused = false
 	_svp = SubViewport.new()
 	_svp.size = Vector2i(int(size.x), int(VIEW_H))
 	_svp.transparent_bg = true
@@ -161,9 +175,14 @@ func _restart_song() -> void:
 	_s_at = _spl.preview_start_s()
 	_spl.preview_step(_s_at)
 	_s_end = _s_at + LOOP_S
+	if _audio.stream != null and not _paused:
+		_clock.stop()
+		_clock.start(_audio, _s_at)
 
 
 func _drop_song() -> void:
+	_clock.stop()
+	_audio.stop()
 	if _spl != null:
 		_spl.stop()
 		_spl.run = null
@@ -323,14 +342,23 @@ func _clicked(h: Array) -> void:
 				part_picked.emit(part, h[2])
 			_close_dropdown()
 			var after := _current_text(part)
-			if after != before:  # the drawer comes up and says what changed
-				_changed = {"part": part, "from": before, "to": after}
-				_flash_until = Time.get_ticks_msec() / 1000.0 + FLASH_S
+			if after != before:  # a bar comes up from the bottom and says what changed
+				_toast = "%s    %s  →  %s" % [INFO[part][0].to_upper(), before, after]
+				_toast_at = Time.get_ticks_msec() / 1000.0
 		"load":
 			_close_dropdown()
 			load_requested.emit(h[2] == "dir")
 		"test":
 			_test_sounds()
+		"pause":
+			if _spl == null or _audio.stream == null:
+				return
+			_paused = not _paused
+			if _paused:
+				_hold_t = _s_at
+				_clock.stop()
+			else:
+				_clock.start(_audio, _hold_t)
 		"src":
 			var want: bool = h[2] == "song"
 			if want != song_mode:
@@ -403,13 +431,19 @@ func _draw() -> void:
 		_draw_tile(TILES[i], _tile_rect(i, W))
 	_draw_base_row(W)
 	_draw_drawer(W)
+	_draw_toast(W)
 	if _open != "":
 		_draw_dropdown(W)
 
 
+## a plain rectangle as a polygon (the page's shapes are square for now: its own look comes later)
+func _box(r: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
+
 ## an interactive chip: paper on the ink wall, ink text; hover lights it up
 func _chip(r: Rect2, label: String, hot: bool) -> void:
-	var pts := UI.cut_panel_pts(r)
+	var pts := _box(r)
 	UI.fill(self, pts, Palette.PRINT_STOCK if hot else Color(Palette.PRINT_STOCK, 0.22))
 	UI.outline(self, pts, Color(Palette.PRINT_PAPER, 0.55 if hot else 0.3))
 	UI.text(self, label, Vector2(r.position.x + 22.0, r.position.y + 25.0), UI.SMALL, Palette.PRINT_INK if hot else Palette.PRINT_PAPER, UI.CAPS)
@@ -421,23 +455,53 @@ func _back_chip(W: float) -> void:
 	_hits.append([r, "back", ""])
 
 
-## DEMO | THIS SONG over the lane's right end: what the lane plays. The song's name, or why it isn't
-## playing, beside it.
+## What the lane plays, at the top right: DEMO, or the song selected in the list as a playback strip
+## like the list's own (level bars, title, time, pause), which plays the song under the lane.
 func _draw_source(W: float) -> void:
-	var x := W - 420.0
-	var y := 22.0
-	for spec in [["demo", "DEMO", 100.0], ["song", "THIS SONG", 130.0]]:
-		var r := Rect2(x, y, spec[2], 34.0)
-		var on: bool = (spec[0] == "song") == song_mode
-		var hov: bool = _hover == "src:" + spec[0]
-		var pts := UI.cut_panel_pts(r)
-		UI.fill(self, pts, Palette.PRINT_STOCK if on else Color(Palette.PRINT_STOCK, 0.2 if hov else 0.08))
-		UI.text(self, spec[1], Vector2(r.position.x + r.size.x / 2.0, y + 22.0), UI.LABEL, Palette.PRINT_INK if on else Palette.PRINT_PAPER, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
-		_hits.append([r, "src", spec[0]])
-		x += spec[2] + 6.0
-	var note := _song_note if _song_note != "" else (_song_name if song_mode else "")
-	if note != "":
-		UI.text(self, UI.fit(note, 300.0, UI.SMALL), Vector2(W - 420.0 - 14.0, y + 22.0), UI.SMALL, Color(Palette.PRINT_GREY, 0.95), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+	var paper := Palette.PRINT_PAPER
+	var y := 20.0
+	var sw := 340.0
+	var sx := W - 170.0 - sw
+	var dx := sx - 100.0
+	var d := Rect2(dx, y, 92.0, 38.0)
+	var don := not song_mode
+	UI.fill(self, _box(d), Palette.PRINT_STOCK if don else Color(Palette.PRINT_STOCK, 0.2 if _hover == "src:demo" else 0.08))
+	UI.text(self, "DEMO", d.get_center() + Vector2(0.0, 5.0), UI.LABEL, Palette.PRINT_INK if don else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	_hits.append([d, "src", "demo"])
+	# the strip
+	var r := Rect2(sx, y, sw, 38.0)
+	var hov: bool = _hover == "src:song"
+	draw_rect(r, Color(Palette.PRINT_STOCK, 0.12 if hov else 0.07))
+	draw_rect(r, Color(paper, 0.9 if song_mode else (0.35 if hov else 0.18)), false, 1.5 if song_mode else 1.0)
+	_hits.append([r, "src", "song"])
+	var live := song_mode and _spl != null and not _paused and _audio.playing
+	var level := 0.0
+	if live:
+		var db := AudioServer.get_bus_peak_volume_left_db(AudioServer.get_bus_index("Song"), 0)
+		level = clampf((db + 40.0) / 40.0, 0.0, 1.0)
+	var shape := [1.0, 0.52, 0.78, 0.4, 0.66]
+	for k in shape.size():
+		var bh := maxf(3.0, 20.0 * (0.22 + 0.78 * level * shape[k]))
+		draw_rect(Rect2(sx + 16.0 + k * 8.0, y + 19.0 - bh / 2.0, 4.5, bh), Color(Palette.accent, 0.95 if live else 0.4))
+	var tx := sx + 16.0 + shape.size() * 8.0 + 10.0
+	var title := song_title if song_title != "" else "No song selected"
+	if song_mode and _song_note != "":
+		title = _song_note
+	UI.text(self, UI.fit(title, sw - (tx - sx) - 110.0, UI.SMALL), Vector2(tx, y + 24.0), UI.SMALL, Color(paper, 0.95 if song_mode else 0.65))
+	if song_mode and _spl != null:
+		var at := int(_s_at)
+		UI.text(self, "%d:%02d" % [at / 60, at % 60], Vector2(r.end.x - 52.0, y + 24.0), UI.SMALL, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+		var pb := Rect2(r.end.x - 42.0, y + 8.0, 30.0, 22.0)
+		draw_rect(pb, Color(paper, 0.3 if _hover == "pause:" else 0.14))
+		if _paused:
+			UI.icon(self, "play", pb.get_center(), 11.0, paper)
+		else:
+			for k in 2:
+				draw_rect(Rect2(pb.get_center().x - 5.0 + k * 7.0, pb.position.y + 6.0, 3.4, 10.0), paper)
+		_hits.append([pb, "pause", ""])
+	else:
+		UI.text(self, "PLAY ON LANE", Vector2(r.end.x - 14.0, y + 23.0), UI.LABEL, Color(paper, 0.8 if hov else 0.5), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(self, "THE LANE PLAYS", Vector2(dx, y + 52.0), 9, Color(Palette.PRINT_GREY, 0.8), UI.CAPS)
 
 
 func _draw_lane(W: float) -> void:
@@ -448,15 +512,9 @@ func _draw_lane(W: float) -> void:
 	_demo_hits(T, now_s, now_ms)
 	var top := Y - Player.LANE_H / 2.0
 	# the bench: paper across the wall, its top edge on the shared slant, its shadow under it
-	var pts := UI.slab_pts(0.0, PAPER_TOP, W, PAPER_FOOT, UI.SLANT * (PAPER_FOOT - PAPER_TOP))
-	UI.fill(self, UI.moved(pts, UI.POSTER_SHADOW), Color(0, 0, 0, 0.5))
-	UI.fill(self, pts, Palette.PRINT_STOCK)
-	var lean := UI.SLANT * (PAPER_FOOT - PAPER_TOP)
-	UI.halftone_in(self, UI.slant_pts(lean, lean + 280.0, PAPER_TOP, PAPER_TOP + 40.0), 10.0, 4.5,
-		Vector3(0.9 + 0.0032 * lean + 0.004 * PAPER_TOP, -0.0032, -0.004), Color(Palette.PRINT_INK, 0.9))
+	draw_rect(Rect2(0.0, PAPER_TOP, W, PAPER_FOOT - PAPER_TOP), Palette.PRINT_STOCK)  # a plain sheet under the lane
 	if _spl != null:  # the selected song, in its strip
 		draw_texture(_svp.get_texture(), Vector2(0.0, Y - VIEW_H / 2.0))
-		UI.ink_band(self, Rect2(0.0, PAPER_FOOT - 20.0, W, 20.0), Palette.PRINT_INK)
 		return
 	if not v.lane(self, W, Y, false):
 		Look.lane(self, W, Y, false)
@@ -490,7 +548,6 @@ func _draw_lane(W: float) -> void:
 			Look.burst(self, Y, _judge, now_ms)
 		if Settings.get_v("fx_judge") and not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
 			Look.judge(self, Y, _judge, now_ms, font, cjk)
-	UI.ink_band(self, Rect2(0.0, PAPER_FOOT - 20.0, W, 20.0), Palette.PRINT_INK)
 
 
 ## the demo plays itself: each note that reaches the judge mark is "hit" on alternating hands
@@ -515,7 +572,7 @@ func _row(r: Rect2, on: bool, hov: bool) -> void:
 	# a cut paper strip on the wall: filled only when it is the selection (or hovered, faintly)
 	if not on and not hov:
 		return
-	var pts := UI.cut_panel_pts(r)
+	var pts := _box(r)
 	if on:
 		UI.fill(self, pts, Palette.PRINT_STOCK)
 	else:
@@ -537,7 +594,7 @@ func _draw_tile(part: String, r: Rect2) -> void:
 	var on: bool = sel == part or _open == part
 	var hov: bool = _hover == "part:" + part or _hover == "dd:" + part
 	var mixed := _is_mixed(part)
-	var pts := UI.cut_panel_pts(r)
+	var pts := _box(r)
 	UI.fill(self, pts, Color(paper, 0.07 if hov else 0.04))
 	UI.outline(self, pts, Color(paper, 0.6 if on else (0.3 if hov else 0.14)), 1.5 if on else 1.0)
 	UI.text(self, SHORT[part], r.position + Vector2(16.0, 24.0), UI.LABEL, paper if on else Color(paper, 0.8), UI.CAPS)
@@ -548,7 +605,7 @@ func _draw_tile(part: String, r: Rect2) -> void:
 	# the dropdown button
 	var b := Rect2(r.position.x + 12.0, r.end.y - 46.0, r.size.x - 24.0, 34.0)
 	var bh: bool = _hover == "dd:" + part or _open == part
-	var bp := UI.cut_panel_pts(b)
+	var bp := _box(b)
 	UI.fill(self, bp, Palette.PRINT_STOCK if bh else Color(Palette.PRINT_STOCK, 0.16))
 	var label := _current_text(part)
 	if label == "Same as base":
@@ -646,7 +703,7 @@ func _draw_base_row(W: float) -> void:
 	UI.text(self, "BASE SKIN", Vector2(40.0, BASE_Y + 22.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
 	var b := Rect2(140.0, BASE_Y, 300.0, 34.0)
 	var bh: bool = _hover == "dd:base" or _open == "base"
-	UI.fill(self, UI.cut_panel_pts(b), Palette.PRINT_STOCK if bh else Color(Palette.PRINT_STOCK, 0.16))
+	UI.fill(self, _box(b), Palette.PRINT_STOCK if bh else Color(Palette.PRINT_STOCK, 0.16))
 	var tcol := Palette.PRINT_INK if bh else paper
 	UI.text(self, UI.fit(_label_of(base_value), b.size.x - 44.0, UI.SMALL), Vector2(b.position.x + 12.0, b.position.y + 22.0), UI.SMALL, tcol)
 	UI.icon(self, "chevron", Vector2(b.end.x - 18.0, b.position.y + 17.0), 11.0, tcol)
@@ -684,9 +741,9 @@ func _draw_dropdown(W: float) -> void:
 	var h := fit * ROW_H + 12.0
 	var x := minf(b.position.x, W - 40.0 - w)
 	var box := Rect2(x, y, w, h)
-	UI.fill(self, UI.moved(UI.cut_panel_pts(box), Vector2(6.0, 6.0)), Color(0, 0, 0, 0.5))
-	UI.fill(self, UI.cut_panel_pts(box), Palette.PRINT_INK)
-	UI.outline(self, UI.cut_panel_pts(box), Color(Palette.PRINT_PAPER, 0.5))
+	UI.fill(self, UI.moved(_box(box), Vector2(6.0, 6.0)), Color(0, 0, 0, 0.5))
+	UI.fill(self, _box(box), Palette.PRINT_INK)
+	UI.outline(self, _box(box), Color(Palette.PRINT_PAPER, 0.5))
 	_hits.append([box, "box", ""])  # a click on the box's edge doesn't close it
 	var cur := _current_value(_open)
 	for k in range(int(_scroll), int(_scroll) + fit):
@@ -708,15 +765,14 @@ func _draw_dropdown(W: float) -> void:
 # ---------- the drawer ----------
 
 ## Every part and the skin it wears, in a drawer at the bottom edge: hidden (a tab shows where it
-## is), up while the pointer is at the bottom or on it, and for FLASH_S after a pick, with the
-## changed part lit and "from -> to". A click on a row opens that part's dropdown.
+## is), up while the pointer is at the bottom or on it. A click on a row opens that part's dropdown.
 func _draw_drawer(W: float) -> void:
 	var H := size.y
 	var top := H - DRAWER_H * _drawer
 	var paper := Palette.PRINT_PAPER
 	# the tab, always there, riding on the drawer's top edge
 	var tab := Rect2(W / 2.0 - 90.0, top - 26.0, 180.0, 26.0)
-	UI.fill(self, UI.slab_pts(tab.position.x, tab.position.y, tab.end.x, tab.end.y + 1.0, 8.0), Color(Palette.PRINT_STOCK, 0.9 if _drawer > 0.5 else 0.25))
+	UI.fill(self, _box(Rect2(tab.position, tab.size + Vector2(0.0, 1.0))), Color(Palette.PRINT_STOCK, 0.9 if _drawer > 0.5 else 0.25))
 	UI.text(self, "ALL PARTS", tab.get_center() + Vector2(-8.0, 5.0), UI.LABEL, Palette.PRINT_INK if _drawer > 0.5 else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	var cc := tab.get_center() + Vector2(52.0, 0.0)  # an up arrow: the drawer comes up from here
 	var ac: Color = Palette.PRINT_INK if _drawer > 0.5 else paper
@@ -731,15 +787,13 @@ func _draw_drawer(W: float) -> void:
 	var ink := Palette.PRINT_INK
 	var now := Time.get_ticks_msec() / 1000.0
 	UI.text(self, "ALL PARTS", Vector2(40.0, top + 30.0), UI.LABEL, Color(ink, 0.7), UI.CAPS)
-	if not _changed.is_empty() and now < _flash_until + 0.5:
-		UI.text(self, "%s:  %s  →  %s" % [INFO[_changed.part][0].to_upper(), _changed.from, _changed.to], Vector2(W - 40.0, top + 30.0), UI.LABEL, ink, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	var y := top + 46.0
 	for id in ORDER:
 		var rr := Rect2(40.0, y, W - 80.0, ROW_H - 2.0)
-		var lit: bool = not _changed.is_empty() and _changed.part == id and now < _flash_until + 0.5
+		var lit := false
 		var hov: bool = _hover == "row:" + id
 		if lit or hov:
-			UI.fill(self, UI.cut_panel_pts(rr), Color(ink, 0.9 if lit else 0.08))
+			UI.fill(self, _box(rr), Color(ink, 0.9 if lit else 0.08))
 		var col := Palette.PRINT_STOCK if lit else ink
 		UI.text(self, INFO[id][0], Vector2(rr.position.x + 14.0, y + 19.0), UI.SMALL, col)
 		var mixed := _is_mixed(id)
@@ -748,20 +802,41 @@ func _draw_drawer(W: float) -> void:
 		y += ROW_H
 
 
+## The bar from the bottom after a pick: only what changed, then it goes again (eased both ways).
+func _draw_toast(W: float) -> void:
+	var t := Time.get_ticks_msec() / 1000.0 - _toast_at
+	if _toast == "" or t > TOAST_S + SLIDE_S:
+		return
+	var p := clampf(t / SLIDE_S, 0.0, 1.0) if t < TOAST_S else clampf(1.0 - (t - TOAST_S) / SLIDE_S, 0.0, 1.0)
+	var e := 1.0 - pow(1.0 - p, 3.0)
+	var w := minf(620.0, W - 80.0)
+	var r := Rect2(W / 2.0 - w / 2.0, size.y + 4.0 - 84.0 * e, w, 44.0)  # rises from under the edge to clear the drawer's tab
+	draw_rect(Rect2(r.position + Vector2(4.0, 4.0), r.size), Color(0, 0, 0, 0.4 * e))
+	draw_rect(r, Palette.PRINT_STOCK)
+	draw_rect(Rect2(r.position, Vector2(5.0, r.size.y)), Palette.accent)
+	UI.icon(self, "check", Vector2(r.position.x + 26.0, r.get_center().y), 13.0, Palette.PRINT_INK)
+	UI.text(self, UI.fit(_toast, w - 70.0, UI.SMALL), Vector2(r.position.x + 46.0, r.position.y + 28.0), UI.SMALL, Palette.PRINT_INK)
+
+
 func _process(delta: float) -> void:
 	if not visible:
 		return
-	if _spl != null and _spl.run != null:
-		_s_at += delta
+	if _spl != null and _spl.run != null and not _paused:
+		if _audio.stream != null:  # the lane follows the song as it is heard
+			_clock.update(delta)
+			_s_at = maxf(_s_at, _clock.now())
+		else:
+			_s_at += delta
 		if _s_at > _s_end or _spl.results != null:
 			_restart_song()
 		else:
 			_spl.preview_step(_s_at)
 	var m := get_local_mouse_position()
 	var now := Time.get_ticks_msec() / 1000.0
-	var up: bool = now < _flash_until or m.y > size.y - 28.0 or (_drawer > 0.5 and m.y > size.y - DRAWER_H - 28.0)
+	var up: bool = m.y > size.y - 28.0 or (_drawer > 0.5 and m.y > size.y - DRAWER_H - 28.0)
 	if _open != "":
 		up = false  # a dropdown open: the drawer stays out of its way
-	_drawer = move_toward(_drawer, 1.0 if up else 0.0, delta / 0.18)
+	_drawer_p = move_toward(_drawer_p, 1.0 if up else 0.0, delta / SLIDE_S)
+	_drawer = 1.0 - pow(1.0 - _drawer_p, 3.0)  # eased: fast out, settling in
 	if Settings.render_due:
 		queue_redraw()

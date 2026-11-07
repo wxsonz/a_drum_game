@@ -772,8 +772,8 @@ func _gui_input(event: InputEvent) -> void:
 					"speed":
 						if h[2] == 0:
 							_edit_speed()
-						elif h[2] == 3:  # the mode: tempo and pitch, or tempo only
-							Settings.set_v("keep_pitch", not Settings.get_v("keep_pitch"))
+						elif h[2] == 3 or h[2] == 4:  # the pitch buttons: moves with the speed (3), or kept (4)
+							Settings.set_v("keep_pitch", h[2] == 4)
 							thumps.k.play()
 							_bump(1.4)
 						elif h[2] != 2:
@@ -1673,7 +1673,8 @@ const TIPS := {
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
 	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Click to type a speed · wheel to change · right click: 1×", ""],
 	"speed:2": ["Wheel to change the speed · right click: 1×", "Ctrl + ↑ ↓"],
-	"speed:3": ["Click to switch: SPEED moves the pitch with it · TEMPO keeps the pitch", ""], "play:0": ["Play this song", "F  J"],
+	"speed:3": ["Pitch moves with the speed (sped up songs sound higher)", ""],
+	"speed:4": ["Pitch stays: only the tempo changes", ""], "play:0": ["Play this song", "F  J"],
 	"bar:0": ["Drag to run through the list", "PgUp PgDn"], "search:0": ["Search", "/"], "history:0": ["Your progress on this chart", "H"],
 	"pause:0": ["Pause or resume the preview", "M"],
 }
@@ -2472,16 +2473,17 @@ func _draw_play(at: Vector2, cc: Color, on := true) -> void:
 		UI.fill(_pf, UI.slab_pts(bx, at.y + 11.0, bx + 22.0, at.y + 33.0, 4.0), Color(paper, 0.32 if shot else 0.14))
 		UI.icon(_pf, spec[2], Vector2(bx + 13.0, at.y + 22.0), 11.0, paper)
 		_hits_pf.append([Rect2(bx - 3.0, at.y + 4.0, 28.0, 36.0), "speed", spec[0]])
-	# the mode, an icon and a word (a click switches): SPEED, the pitch moves with it; TEMPO, the pitch stays
+	# the pitch: two buttons side by side, the one in use lit. Note + up-down arrow: the pitch moves with
+	# the speed; note + lock: the pitch stays (tempo only)
 	var keep: bool = Settings.get_v("keep_pitch")
-	var hot_mode: bool = _hover == "speed:3"
-	var mcol: Color = paper if hot_mode else (cc if off else grey)
-	var word := "TEMPO" if keep else "SPEED"
-	var mw := UI.tw(word, 9, UI.CAPS) + 20.0
-	var mx := sx + bw / 2.0 - mw / 2.0
-	UI.icon(_pf, "pitch_keep" if keep else "pitch", Vector2(mx + 7.0, at.y + 10.0), 14.0, mcol)
-	UI.text(_pf, word, Vector2(mx + 19.0, at.y + 14.0), 9, mcol, UI.CAPS)
-	_hits_pf.append([Rect2(sx + 34.0, at.y, bw - 68.0, 16.0), "speed", 3])
+	for spec in [[3, "pitch", false], [4, "pitch_keep", true]]:
+		var px: float = sx + bw / 2.0 + (-27.0 if spec[0] == 3 else 3.0)
+		var r := Rect2(px, at.y + 2.0, 24.0, 14.0)
+		var lit: bool = keep == spec[2]
+		var hov: bool = _hover == "speed:%d" % spec[0]
+		_pf.draw_rect(r, Color(paper, 0.9) if lit else Color(paper, 0.22 if hov else 0.08))
+		UI.icon(_pf, spec[1], r.get_center(), 11.0, ink if lit else Color(paper, 0.85))
+		_hits_pf.append([r.grow(2.0), "speed", spec[0]])
 	_speed_rect = Rect2(sx + 36.0, at.y + 17.0, bw - 72.0, 25.0)
 	_hits_pf.append([_speed_rect, "speed", 0])
 	_hits_pf.append([Rect2(sx - 4.0, at.y - 4.0, bw + 8.0, 52.0), "speed", 2])  # the whole box, for the wheel
