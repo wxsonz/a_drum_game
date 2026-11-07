@@ -10,6 +10,7 @@ const DEFAULTS := {
 	"course": "Oni", "last_song": -1, "skin": "builtin", "skin_paths": [],
 	"skin_parts": {},  # hybrid skin: part -> skin value taken from a skin other than the base (TaikoSkin.PARTS)
 	"fullscreen": true,
+	"keep_pitch": false,  # a practice speed changes the tempo only (the pitch stays), not tempo and pitch together
 	"fps_cap": 0, "loop_hz": -1, "stats": false,  # render rate (0 = screen refresh, -1 = unlimited, else Hz); input loop rate (-1 = auto, 0 = unlimited); F3 stats
 	"fx_explosion": true, "fx_judge": true, "fx_rings": false, "fx_fly": true,  # hit effects, for any skin: which are drawn
 	"theme": "Night purple", "theme_bg": "120e26", "theme_accent": "ffcf3d",
@@ -126,12 +127,48 @@ func set_v(k: String, v) -> void:
 	values[k] = v
 	if k.begins_with("vol_"):
 		apply_volume()
+	elif k == "keep_pitch":
+		apply_pitch()
 	elif k == "fps_cap" or k == "loop_hz":
 		apply_pacing()
 	var cfg := ConfigFile.new()
 	for key in values:
 		cfg.set_value("player", key, values[key])
 	cfg.save(FILE)
+
+
+## The Song bus plays a practice speed as tempo and pitch together (the player's pitch_scale), or, with
+## keep_pitch, as tempo only: a pitch shift on the bus takes the pitch back by 1 / rate. The shift holds
+## the sound back by fft_size - fft_size / oversampling samples (Godot's smbPitchShift fifo); that delay
+## is `pitch_delay`, and SongClock.latency() counts it, so the notes stay on the music.
+var pitch_delay := 0.0
+var _pitch_rate := 1.0
+
+
+func apply_pitch(rate := -1.0) -> void:
+	if rate > 0.0:
+		_pitch_rate = rate
+	var bus := AudioServer.get_bus_index("Song")
+	if bus < 0:
+		return
+	var fx: AudioEffectPitchShift = null
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) is AudioEffectPitchShift:
+			fx = AudioServer.get_bus_effect(bus, i)
+	var on: bool = get_v("keep_pitch") and not is_equal_approx(_pitch_rate, 1.0)
+	if fx == null:
+		if not on:
+			return
+		fx = AudioEffectPitchShift.new()
+		fx.fft_size = AudioEffectPitchShift.FFT_SIZE_2048
+		fx.oversampling = 4
+		AudioServer.add_bus_effect(bus, fx, 0)
+	fx.pitch_scale = 1.0 / _pitch_rate
+	for i in AudioServer.get_bus_effect_count(bus):
+		if AudioServer.get_bus_effect(bus, i) == fx:
+			AudioServer.set_bus_effect_enabled(bus, i, on)
+	var n := 2048.0
+	pitch_delay = (n - n / fx.oversampling) / AudioServer.get_mix_rate() if on else 0.0
 
 
 func apply_volume() -> void:

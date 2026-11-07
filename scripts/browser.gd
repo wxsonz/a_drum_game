@@ -530,13 +530,14 @@ const SPEED_MAX := 2.0
 const SPEED_STEP := 0.05
 
 
-## Speed for the next play and for the preview: pitch follows tempo, as when a song is sped up.
+## Speed for the next play and for the preview: tempo and pitch together, or tempo only (keep_pitch).
 func set_speed(v: float) -> void:
 	var to := clampf(snappedf(v, SPEED_STEP), SPEED_MIN, SPEED_MAX)
 	if is_equal_approx(to, speed):
 		return
 	speed = to
 	preview.pitch_scale = speed
+	Settings.apply_pitch(speed)
 	speed_at = Time.get_ticks_msec() / 1000.0
 	_bump(1.4)
 	speed_changed.emit(speed)
@@ -765,6 +766,10 @@ func _gui_input(event: InputEvent) -> void:
 					"speed":
 						if h[2] == 0:
 							_edit_speed()
+						elif h[2] == 3:  # the mode: tempo and pitch, or tempo only
+							Settings.set_v("keep_pitch", not Settings.get_v("keep_pitch"))
+							thumps.k.play()
+							_bump(1.4)
 						elif h[2] != 2:
 							set_speed(speed + h[2] * SPEED_STEP)
 					"seek":
@@ -1145,7 +1150,7 @@ func _layer_keys(now: float) -> void:
 	_refresh_layer("wv", hash([_vp, scroll, sel, _shown_v, _cover_v, _hist_v, _hist_layout, course, _hover_in("wv"), _bar_drag, search.text, _tkc_v]), _wv)
 	_refresh_layer("dk", hash([_vp, sid, paused, live, beat, _pan_sig("dk"), int(_preview_time(s)) if s else 0, _hover_in("dk"),
 		_tint.to_rgba32()]), _dk)
-	_refresh_layer("pf", hash([_vp, sid, course, slot, _tkc_v, speed, _hist_v, _hist_layout, _cover_v, _tint.to_rgba32(), _hover_in("pf"), tick]), _pf)
+	_refresh_layer("pf", hash([_vp, sid, course, slot, _tkc_v, speed, Settings.get_v("keep_pitch"), _hist_v, _hist_layout, _cover_v, _tint.to_rgba32(), _hover_in("pf"), tick]), _pf)
 	var seek := _hover_in("pd")
 	_refresh_layer("pd", hash([_vp, sid, course, slot, _tkc_v, _cover_v, prog, live, beat, _pan_sig("pd"), seek, mouse.x if seek != "" else 0.0, tick]), _pd)
 	var tip := _tip_on()
@@ -1661,7 +1666,8 @@ const TIPS := {
 	"menu:course": ["Difficulty", "← →"], "menu:stars": ["Only songs with these star levels", "1–0"], "menu:cat": ["Only songs in one category", "C"],
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
 	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Click to type a speed · wheel to change · right click: 1×", ""],
-	"speed:2": ["Wheel to change the speed · right click: 1×", "Ctrl + ↑ ↓"], "play:0": ["Play this song", "F  J"],
+	"speed:2": ["Wheel to change the speed · right click: 1×", "Ctrl + ↑ ↓"],
+	"speed:3": ["Click: speed changes the pitch too, or the tempo only (pitch kept)", ""], "play:0": ["Play this song", "F  J"],
 	"bar:0": ["Drag to run through the list", "PgUp PgDn"], "search:0": ["Search", "/"], "history:0": ["Your progress on this chart", "H"],
 	"pause:0": ["Pause or resume the preview", "M"],
 }
@@ -2460,10 +2466,13 @@ func _draw_play(at: Vector2, cc: Color, on := true) -> void:
 		UI.fill(_pf, UI.slab_pts(bx, at.y + 11.0, bx + 22.0, at.y + 33.0, 4.0), Color(paper, 0.32 if shot else 0.14))
 		UI.icon(_pf, spec[2], Vector2(bx + 13.0, at.y + 22.0), 11.0, paper)
 		_hits_pf.append([Rect2(bx - 3.0, at.y + 4.0, 28.0, 36.0), "speed", spec[0]])
-	_speed_rect = Rect2(sx + 36.0, at.y + 4.0, bw - 72.0, 36.0)
+	var mode := "TEMPO ONLY" if Settings.get_v("keep_pitch") else "SPEED+PITCH"  # a click on it switches
+	var hot_mode: bool = _hover == "speed:3"
+	UI.text(_pf, mode, Vector2(sx + bw / 2.0, at.y + 14.0), 9, paper if hot_mode else (cc if off else grey), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	_hits_pf.append([Rect2(sx + 34.0, at.y, bw - 68.0, 16.0), "speed", 3])
+	_speed_rect = Rect2(sx + 36.0, at.y + 17.0, bw - 72.0, 25.0)
 	_hits_pf.append([_speed_rect, "speed", 0])
 	_hits_pf.append([Rect2(sx - 4.0, at.y - 4.0, bw + 8.0, 52.0), "speed", 2])  # the whole box, for the wheel
-	UI.text(_pf, "SPEED", Vector2(sx + bw / 2.0, at.y + 14.0), 9, cc if off else grey, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	UI.text(_pf, "%s×" % ("%.2f" % speed).trim_suffix("0"), Vector2(sx + bw / 2.0, at.y + 36.0), 18, cc if off or fresh else paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 
 

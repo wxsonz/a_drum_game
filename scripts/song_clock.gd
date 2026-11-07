@@ -51,6 +51,7 @@ func start(p: AudioStreamPlayer, from: float, rate := 1.0) -> void:
 	player = p
 	speed = rate
 	player.pitch_scale = rate
+	Settings.apply_pitch(rate)
 	t0 = Time.get_ticks_usec()
 	pos0 = from
 	running = true
@@ -87,7 +88,7 @@ func now() -> float:
 static func latency() -> float:
 	var rate := AudioServer.get_mix_rate()
 	var want := float(ProjectSettings.get_setting("audio/driver/output_latency", 15)) * rate / 1000.0
-	return nearest_po2(int(want)) / rate
+	return nearest_po2(int(want)) / rate + Settings.pitch_delay  # + the tempo-only shift's delay, when it is on
 
 
 ## The mixer's idea of what is heard right now (only while playing).
