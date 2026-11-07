@@ -13,6 +13,8 @@ var player: Player
 var calib: Calibrate
 var browser: Browser
 var skin_page: SkinPage
+var practice_page: PracticePage
+var _loop_opts := {}  ## LOOP on the practice page: the part a finished run starts again
 var progress_page: RunPage
 var transition: Transition
 var _loading := false  ## a song is loading on a worker
@@ -66,6 +68,7 @@ func _ready() -> void:
 	browser = Browser.new()
 	browser.play.connect(func(s, c, stream):
 		player.autoplay = browser.autoplay or Settings.args.has("autoplay")  # AUTO by PLAY
+		_loop_opts = {}
 		_play(s, c, _practice_opts(), stream, browser))
 	browser.calibrate.connect(_calibrate)
 	browser.settings.connect(_toggle_settings)
@@ -82,6 +85,13 @@ func _ready() -> void:
 	skin_page.load_requested.connect(func(dir): _on_skin_picked_dialog(dir))
 	skin_page.song_wanted.connect(_skin_song)
 	add_child(skin_page)
+	practice_page = PracticePage.new()
+	practice_page.visible = false
+	practice_page.browser = browser
+	practice_page.done.connect(_close_tool.bind(Vector2.DOWN))
+	practice_page.play.connect(_practice_play)
+	add_child(practice_page)
+	browser.practice_page.connect(_open_practice)
 	maker = MakerScreen.new()
 	maker.visible = false
 	maker.done.connect(_close_tool.bind(Vector2.DOWN))
@@ -541,6 +551,38 @@ func _input(event: InputEvent) -> void:  # before any focused field can take Esc
 		get_viewport().set_input_as_handled()
 
 
+## PRACTICE by PLAY: the chart and its audio are read on a worker, then the practice page comes down.
+func _open_practice(s: Dictionary, course_name: String) -> void:
+	var entry := _chart_entry(s, course_name)
+	if entry.is_empty() or str(entry.get("tkc_path", "")) != "" or str(entry.get("tja", "")) == "":
+		push_warning("practice: charts made in the maker aren't shown on the practice page yet")
+		return
+	var path := Settings.library.path_join(str(entry.tja))
+	var audio_path := Settings.library.path_join(str(entry.get("audio", ""))) if str(entry.get("audio", "")) != "" else ""
+	var box: Array = []
+	var task := WorkerThreadPool.add_task(func():
+		box.append(Tja.parse(Tja.read_file(path)))
+		box.append(Browser.load_audio(audio_path) if audio_path != "" else null))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	var parsed: Dictionary = box[0]
+	if parsed.get("courses", []).is_empty():
+		return
+	transition.pull(func():
+		if settings_open:
+			_set_settings(false)
+		browser.visible = false
+		practice_page.open(entry, parsed, course_name, box[1]), _swipe_colors(browser.current_cover()), Vector2.UP)
+
+
+## PLAY on the practice page: that part (and LOOP: again after each run)
+func _practice_play(entry: Dictionary, course_name: String, opts: Dictionary) -> void:
+	player.autoplay = browser.autoplay or Settings.args.has("autoplay")
+	_loop_opts = opts.duplicate() if practice_page.loop else {}
+	_play(entry, course_name, opts, practice_page._audio.stream, practice_page)
+
+
 ## The skin page's lane on the song selected in the list: the chart is read on a worker, then the
 ## page plays a stretch of it (no sound, autoplay) in the skin being tried.
 func _skin_song() -> void:
@@ -572,7 +614,7 @@ func _skin_song() -> void:
 ## (VolumeOverlay). The play screen never uses it; the song list does over its songs and the speed;
 ## a page with wheel_used() keeps it only where it says; the others keep it everywhere.
 func _wheel_free() -> bool:
-	for page in [settings_page, skin_page, maker, progress_page, diagnose_page, calib]:
+	for page in [settings_page, skin_page, practice_page, maker, progress_page, diagnose_page, calib]:
 		if page.visible:  # a page that says where it uses the wheel gives it up elsewhere
 			return page.has_method("wheel_used") and not page.wheel_used()
 	if player.visible:
@@ -814,6 +856,11 @@ func _on_finished(rec: Dictionary, info: Dictionary) -> void:
 	if not _test.is_empty():  # a test play ended (Esc, or the song): back to the maker
 		_end_test_play(rec)
 		return
+	if not _loop_opts.is_empty():  # LOOP: the part again, until a run is left with Esc
+		if not rec.get("forfeit", false):
+			player.start(_loop_opts)
+			return
+		_loop_opts = {}
 	var cover = browser.cover_for(str(rec.dir))
 	_run_way = "side"
 	transition.swipe(func():
@@ -855,6 +902,7 @@ func _entry_by_dir(dir: String) -> Dictionary:
 ## "play again" from the run page, "practise this spot" from the diagnose page
 func _on_page_play(dir: String, course_name: String, opts: Dictionary, from: CanvasItem = null) -> void:
 	player.autoplay = Settings.args.has("autoplay")  # AUTO is the song list's; a page's play is your own
+	_loop_opts = {}
 	var e := _entry_by_dir(dir)
 	if e.is_empty():
 		_show_browser()

@@ -21,6 +21,7 @@ extends Control
 
 signal speed_changed(v: float)
 signal play(song: Dictionary, course: String, stream: AudioStream)
+signal practice_page(song: Dictionary, course: String)  ## PRACTICE: the practice page, on this chart
 signal calibrate
 signal settings
 signal skins
@@ -81,7 +82,7 @@ const MX := 34.0  ## the paper's side margin
 const COURSE_P := 80.0  ## a course's column
 const FACT_P := 74.0
 const STATS_H := 60.0
-const DENS_W := 296.0
+const DENS_W := 200.0  ## (PRACTICE sits after it)
 const DENS_H := 32.0
 const STEP_DOWN := [52, 50, 48, 46]  ## the title's sizes, from the largest, until it sits in two lines
 
@@ -659,7 +660,7 @@ func _input(event: InputEvent) -> void:
 # ---------- mouse ----------
 
 ## The layer a kind of hit lives in: a hover redraws that layer only.
-const HOVER_LAYER := {"row": "wv", "bar": "wv", "pause": "dk", "chip": "pf", "play": "pf", "speed": "pf", "auto": "pf", "history": "pf",
+const HOVER_LAYER := {"row": "wv", "bar": "wv", "pause": "dk", "chip": "pf", "play": "pf", "speed": "pf", "auto": "pf", "practice_pg": "pf", "history": "pf",
 	"seek": "pd", "item": "ov", "menu": "ch", "nav": "ch", "maker": "ch", "practice": "ch", "clear": "ch", "search": "ch", "search_clear": "ch", "group": "ch"}
 
 
@@ -774,6 +775,10 @@ func _gui_input(event: InputEvent) -> void:
 						search.grab_focus()
 					"auto":
 						_toggle_auto()
+					"practice_pg":
+						var ps = _selected()
+						if ps:
+							practice_page.emit(ps, course)
 					"speed":
 						if h[2] == 0:
 							_edit_speed()
@@ -1684,6 +1689,7 @@ const TIPS := {
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
 	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Click to type a speed · wheel to change · right click: 1×", ""],
 	"speed:2": ["Wheel to change the speed · right click: 1×", "Ctrl + ↑ ↓"],
+	"practice_pg:0": ["Practice: pick the part of this chart to play", ""],
 	"auto:0": ["Autoplay: the next play hits every note itself, and keeps no score", "A"],
 	"speed:3": ["Pitch moves with the speed (sped up songs sound higher)", ""],
 	"speed:4": ["Pitch stays: only the tempo changes", ""], "play:0": ["Play this song", "F  J"],
@@ -2508,6 +2514,12 @@ func _draw_play(at: Vector2, cc: Color, on := true) -> void:
 	UI.icon(_pf, "play", Vector2(ar.get_center().x + 4.0, at.y + 15.0), 9.0, ink if autoplay else paper)
 	UI.text(_pf, "AUTO", Vector2(ar.get_center().x, at.y + 35.0), 9, ink if autoplay else Color(paper, 0.85), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	_hits_pf.append([ar, "auto", 0])
+	# PRACTICE: over SPEED and AUTO, after the density: the practice page, to pick a part to play
+	var pr := Rect2(MX + DENS_W + 10.0, at.y - BAND_H + 58.0 + 14.0, 296.0 - DENS_W - 10.0, 32.0)
+	var phot: bool = _hover == "practice_pg:0"
+	_pf.draw_rect(pr, paper if phot else Color(paper, 0.14))
+	UI.text(_pf, "PRACTICE", pr.get_center() + Vector2(0.0, 5.0), UI.LABEL, ink if phot else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	_hits_pf.append([pr, "practice_pg", 0])
 
 
 ## The poster's live part: the title block (a line that doesn't fit pans), the density with the preview's playhead
