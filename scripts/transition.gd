@@ -157,7 +157,7 @@ func _dots(top: float, y: float, y1: float, W: float) -> void:
 		var q := PackedVector2Array([Vector2(clampf(top + band[0], 0.0, W), y), Vector2(clampf(top + band[1], 0.0, W), y),
 			Vector2(clampf(bot + band[1], 0.0, W), y1), Vector2(clampf(bot + band[0], 0.0, W), y1)])
 		if UI.area(q) > 1.0:
-			view.draw_colored_polygon(q, band[2])
+			UI.poly(view, q, band[2])
 	var row := 0
 	var yy := y - DOT  # start and end past the screen, so the dots run right to the top and bottom edges
 	while yy < y1 + DOT:

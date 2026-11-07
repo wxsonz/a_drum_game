@@ -181,7 +181,7 @@ static func gauge(p: Player, W: float, br: String) -> void:
 		else:
 			col = Color(base, 0.10 if beyond else 0.07)
 		if i == segs - 1:  # the plate's right edge leans; a straight slat would poke out of it
-			p.ink.draw_colored_polygon(_slat_pts(gr, seg.position.x, seg.end.x), col)
+			UI.poly(p.ink, _slat_pts(gr, seg.position.x, seg.end.x), col)
 		else:
 			p.ink.draw_rect(seg, col)
 	var fx: bool = Settings.get_v("fx_rings")
@@ -288,7 +288,7 @@ static func _timing_bar(p: Player, x0: float, y: float, w: float) -> void:
 	if n >= 3:  # where your recent hits average out
 		var avg: float = sum / n
 		var ax := cx + clampf(avg / win, -1.0, 1.0) * half
-		p.ink.draw_colored_polygon(PackedVector2Array([Vector2(ax - 5.0, y + 28.0), Vector2(ax + 5.0, y + 28.0), Vector2(ax, y + 21.0)]), paper)
+		UI.poly(p.ink, PackedVector2Array([Vector2(ax - 5.0, y + 28.0), Vector2(ax + 5.0, y + 28.0), Vector2(ax, y + 21.0)]), paper)
 		UI.text(p.ink, "AVERAGE %+.0f MS" % (avg * 1000.0), Vector2(cx, y + 46.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 
 

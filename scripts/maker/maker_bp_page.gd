@@ -460,7 +460,7 @@ func _lane() -> void:
 	# 5. the playhead, over everything
 	var px := _x(clampf(_pos, 0.0, end_beat))
 	draw_rect(Rect2(px - 1.5, r.position.y, 3.0, r.size.y), hero)
-	draw_colored_polygon(PackedVector2Array([Vector2(px - 7.0, r.position.y), Vector2(px + 7.0, r.position.y), Vector2(px, r.position.y + 10.0)]), hero)
+	UI.poly(self, PackedVector2Array([Vector2(px - 7.0, r.position.y), Vector2(px + 7.0, r.position.y), Vector2(px, r.position.y + 10.0)]), hero)
 	# 6. the brush's ghost, under the pointer
 	if cur_on and not playing:
 		_ghost(cy)

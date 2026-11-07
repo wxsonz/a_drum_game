@@ -173,7 +173,7 @@ static func plate(ci: CanvasItem, r: Rect2, fill: Color, line := Color(1, 1, 1, 
 			cols.append(fill.lerp(fill_to, clampf((p.x - r.position.x) / maxf(1.0, r.size.x), 0.0, 1.0)))
 		ci.draw_polygon(pts, cols)
 	elif fill.a > 0.0:
-		ci.draw_colored_polygon(pts, fill)
+		poly(ci, pts, fill)
 	if line.a > 0.0:
 		var loop := pts.duplicate()
 		loop.append(pts[0])
@@ -262,7 +262,7 @@ static func radar(ci: CanvasItem, center: Vector2, radius: float, values: Array,
 		var ang := -PI / 2.0 + TAU * i / n
 		shape.append(center + Vector2(cos(ang), sin(ang)) * radius * clampf(float(values[i]) / 10.0, 0.08, 1.0))
 	if area(shape) >= 2.0:
-		ci.draw_colored_polygon(shape, Color(tint, 0.30 * a))
+		poly(ci, shape, Color(tint, 0.30 * a))
 	var loop := shape.duplicate()
 	loop.append(shape[0])
 	ci.draw_polyline(loop, Color(tint.lightened(0.25), 0.95 * a), 1.6, true)
@@ -364,7 +364,7 @@ static func sector(ci: CanvasItem, center: Vector2, r_in: float, r_out: float, a
 	for i in range(steps, -1, -1):
 		var a := lerpf(a0, a1, float(i) / steps)
 		pts.append(center + Vector2(cos(a), sin(a)) * r_in)
-	ci.draw_colored_polygon(pts, col)
+	poly(ci, pts, col)
 	var loop := pts.duplicate()
 	loop.append(pts[0])
 	ci.draw_polyline(loop, col, 1.2, true)
@@ -420,7 +420,7 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color)
 		"check":
 			line.call([[-0.7, 0.05], [-0.2, 0.55], [0.7, -0.5]])
 		"play":
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.55, -0.75) * u, c + Vector2(0.8, 0.0) * u, c + Vector2(-0.55, 0.75) * u]), col)
+			poly(ci, PackedVector2Array([c + Vector2(-0.55, -0.75) * u, c + Vector2(0.8, 0.0) * u, c + Vector2(-0.55, 0.75) * u]), col)
 		"progress":  # rising bars
 			for b in [[-0.7, 0.3], [-0.1, -0.1], [0.5, -0.7]]:
 				ci.draw_rect(Rect2(c + Vector2(b[0], b[1]) * u, Vector2(0.38, 0.8 - b[1]) * u), col)
@@ -450,7 +450,7 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color)
 			for i in 10:
 				var a := -PI / 2.0 + TAU * i / 10.0
 				pts.append(c + Vector2(cos(a), sin(a)) * u * (0.95 if i % 2 == 0 else 0.42))
-			ci.draw_colored_polygon(pts, col)
+			poly(ci, pts, col)
 		"sort":  # lines getting shorter
 			line.call([[-0.8, -0.55], [0.8, -0.55]])
 			line.call([[-0.8, 0.0], [0.3, 0.0]])
@@ -478,7 +478,7 @@ static func icon(ci: CanvasItem, name: String, c: Vector2, s: float, col: Color)
 				line.call([[0.86, -0.1], [0.86, -0.05]])
 		"flag":  # in practice
 			line.call([[-0.55, 0.95], [-0.55, -0.9]])
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.55, -0.9) * u, c + Vector2(0.8, -0.45) * u, c + Vector2(-0.55, 0.0) * u]), col)
+			poly(ci, PackedVector2Array([c + Vector2(-0.55, -0.9) * u, c + Vector2(0.8, -0.45) * u, c + Vector2(-0.55, 0.0) * u]), col)
 
 
 # ---------- street print ----------
@@ -501,6 +501,25 @@ static var _dot: ImageTexture
 static func fill(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
 	if col.a > 0.0 and area(pts) > 1.0:
 		ci.draw_colored_polygon(pts, col)
+		soften(ci, pts, col)
+
+
+## draw_colored_polygon, with its edge softened (see soften): use this, not draw_colored_polygon
+static func poly(ci: CanvasItem, pts: PackedVector2Array, col: Color) -> void:
+	ci.draw_colored_polygon(pts, col)
+	soften(ci, pts, col)
+
+
+## draw_colored_polygon has no antialiasing (and 2D MSAA does nothing in the Compatibility renderer):
+## a solid shape's edge is traced with a 1 px antialiased line of its own colour, which smooths the
+## steps on its slants and curves. A see-through fill is left as it is: the line would make a rim.
+static func soften(ci: CanvasItem, pts: PackedVector2Array, col: Color, closed := true) -> void:
+	if col.a < 0.98 or pts.size() < 2:
+		return
+	var p := pts.duplicate()
+	if closed:
+		p.append(pts[0])
+	ci.draw_polyline(p, col, 1.0, true)
 
 
 ## a polygon's outline, closed

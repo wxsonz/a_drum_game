@@ -239,7 +239,7 @@ func _button(id: String, r: Rect2, ink: Color, paper: Color, hero: Color) -> voi
 				draw_rect(Rect2(r.get_center() + Vector2(-5, -6), Vector2(4, 12)), ink)
 				draw_rect(Rect2(r.get_center() + Vector2(1, -6), Vector2(4, 12)), ink)
 			else:
-				draw_colored_polygon(PackedVector2Array([Vector2(r.position.x + 10.0, r.position.y + 7.0),
+				UI.poly(self, PackedVector2Array([Vector2(r.position.x + 10.0, r.position.y + 7.0),
 					Vector2(r.position.x + 20.0, r.position.y + 12.0), Vector2(r.position.x + 10.0, r.position.y + 17.0)]), paper)
 			UI.text(self, "PLAY / PAUSE", Vector2(r.position.x + 26.0, r.position.y + 16.0), 10, ink if info.playing else paper, UI.CAPS)
 		"preview":

@@ -93,7 +93,7 @@ static func _half(ci: CanvasItem, c: Vector2, r: float, col: Color, left: bool) 
 	for i in SEG / 2 + 1:
 		var ang := PI / 2.0 + PI * i / (SEG / 2) if left else -PI / 2.0 + PI * i / (SEG / 2)
 		pts.append(c + Vector2(cos(ang), sin(ang)) * r)
-	ci.draw_colored_polygon(pts, col)
+	UI.poly(ci, pts, col)
 
 
 ## soft glow: rings fading out past radius r

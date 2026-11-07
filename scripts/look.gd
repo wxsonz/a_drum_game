@@ -99,6 +99,7 @@ static func _half_disc(ci: CanvasItem, Y: float, r: float, a0: float, a1: float,
 		var a := lerpf(a0, a1, i / 32.0)
 		pts.append(Vector2(Player.DRUM_X + cos(a) * r, Y + sin(a) * r))
 	ci.draw_colored_polygon(pts, col)
+	UI.soften(ci, pts.slice(1), col, false)  # the round edge only (the straight one meets the other half)
 
 
 ## ring at the judge mark on a hit: gold for GOOD, white for OK

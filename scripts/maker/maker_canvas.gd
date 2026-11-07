@@ -1207,7 +1207,7 @@ func _paint(ci: Control) -> void:
 	var px := col_x(at.y, int(at.x))
 	if py > -row_h and py < size.y and px > gutter - 8.0 and px < size.x + 8.0:
 		ci.draw_rect(Rect2(px - 1.5, py, 3.0, rh), hero)
-		ci.draw_colored_polygon(PackedVector2Array([Vector2(px - 7.0, py), Vector2(px + 7.0, py), Vector2(px, py + 10.0)]), hero)
+		UI.poly(ci, PackedVector2Array([Vector2(px - 7.0, py), Vector2(px + 7.0, py), Vector2(px, py + 10.0)]), hero)
 	# the tap tempo card
 	if not card.is_empty():
 		var lines_t: Array = card.lines

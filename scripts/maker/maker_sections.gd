@@ -819,7 +819,7 @@ func _draw_partial_last_bar(bx: float, y: float, bw: float) -> void:
 		Vector2(cut_x + 8.0, active_r.position.y - 5.0),
 		Vector2(cut_x, active_r.position.y)
 	])
-	draw_colored_polygon(flag_pts, Color("#ffcf3d"))
+	UI.poly(self, flag_pts, Color("#ffcf3d"))
 	tx("▲ AUDIO END (%.2f s)" % audio_dur, cut_x + 10.0, active_r.position.y - 2.0, 7, Color("#ffcf3d"), UI.CAPS)
 
 	# 3. Missing Audio portion (Hatched / Cut off)
@@ -900,7 +900,7 @@ func _mid_drag_overlay() -> void:
 		Vector2(cur_pos.x + 3.0, cur_pos.y + 12.0),
 		Vector2(cur_pos.x - 2.0, cur_pos.y + 16.0)
 	])
-	draw_colored_polygon(ptr_pts, paper)
+	UI.poly(self, ptr_pts, paper)
 	draw_polyline(ptr_pts, ink, 1.2, true)
 
 

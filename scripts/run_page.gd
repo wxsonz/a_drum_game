@@ -832,7 +832,7 @@ func _draw_facts(r: Dictionary) -> void:
 	draw_line(Vector2(cx, top), Vector2(cx, base + 3.0), Color(ink, 0.45), 1.0)
 	if has_hits:
 		var mx2 := cx + clampf(_d.mean / 1000.0 / half, -1.0, 1.0) * hrect.size.x / 2.0
-		draw_colored_polygon(PackedVector2Array([Vector2(mx2 - 4.0, top - 4.0), Vector2(mx2 + 4.0, top - 4.0), Vector2(mx2, top + 2.0)]), ink)
+		UI.poly(self, PackedVector2Array([Vector2(mx2 - 4.0, top - 4.0), Vector2(mx2 + 4.0, top - 4.0), Vector2(mx2, top + 2.0)]), ink)
 	UI.text(self, "◂ FAST", Vector2(hrect.position.x, 384), 10, Color(grey, 0.85), UI.CAPS)
 	UI.text(self, "SLOW ▸", Vector2(hrect.end.x, 384), 10, Color(grey, 0.85), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	# the small numbers at the paper's right edge: a label and its value on one line

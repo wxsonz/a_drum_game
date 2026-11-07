@@ -98,11 +98,11 @@ static func _bubble(ci: CanvasItem, cv: MakerCanvas, u: Dictionary, r: int) -> v
 	var tip := Vector2(x + 6.0, y + BUBBLE_H + 11.0)  # the tail points down and back at where it carries on
 	var a := Vector2(x + 10.0, y + BUBBLE_H - 1.0)
 	var b := Vector2(x + 24.0, y + BUBBLE_H - 1.0)
-	ci.draw_colored_polygon(PackedVector2Array([a + Vector2(-2.0, 1.0), b + Vector2(2.0, 1.0), tip + Vector2(-1.0, 2.0)]), ink)
+	UI.poly(ci, PackedVector2Array([a + Vector2(-2.0, 1.0), b + Vector2(2.0, 1.0), tip + Vector2(-1.0, 2.0)]), ink)
 	_bubble_box.bg_color = paper
 	_bubble_box.border_color = ink
 	ci.draw_style_box(_bubble_box, Rect2(x, y, w, BUBBLE_H))
-	ci.draw_colored_polygon(PackedVector2Array([a, b, tip + Vector2(0.0, -1.0)]), paper)
+	UI.poly(ci, PackedVector2Array([a, b, tip + Vector2(0.0, -1.0)]), paper)
 	ci.draw_circle(Vector2(x + 10.0, y + BUBBLE_H * 0.5), 3.5, tint, true, -1.0, true)
 	UI.text(ci, label, Vector2(x + 19.0, y + 13.5), 11, ink, UI.BOLD)
 
