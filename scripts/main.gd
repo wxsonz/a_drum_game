@@ -64,7 +64,9 @@ func _ready() -> void:
 	calib.done.connect(_close_tool.bind(Vector2.DOWN))
 	add_child(calib)
 	browser = Browser.new()
-	browser.play.connect(func(s, c, stream): _play(s, c, _practice_opts(), stream, browser))
+	browser.play.connect(func(s, c, stream):
+		player.autoplay = browser.autoplay or Settings.args.has("autoplay")  # AUTO by PLAY
+		_play(s, c, _practice_opts(), stream, browser))
 	browser.calibrate.connect(_calibrate)
 	browser.settings.connect(_toggle_settings)
 	browser.skins.connect(_open_skin_page)
@@ -852,6 +854,7 @@ func _entry_by_dir(dir: String) -> Dictionary:
 
 ## "play again" from the run page, "practise this spot" from the diagnose page
 func _on_page_play(dir: String, course_name: String, opts: Dictionary, from: CanvasItem = null) -> void:
+	player.autoplay = Settings.args.has("autoplay")  # AUTO is the song list's; a page's play is your own
 	var e := _entry_by_dir(dir)
 	if e.is_empty():
 		_show_browser()

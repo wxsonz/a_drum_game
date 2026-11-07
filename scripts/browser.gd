@@ -117,6 +117,7 @@ var paused := false  ## the preview is paused (M or its button): a state of the 
 var _paused_id := -1  ## the song whose preview was paused (-1: nothing was playing)
 var _paused_pos := -1.0  ## s into that song where it held, for the resume
 var speed := 1.0  ## practice speed (Ctrl+wheel / Ctrl+up/down); the preview plays at this too
+var autoplay := false  ## AUTO by PLAY: the next play from the list is an autoplay run (this session only)
 var _speed_edit: LineEdit  ## typing a speed (a click on the value)
 var _speed_rect := Rect2()  ## the value, in the poster's px, from the last draw
 var speed_at := -10.0  ## s, when speed last changed (the value flashes)
@@ -610,6 +611,8 @@ func _input(event: InputEvent) -> void:
 				_play()
 		KEY_SLASH:
 			search.grab_focus()
+		KEY_A:
+			_toggle_auto()
 		KEY_TAB:
 			sort = (sort + 1) % SORTS.size()
 			_refilter()
@@ -656,7 +659,7 @@ func _input(event: InputEvent) -> void:
 # ---------- mouse ----------
 
 ## The layer a kind of hit lives in: a hover redraws that layer only.
-const HOVER_LAYER := {"row": "wv", "bar": "wv", "pause": "dk", "chip": "pf", "play": "pf", "speed": "pf", "history": "pf",
+const HOVER_LAYER := {"row": "wv", "bar": "wv", "pause": "dk", "chip": "pf", "play": "pf", "speed": "pf", "auto": "pf", "history": "pf",
 	"seek": "pd", "item": "ov", "menu": "ch", "nav": "ch", "maker": "ch", "practice": "ch", "clear": "ch", "search": "ch", "search_clear": "ch", "group": "ch"}
 
 
@@ -769,6 +772,8 @@ func _gui_input(event: InputEvent) -> void:
 						search.text = ""
 						_refilter()
 						search.grab_focus()
+					"auto":
+						_toggle_auto()
 					"speed":
 						if h[2] == 0:
 							_edit_speed()
@@ -844,6 +849,12 @@ func _gui_input(event: InputEvent) -> void:
 		_wheel += event.delta.y
 		_scroll_steps()
 		accept_event()
+
+
+func _toggle_auto() -> void:
+	autoplay = not autoplay
+	thumps.k.play()
+	_bump(1.4)
 
 
 ## Whether the wheel, with the pointer where it is now, is the song list's (its songs, a menu, help) or
@@ -1156,7 +1167,7 @@ func _layer_keys(now: float) -> void:
 	_refresh_layer("wv", hash([_vp, scroll, sel, _shown_v, _cover_v, _hist_v, _hist_layout, course, _hover_in("wv"), _bar_drag, search.text, _tkc_v]), _wv)
 	_refresh_layer("dk", hash([_vp, sid, paused, live, beat, _pan_sig("dk"), int(_preview_time(s)) if s else 0, _hover_in("dk"),
 		_tint.to_rgba32()]), _dk)
-	_refresh_layer("pf", hash([_vp, sid, course, slot, _tkc_v, speed, Settings.get_v("keep_pitch"), _hist_v, _hist_layout, _cover_v, _tint.to_rgba32(), _hover_in("pf"), tick]), _pf)
+	_refresh_layer("pf", hash([_vp, sid, course, slot, _tkc_v, speed, Settings.get_v("keep_pitch"), autoplay, _hist_v, _hist_layout, _cover_v, _tint.to_rgba32(), _hover_in("pf"), tick]), _pf)
 	var seek := _hover_in("pd")
 	_refresh_layer("pd", hash([_vp, sid, course, slot, _tkc_v, _cover_v, prog, live, beat, _pan_sig("pd"), seek, mouse.x if seek != "" else 0.0, tick]), _pd)
 	var tip := _tip_on()
@@ -1673,6 +1684,7 @@ const TIPS := {
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
 	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Click to type a speed · wheel to change · right click: 1×", ""],
 	"speed:2": ["Wheel to change the speed · right click: 1×", "Ctrl + ↑ ↓"],
+	"auto:0": ["Autoplay: the next play hits every note itself, and keeps no score", "A"],
 	"speed:3": ["Pitch moves with the speed (sped up songs sound higher)", ""],
 	"speed:4": ["Pitch stays: only the tempo changes", ""], "play:0": ["Play this song", "F  J"],
 	"bar:0": ["Drag to run through the list", "PgUp PgDn"], "search:0": ["Search", "/"], "history:0": ["Your progress on this chart", "H"],
@@ -1920,7 +1932,7 @@ func _draw_tooltip() -> void:
 		_key_cap(self, tip[1], pos.x + 28.0 + tw, pos.y + 21.0, ink)
 
 
-const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["M", "pause / play the preview"], ["← →", "Difficulty"], ["Wheel on SPEED", "Practice speed (or Ctrl + ↑ ↓)"]]],
+const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["M", "pause / play the preview"], ["← →", "Difficulty"], ["Wheel on SPEED", "Practice speed (or Ctrl + ↑ ↓)"], ["A", "Autoplay the next play"]]],
 	["Finding songs", [["/", "Search"], ["1–9, 0", "Star filters"], ["C", "Next category"], ["P", "Songs in practice"], ["Tab", "Next sort"], ["Backspace", "Clear filters"]]],
 	["Other screens", [["H", "Progress"], ["G", "Diagnose"], ["S", "Skins"], ["E", "Chart maker"], ["F2", "Calibrate"], ["F4", "Settings"], ["F3", "Performance overlay"], ["F11", "Fullscreen"]]]]
 
@@ -2448,19 +2460,19 @@ func _draw_runs(at: Vector2, w: float, s: Dictionary) -> void:
 ## PLAY (a slanted button with the F J keys) and the practice speed beside it: - value +.
 ## `on` false is a chart that failed its check: the button is drawn flat and takes no click.
 func _draw_play(at: Vector2, cc: Color, on := true) -> void:
-	var pw := 146.0
+	var pw := 134.0
 	var hot: bool = _hover == "play:0" and on
 	UI.fill(_pf, UI.slab_pts(at.x, at.y, at.x + pw, at.y + 44.0, 12.0), (cc if hot else paper) if on else Color(paper, 0.22))
 	UI.icon(_pf, "play", at + Vector2(28.0, 22.0), 15.0, Color(ink, 1.0 if on else 0.45))
 	UI.text(_pf, "PLAY", at + Vector2(44.0, 27.0), UI.SMALL, Color(ink, 1.0 if on else 0.45), UI.CAPS)
 	if not on:
 		return
-	var kx := _key_cap(_pf, "F", at.x + 94.0, at.y + 29.0, ink)
+	var kx := _key_cap(_pf, "F", at.x + 86.0, at.y + 29.0, ink)
 	_key_cap(_pf, "J", kx - 4.0, at.y + 29.0, ink)
 	_hits_pf.append([Rect2(at.x - 2.0, at.y - 2.0, pw + 8.0, 48.0), "play", 0])
 	# practice speed: its own box with a label; the wheel over it changes it, a click on the value types one
-	var sx := at.x + pw + 16.0
-	var bw := 132.0
+	var sx := at.x + pw + 12.0
+	var bw := 120.0
 	var fresh := Time.get_ticks_msec() / 1000.0 - speed_at < 1.2
 	var off := not is_equal_approx(speed, 1.0)
 	var hot_box: bool = _hover.begins_with("speed:")
@@ -2488,6 +2500,14 @@ func _draw_play(at: Vector2, cc: Color, on := true) -> void:
 	_hits_pf.append([_speed_rect, "speed", 0])
 	_hits_pf.append([Rect2(sx - 4.0, at.y - 4.0, bw + 8.0, 52.0), "speed", 2])  # the whole box, for the wheel
 	UI.text(_pf, "%s×" % ("%.2f" % speed).trim_suffix("0"), Vector2(sx + bw / 2.0, at.y + 36.0), 18, cc if off or fresh else paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+	# AUTO: the next play hits every note itself (no score kept); lit in the course colour while on
+	var ar := Rect2(sx + bw + 8.0, at.y, 40.0, 44.0)
+	var ahot: bool = _hover == "auto:0"
+	_pf.draw_rect(ar, cc if autoplay else Color(paper, 0.2 if ahot else 0.09))
+	UI.icon(_pf, "play", Vector2(ar.get_center().x - 5.0, at.y + 15.0), 9.0, ink if autoplay else paper)
+	UI.icon(_pf, "play", Vector2(ar.get_center().x + 4.0, at.y + 15.0), 9.0, ink if autoplay else paper)
+	UI.text(_pf, "AUTO", Vector2(ar.get_center().x, at.y + 35.0), 9, ink if autoplay else Color(paper, 0.85), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	_hits_pf.append([ar, "auto", 0])
 
 
 ## The poster's live part: the title block (a line that doesn't fit pans), the density with the preview's playhead
