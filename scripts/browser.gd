@@ -117,6 +117,8 @@ var paused := false  ## the preview is paused (M or its button): a state of the 
 var _paused_id := -1  ## the song whose preview was paused (-1: nothing was playing)
 var _paused_pos := -1.0  ## s into that song where it held, for the resume
 var speed := 1.0  ## practice speed (Ctrl+wheel / Ctrl+up/down); the preview plays at this too
+var _speed_edit: LineEdit  ## typing a speed (a click on the value)
+var _speed_rect := Rect2()  ## the value, in the poster's px, from the last draw
 var speed_at := -10.0  ## s, when speed last changed (the value flashes)
 var cache := {}  ## song id -> AudioStream
 var cache_order: Array = []
@@ -560,8 +562,8 @@ func _selected_changed() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed:
 		return
-	if search.has_focus():
-		return  # _search_keys handles it
+	if search.has_focus() or (_speed_edit and _speed_edit.has_focus()):
+		return  # _search_keys / the speed box handles it
 	var code: Key = event.physical_keycode
 	if _help:
 		if not event.echo:
@@ -709,7 +711,8 @@ func _gui_input(event: InputEvent) -> void:
 				if _help or not _menu.is_empty():
 					accept_event()
 					return
-				if event.ctrl_pressed:
+				var hw = _hit_at(event.position)
+				if hw != null and hw[1] == "speed":  # over the speed: the wheel sets it
 					set_speed(speed + (SPEED_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else -SPEED_STEP))
 					accept_event()
 					return
@@ -760,7 +763,10 @@ func _gui_input(event: InputEvent) -> void:
 						_refilter()
 						search.grab_focus()
 					"speed":
-						set_speed(1.0 if h[2] == 0 else speed + h[2] * SPEED_STEP)
+						if h[2] == 0:
+							_edit_speed()
+						elif h[2] != 2:
+							set_speed(speed + h[2] * SPEED_STEP)
 					"seek":
 						_seek((_poster_xf.affine_inverse() * event.position).x)
 					"bar":
@@ -809,6 +815,10 @@ func _gui_input(event: InputEvent) -> void:
 					accept_event()
 					return
 				var hr = _hit_at(event.position)
+				if hr != null and hr[1] == "speed":  # right click on the speed: back to normal
+					set_speed(1.0)
+					accept_event()
+					return
 				if hr == null or hr[1] != "row" or int(hr[2]) >= shown.size():
 					return  # (not a row: a filter may just have changed the list under the last draw)
 				if hr[2] != sel:  # the row under the mouse: its menu is about that song, so it becomes the selection
@@ -823,6 +833,59 @@ func _gui_input(event: InputEvent) -> void:
 		_wheel += event.delta.y
 		_scroll_steps()
 		accept_event()
+
+
+## Whether the wheel, with the pointer where it is now, is the song list's (its songs, a menu, help) or
+## the speed's. Anywhere else main gives the wheel to the volume knobs.
+func wheel_used() -> bool:
+	if not is_processing_input() or _help or not _menu.is_empty():
+		return true
+	var pos := get_local_mouse_position()
+	var h = _hit_at(pos)
+	if h != null and h[1] == "speed":
+		return true
+	var dp := pos - Vector2(_ox, 0.0)
+	return dp.x <= LIST_R + 30.0 and dp.y >= _list_top() - CHIPS_H and dp.y <= _list_bottom()
+
+
+## A box over the speed value: type a speed (1.25, 1.25x or 125%), Enter sets it, Esc or a click
+## elsewhere leaves it.
+func _edit_speed() -> void:
+	if _speed_edit == null:
+		_speed_edit = LineEdit.new()
+		_speed_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_speed_edit.add_theme_font_size_override("font_size", 20)
+		_speed_edit.add_theme_font_override("font", UI.face(UI.NUM))
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(ink, 0.9)
+		sb.border_color = paper
+		sb.set_border_width_all(1)
+		_speed_edit.add_theme_stylebox_override("normal", sb)
+		_speed_edit.add_theme_stylebox_override("focus", sb)
+		_speed_edit.add_theme_color_override("font_color", paper)
+		_speed_edit.add_theme_color_override("caret_color", paper)
+		_speed_edit.text_submitted.connect(func(t: String):
+			var v: String = t.strip_edges().trim_suffix("x").trim_suffix("×")
+			if v.ends_with("%"):
+				v = str(v.trim_suffix("%").to_float() / 100.0)
+			if v.is_valid_float():
+				var f := v.to_float()
+				set_speed(f / 100.0 if f > 3.0 else f)  # 125 means 125%: no speed is above 2x
+			_speed_edit.hide())
+		_speed_edit.focus_exited.connect(func(): _speed_edit.hide())
+		_speed_edit.gui_input.connect(func(e):
+			if e is InputEventKey and e.pressed and e.physical_keycode == KEY_ESCAPE:
+				_speed_edit.hide()
+				_speed_edit.accept_event())
+		add_child(_speed_edit)
+	var r := _speed_rect
+	var tl: Vector2 = _poster_xf * r.position
+	_speed_edit.position = tl - Vector2(6.0, 0.0)
+	_speed_edit.size = Vector2(r.size.x + 12.0, r.size.y)
+	_speed_edit.text = ("%.2f" % speed).trim_suffix("0")
+	_speed_edit.show()
+	_speed_edit.grab_focus()
+	_speed_edit.select_all()
 
 
 func _scroll_steps() -> void:
@@ -1597,7 +1660,8 @@ const TIPS := {
 	"nav:settings": ["Settings — volume, timing, theme and display", "F4"], "nav:help": ["All the keys", "F1"],
 	"menu:course": ["Difficulty", "← →"], "menu:stars": ["Only songs with these star levels", "1–0"], "menu:cat": ["Only songs in one category", "C"],
 	"menu:sort": ["Order of the list", "Tab"], "practice:0": ["Only songs in your practice list", "P"], "clear:0": ["Clear search and filters", "Backspace"],
-	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Back to normal speed", ""], "play:0": ["Play this song", "F  J"],
+	"speed:-1": ["Slower", "Ctrl + ↓"], "speed:1": ["Faster", "Ctrl + ↑"], "speed:0": ["Click to type a speed · wheel to change · right click: 1×", ""],
+	"speed:2": ["Wheel to change the speed · right click: 1×", "Ctrl + ↑ ↓"], "play:0": ["Play this song", "F  J"],
 	"bar:0": ["Drag to run through the list", "PgUp PgDn"], "search:0": ["Search", "/"], "history:0": ["Your progress on this chart", "H"],
 	"pause:0": ["Pause or resume the preview", "M"],
 }
@@ -1843,7 +1907,7 @@ func _draw_tooltip() -> void:
 		_key_cap(self, tip[1], pos.x + 28.0 + tw, pos.y + 21.0, ink)
 
 
-const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["M", "pause / play the preview"], ["← →", "Difficulty"], ["Ctrl + wheel", "Practice speed"]]],
+const HELP := [["In the list", [["↑ ↓", "Move (or D K)"], ["PgUp PgDn", "Jump, or next group"], ["F J", "Play (or Enter)"], ["M", "pause / play the preview"], ["← →", "Difficulty"], ["Wheel on SPEED", "Practice speed (or Ctrl + ↑ ↓)"]]],
 	["Finding songs", [["/", "Search"], ["1–9, 0", "Star filters"], ["C", "Next category"], ["P", "Songs in practice"], ["Tab", "Next sort"], ["Backspace", "Clear filters"]]],
 	["Other screens", [["H", "Progress"], ["G", "Diagnose"], ["S", "Skins"], ["E", "Chart maker"], ["F2", "Calibrate"], ["F4", "Settings"], ["F3", "Performance overlay"], ["F11", "Fullscreen"]]]]
 
@@ -2381,18 +2445,26 @@ func _draw_play(at: Vector2, cc: Color, on := true) -> void:
 	var kx := _key_cap(_pf, "F", at.x + 94.0, at.y + 29.0, ink)
 	_key_cap(_pf, "J", kx - 4.0, at.y + 29.0, ink)
 	_hits_pf.append([Rect2(at.x - 2.0, at.y - 2.0, pw + 8.0, 48.0), "play", 0])
-	# practice speed: a click on the value puts it back to normal
-	var sx := at.x + pw + 18.0
+	# practice speed: its own box with a label; the wheel over it changes it, a click on the value types one
+	var sx := at.x + pw + 16.0
+	var bw := 132.0
 	var fresh := Time.get_ticks_msec() / 1000.0 - speed_at < 1.2
 	var off := not is_equal_approx(speed, 1.0)
-	for spec in [[-1, 0.0, "minus"], [1, 78.0, "plus"]]:
+	var hot_box: bool = _hover.begins_with("speed:")
+	UI.fill(_pf, UI.slab_pts(sx, at.y, sx + bw, at.y + 44.0, 12.0), Color(paper, 0.18 if hot_box else 0.09))
+	if off:  # not the song's own speed: the box says so in the course colour
+		UI.outline(_pf, UI.slab_pts(sx, at.y, sx + bw, at.y + 44.0, 12.0), Color(cc, 0.8), 1.5)
+	for spec in [[-1, 10.0, "minus"], [1, bw - 34.0, "plus"]]:
 		var bx: float = sx + spec[1]
 		var shot: bool = _hover == "speed:%d" % spec[0]
-		UI.fill(_pf, UI.slab_pts(bx, at.y + 11.0, bx + 20.0, at.y + 33.0, 4.0), Color(paper, 0.3 if shot else 0.14))
-		UI.icon(_pf, spec[2], Vector2(bx + 12.0, at.y + 22.0), 11.0, paper)
-		_hits_pf.append([Rect2(bx - 3.0, at.y + 6.0, 28.0, 32.0), "speed", spec[0]])
-	_hits_pf.append([Rect2(sx + 24.0, at.y + 6.0, 50.0, 32.0), "speed", 0])
-	UI.text(_pf, "%s×" % ("%.2f" % speed).trim_suffix("0"), Vector2(sx + 49.0, at.y + 28.0), UI.SMALL, cc if off or fresh else paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.fill(_pf, UI.slab_pts(bx, at.y + 11.0, bx + 22.0, at.y + 33.0, 4.0), Color(paper, 0.32 if shot else 0.14))
+		UI.icon(_pf, spec[2], Vector2(bx + 13.0, at.y + 22.0), 11.0, paper)
+		_hits_pf.append([Rect2(bx - 3.0, at.y + 4.0, 28.0, 36.0), "speed", spec[0]])
+	_speed_rect = Rect2(sx + 36.0, at.y + 4.0, bw - 72.0, 36.0)
+	_hits_pf.append([_speed_rect, "speed", 0])
+	_hits_pf.append([Rect2(sx - 4.0, at.y - 4.0, bw + 8.0, 52.0), "speed", 2])  # the whole box, for the wheel
+	UI.text(_pf, "SPEED", Vector2(sx + bw / 2.0, at.y + 14.0), 9, cc if off else grey, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.text(_pf, "%s×" % ("%.2f" % speed).trim_suffix("0"), Vector2(sx + bw / 2.0, at.y + 36.0), 18, cc if off or fresh else paper, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## The poster's live part: the title block (a line that doesn't fit pans), the density with the preview's playhead

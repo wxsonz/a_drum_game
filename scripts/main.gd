@@ -471,6 +471,7 @@ func _drop_test_files(rec: Dictionary) -> void:
 
 var settings_page: SettingsPage
 var settings_open := false
+var volume: VolumeOverlay  ## the wheel's volume knobs, over every page
 
 
 ## F4 in the song list: the settings screen (scripts/settings_page.gd) over it; F4 or Esc closes it
@@ -484,6 +485,9 @@ func _build_settings() -> void:
 	settings_page.load_skin.connect(func(dir): _on_skin_picked_dialog(dir))
 	settings_page.stats_changed.connect(func(on): stats.show_stats(on))
 	settings_page.fullscreen_changed.connect(_apply_fullscreen)
+	volume = VolumeOverlay.new()
+	volume.wheel_free = _wheel_free
+	add_child(volume)
 	add_child(settings_page)
 	skin_dialog = FileDialog.new()
 	skin_dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -532,6 +536,20 @@ func _input(event: InputEvent) -> void:  # before any focused field can take Esc
 	if settings_open and event is InputEventKey and event.pressed and event.physical_keycode in [KEY_ESCAPE, KEY_F4]:
 		_toggle_settings()
 		get_viewport().set_input_as_handled()
+
+
+## Whether the screen under the pointer leaves the mouse wheel alone, so a turn sets the volume
+## (VolumeOverlay). The play screen never uses it; the song list does over its songs and the speed;
+## the other pages keep the wheel for their own lists and zoom for now.
+func _wheel_free() -> bool:
+	for page in [settings_page, skin_page, maker, progress_page, diagnose_page, calib]:
+		if page.visible:
+			return false
+	if player.visible:
+		return true
+	if browser.visible:
+		return not browser.wheel_used()
+	return true
 
 
 func _practice_opts() -> Dictionary:
