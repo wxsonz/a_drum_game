@@ -49,6 +49,8 @@
 | skins-e | scripts/skin_page.gd | worker-2, then qa | kit-01 | done | skins as a workbench |
 | calibrate-e | scripts/calibrate.gd | worker-3, then qa | kit-01 | done | calibrate as one big number |
 | wave 2 | settings, play HUD | - | browser-e | todo | each its own shape; the play HUD last. Transitions keep their dots (the human likes them there) |
+| render-pace | scripts/settings.gd | manager | - | done | 14da6c7: frames on a fixed schedule; a true 240 fps where drawing keeps up (the human's note judder) |
+| lane-fast | scripts/player.gd, hud.gd, look.gd, skin.gd | worker-1 | render-pace | in progress | drawing cheap enough for 480 Hz (osu!lazer's 2x refresh); stress chart 2663, reports/lane_fast/ |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
