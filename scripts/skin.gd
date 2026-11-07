@@ -39,6 +39,7 @@ var version := 1.0
 var _players := {}
 ## Mix and match: the skin for a part when it isn't this one (see PARTS and open_mixed).
 var parts := {}  ## part -> TaikoSkin
+var _note_cache := {}  ## note kind -> _note_info(), filled on first draw
 
 
 # ---------- finding and loading ----------
@@ -228,7 +229,53 @@ func _scale_to(sp: Dictionary, size: float) -> float:
 
 func _put(ci: CanvasItem, sp: Dictionary, c: Vector2, sc: float, col := Color.WHITE) -> void:
 	var size := Vector2(sp.w, sp.h) * sc
-	ci.draw_texture_rect(sp.tex, Rect2(c - size / 2.0, size), false, col)
+	if sp.has("atlas"):  # a note sprite: from the shared atlas, so a lane of notes batches
+		ci.draw_texture_rect_region(sp.atlas, Rect2(c - size / 2.0, size), sp.region, col)
+	else:
+		ci.draw_texture_rect(sp.tex, Rect2(c - size / 2.0, size), false, col)
+
+
+## The note sprites (circles and their overlay frames) copied into one texture. Drawn from
+## their own textures, each note was two draw calls (body, overlay: the texture changes every
+## rect, so nothing batched); from one atlas a whole lane of notes is a few. Same pixels, same
+## order. Sprites get `atlas` and `region`; skipped (each its own texture, as before) if they
+## won't fit one 8192 px texture.
+func _pack_notes() -> void:
+	var list := []
+	for base in ["taikohitcircle", "taikobigcircle"]:
+		var b = _sprite(base)
+		if b != null and not list.has(b):
+			list.append(b)
+		for f in _frames(base + "overlay"):
+			if not list.has(f):
+				list.append(f)
+	if list.is_empty() or list[0].has("atlas"):
+		return
+	const PAD := 2  # transparent gap: filtering never reads a neighbour
+	var pics := []
+	var w := 0
+	var h := 0
+	for sp in list:
+		var im: Image = sp.tex.get_image()
+		if im == null:
+			return
+		im.convert(Image.FORMAT_RGBA8)
+		pics.append(im)
+		w += im.get_width() + PAD * 2
+		h = maxi(h, im.get_height() + PAD * 2)
+	if w > 8192 or h > 8192:
+		return
+	var at := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	var x := 0
+	var regions := []
+	for im in pics:
+		at.blit_rect(im, Rect2i(Vector2i.ZERO, im.get_size()), Vector2i(x + PAD, PAD))
+		regions.append(Rect2(x + PAD, PAD, im.get_width(), im.get_height()))
+		x += im.get_width() + PAD * 2
+	var tex := ImageTexture.create_from_image(at)
+	for i in list.size():
+		list[i].atlas = tex
+		list[i].region = regions[i]
 
 
 ## a bar sprite fitted to the lane band: scale and the image's top y
@@ -301,17 +348,32 @@ func note(ci: CanvasItem, pos: Vector2, kind_: String, beat: int, scale := 1.0) 
 		return parts.notes.note(ci, pos, kind_, beat, scale)
 	if kind == "argon":
 		return Argon.note(ci, pos, kind_, scale)
+	var c: Array = _note_cache.get(kind_, [])
+	if c.is_empty():
+		c = _note_info(kind_)
+		_note_cache[kind_] = c
+	if c[0] == null:
+		return false
+	var sc: float = c[2] * scale
+	_put(ci, c[0], pos, sc, c[3])
+	var ov: Array = c[1]
+	if ov.size():
+		_put(ci, ov[posmod(beat, ov.size())], pos, sc)
+	return true
+
+
+## a note kind's [body, overlay frames, scale at size 1, tint], looked up once (a frame draws
+## hundreds of notes; the lookups were most of their cost)
+func _note_info(kind_: String) -> Array:
 	var big := kind_ == "D" or kind_ == "K"
 	var base := "taikobigcircle" if big else "taikohitcircle"
 	var body = _sprite(base)
 	if body == null:
-		return false
+		return [null]
+	_pack_notes()
 	var ov := _frames(base + "overlay")
-	var sc := _scale_to(ov[0] if ov.size() else body, (BIG if big else SMALL) * scale)  # the ring is the note's outer edge
-	_put(ci, body, pos, sc, TINT.get(kind_.to_lower(), TINT.roll))
-	if ov.size():
-		_put(ci, ov[posmod(beat, ov.size())], pos, sc)
-	return true
+	var sc := _scale_to(ov[0] if ov.size() else body, BIG if big else SMALL)  # the ring is the note's outer edge
+	return [body, ov, sc, TINT.get(kind_.to_lower(), TINT.roll)]
 
 
 ## roll / balloon: tinted head, stretched middle, end cap

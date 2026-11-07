@@ -67,23 +67,23 @@ static func _tag_pair(lc: Color) -> Array:
 
 static func backdrop(p: Player, W: float, H: float) -> void:
 	var ink: Color = Palette.PRINT_INK
-	p.draw_rect(Rect2(0, 0, W, H), ink)
+	p.ink.draw_rect(Rect2(0, 0, W, H), ink)
 	var cv = p.cover
 	if cv:
-		p.draw_texture_rect(cv[1], Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.5))
-	p.draw_rect(Rect2(0, 0, W, H), Color(ink, 0.55))
-	UI.fade_v(p, Rect2(0, 0, W, 220), Color(ink, 0.6), Color(ink, 0.0))
-	UI.fade_v(p, Rect2(0, H - 320, W, 320), Color(ink, 0.0), Color(ink, 0.8))
+		p.ink.draw_texture_rect(cv[1], Rect2(0, 0, W, H), false, Color(1, 1, 1, 0.5))
+	p.ink.draw_rect(Rect2(0, 0, W, H), Color(ink, 0.55))
+	UI.fade_v(p.ink, Rect2(0, 0, W, 220), Color(ink, 0.6), Color(ink, 0.0))
+	UI.fade_v(p.ink, Rect2(0, H - 320, W, 320), Color(ink, 0.0), Color(ink, 0.8))
 	if not p.course.is_empty():
 		var tint: Color = cv[2] if cv else Browser.level_color(float(p.course.level)).darkened(0.1)
-		UI.glow(p, Vector2(260, 200), 540.0, Color(tint, 0.10))
+		UI.glow(p.ink, Vector2(260, 200), 540.0, Color(tint, 0.10))
 
 
 ## a small ink tag on the paper (the course's tag is filled with its own colour); returns the x after it
 static func _tag(p: Player, x: float, y: float, label: String, fill: Color, txt: Color) -> float:
 	var w := UI.tw(label, 10, UI.CAPS) + 18.0
-	UI.fill(p, UI.plate_pts(Rect2(x, y, w, 18.0), 4.0), fill)
-	UI.text(p, label, Vector2(x + w / 2.0, y + 13.0), 10, txt, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.fill(p.ink, UI.plate_pts(Rect2(x, y, w, 18.0), 4.0), fill)
+	UI.text(p.ink, label, Vector2(x + w / 2.0, y + 13.0), 10, txt, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	return x + w + 8.0
 
 
@@ -93,25 +93,25 @@ static func header(p: Player, W: float) -> void:
 	var paper: Color = Palette.PRINT_PAPER
 	var r := Rect2(20, 18, minf(W - 470.0, 780.0), 86)
 	if not p.course.is_empty():  # a course-coloured halftone tucks under the tag's cut edge
-		UI.halftone_in(p, UI.cut_panel_pts(Rect2(r.end.x - 40.0, r.position.y, 160.0, r.size.y)), 11.0, 4.0,
+		UI.halftone_in(p.ink, UI.cut_panel_pts(Rect2(r.end.x - 40.0, r.position.y, 160.0, r.size.y)), 11.0, 4.0,
 			Vector3(1.81, -0.0015, -0.002), Color(lc, 0.4))
-	UI.shadow(p, r, 10.0, 0.4)
+	UI.shadow(p.ink, r, 10.0, 0.4)
 	var pts := UI.cut_panel_pts(r)
-	UI.fill(p, pts, Palette.PRINT_STOCK)
-	UI.outline(p, pts, Color(ink, 0.22))
+	UI.fill(p.ink, pts, Palette.PRINT_STOCK)
+	UI.outline(p.ink, pts, Color(ink, 0.22))
 	var cov := Rect2(30, 30, 62, 62)
 	var cv = p.cover
 	if cv:
-		p.draw_texture_rect_region(cv[0], cov, UI.cover_square(cv[0]))
+		p.ink.draw_texture_rect_region(cv[0], cov, UI.cover_square(cv[0]))
 	else:  # no cover: a wash of the course colour on the paper, the title's first letter printed on it in ink
-		UI.fade_v(p, cov, Color(lc, 0.5), Color(lc, 0.15))
-		UI.text(p, str(p.song.get("title", "?")).left(1).to_upper(), cov.get_center() + Vector2(0, 17), 36, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
-	p.draw_rect(cov, Color(0, 0, 0, 0.25), false, 1.0)
+		UI.fade_v(p.ink, cov, Color(lc, 0.5), Color(lc, 0.15))
+		UI.text(p.ink, str(p.song.get("title", "?")).left(1).to_upper(), cov.get_center() + Vector2(0, 17), 36, ink, UI.NUM, HORIZONTAL_ALIGNMENT_CENTER)
+	p.ink.draw_rect(cov, Color(0, 0, 0, 0.25), false, 1.0)
 	var tx := 106.0
 	var tw := r.size.x - tx - 26.0 - UI.SLANT * r.size.y
 	var title: String = p.song.get("title", p.chart.get("title", "?"))
-	UI.text(p, UI.fit(title, tw, 25, UI.BOLD), Vector2(tx, 54), 25, ink, UI.BOLD)
-	UI.text(p, UI.fit(str(p.song.get("sub", "")), tw, 13), Vector2(tx, 74), 13, Color(ink, 0.62))
+	UI.text(p.ink, UI.fit(title, tw, 25, UI.BOLD), Vector2(tx, 54), 25, ink, UI.BOLD)
+	UI.text(p.ink, UI.fit(str(p.song.get("sub", "")), tw, 13), Vector2(tx, 74), 13, Color(ink, 0.62))
 	var cx := tx
 	if not p.course.is_empty():
 		var pair := _tag_pair(lc)
@@ -131,7 +131,7 @@ static func hud(p: Player, W: float, cur, br: String) -> void:
 	score(p, W)
 	gauge(p, W, br)
 	run_panel(p, W)
-	UI.text(p, "M%s" % (str(cur.m) if cur else "–"), Vector2(W - 28, 152), 10, Color(Palette.PRINT_GREY, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(p.ink, "M%s" % (str(cur.m) if cur else "–"), Vector2(W - 28, 152), 10, Color(Palette.PRINT_GREY, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## the hero: the score, paper type straight on the wall (no halftone behind it — it counts up)
@@ -139,18 +139,18 @@ static func score(p: Player, W: float) -> void:
 	var right := W - 28.0
 	var paper: Color = Palette.PRINT_PAPER
 	var grey: Color = Palette.PRINT_GREY
-	UI.text(p, "SCORE", Vector2(right, 34), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(p.ink, "SCORE", Vector2(right, 34), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	var shown := roundi(p._score_shown)
 	var target: int = p.summary().score
 	if shown != target:
 		shown -= shown % 50  # while the count-up runs, the hero re-shapes a few times a second, not once a frame
-	UI.text(p, UI.grouped(shown), Vector2(right, 112.0), 82, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(p.ink, UI.grouped(shown), Vector2(right, 112.0), 82, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 	if p.best_score > 0:
 		if shown > p.best_score:  # NEW BEST in the course colour, at the line's end
-			UI.text(p, "NEW BEST", Vector2(right, 132), 10, Browser.level_color(float(p.course.level)), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
-			UI.text(p, "BEST %s   " % UI.grouped(p.best_score), Vector2(right - UI.tw("NEW BEST", 10, UI.CAPS), 132), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+			UI.text(p.ink, "NEW BEST", Vector2(right, 132), 10, Browser.level_color(float(p.course.level)), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+			UI.text(p.ink, "BEST %s   " % UI.grouped(p.best_score), Vector2(right - UI.tw("NEW BEST", 10, UI.CAPS), 132), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
-			UI.text(p, "BEST %s" % UI.grouped(p.best_score), Vector2(right, 132), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+			UI.text(p.ink, "BEST %s" % UI.grouped(p.best_score), Vector2(right, 132), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## the gauge: 50 slats, the clear line marked; the slats beyond it are the course colour
@@ -165,10 +165,10 @@ static func gauge(p: Player, W: float, br: String) -> void:
 	var paper: Color = Palette.PRINT_PAPER
 	var grey: Color = Palette.PRINT_GREY
 	var lc := Browser.level_color(float(p.course.level))
-	UI.text(p, "GAUGE", Vector2(gr.position.x, gr.position.y - 10.0), 10, Color(grey, 0.9), UI.CAPS)
+	UI.text(p.ink, "GAUGE", Vector2(gr.position.x, gr.position.y - 10.0), 10, Color(grey, 0.9), UI.CAPS)
 	var pts := UI.slant_pts(gr.position.x, gr.end.x, gr.position.y - 3.0, gr.end.y + 3.0)
-	UI.fill(p, pts, Color(Palette.PRINT_PLATE, 0.8))
-	UI.outline(p, pts, Color(paper, 0.14))
+	UI.fill(p.ink, pts, Color(Palette.PRINT_PLATE, 0.8))
+	UI.outline(p.ink, pts, Color(paper, 0.14))
 	for i in segs:
 		var x := gr.position.x + i * sw
 		var beyond: bool = (i + 0.5) * 100.0 / segs >= clear
@@ -181,28 +181,28 @@ static func gauge(p: Player, W: float, br: String) -> void:
 		else:
 			col = Color(base, 0.10 if beyond else 0.07)
 		if i == segs - 1:  # the plate's right edge leans; a straight slat would poke out of it
-			p.draw_colored_polygon(_slat_pts(gr, seg.position.x, seg.end.x), col)
+			p.ink.draw_colored_polygon(_slat_pts(gr, seg.position.x, seg.end.x), col)
 		else:
-			p.draw_rect(seg, col)
+			p.ink.draw_rect(seg, col)
 	var fx: bool = Settings.get_v("fx_rings")
 	var since_hit: int = t - p._flash_at
 	if fx and since_hit < Player.HIT_FLASH_MS:  # the last hit brightens the lit part for a moment
-		p.draw_rect(Rect2(gr.position, Vector2(gr.size.x * p._gauge_shown / 100.0, gr.size.y)), Color(1, 1, 1, 0.18 * (1.0 - float(since_hit) / Player.HIT_FLASH_MS)))
+		p.ink.draw_rect(Rect2(gr.position, Vector2(gr.size.x * p._gauge_shown / 100.0, gr.size.y)), Color(1, 1, 1, 0.18 * (1.0 - float(since_hit) / Player.HIT_FLASH_MS)))
 	var since_clear: int = t - p._clear_at
 	var lift := 1.0
 	if fx and since_clear < Player.CLEAR_FLASH_MS:  # crossing the clear line flashes the whole bar
 		var k := 1.0 - float(since_clear) / Player.CLEAR_FLASH_MS
-		p.draw_rect(gr.grow(3.0), Color(1, 1, 1, 0.35 * k))
+		p.ink.draw_rect(gr.grow(3.0), Color(1, 1, 1, 0.35 * k))
 		lift += 0.7 * (1.0 - Player._ease_out(float(since_clear) / Player.CLEAR_FLASH_MS))
 	var mx := gr.position.x + gr.size.x * clear / 100.0
-	p.draw_rect(Rect2(mx - 1, gr.position.y - 5.0 * lift, 2, gr.size.y + 10.0 * lift), paper)
-	UI.text(p, "CLEAR %d%%" % int(clear), Vector2(mx, gr.end.y + 20.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	p.ink.draw_rect(Rect2(mx - 1, gr.position.y - 5.0 * lift, 2, gr.size.y + 10.0 * lift), paper)
+	UI.text(p.ink, "CLEAR %d%%" % int(clear), Vector2(mx, gr.end.y + 20.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	var pct_x := gr.end.x + 18.0
-	UI.text(p, "%d%%" % roundi(p._gauge_shown), Vector2(pct_x, gr.position.y + 16.0), 20, paper if p._gauge_shown >= clear else Color(paper, 0.85), UI.NUM)
+	UI.text(p.ink, "%d%%" % roundi(p._gauge_shown), Vector2(pct_x, gr.position.y + 16.0), 20, paper if p._gauge_shown >= clear else Color(paper, 0.85), UI.NUM)
 	if br != "":
 		var name: String = Player.BRANCH_NAME[br]
 		var col: Color = {"N": Color("#c9d1e0"), "E": Color("#7cc4ff"), "M": Color("#e09bff")}[br]
-		UI.chip(p, name.to_upper(), pct_x + 64.0, gr.position.y - 3.0, col)
+		UI.chip(p.ink, name.to_upper(), pct_x + 64.0, gr.position.y - 3.0, col)
 
 
 ## a gauge slat cut by the plate's right edge, which leans left by SLANT per px down from its
@@ -230,22 +230,22 @@ static func run_panel(p: Player, W: float) -> void:
 	# left: accuracy and the counts
 	var lx := 24.0
 	var lw := 276.0
-	UI.text(p, "ACCURACY", Vector2(lx, 400), 10, Color(grey, 0.9), UI.CAPS)
-	UI.text(p, "%.1f%%" % (100.0 * s.good / judged) if judged > 0 else "–", Vector2(lx, 436), 30, paper, UI.NUM)
-	UI.text(p, "OF NOTES HIT GOOD", Vector2(lx, 454), 9, Color(grey, 0.8), UI.CAPS)
+	UI.text(p.ink, "ACCURACY", Vector2(lx, 400), 10, Color(grey, 0.9), UI.CAPS)
+	UI.text(p.ink, "%.1f%%" % (100.0 * s.good / judged) if judged > 0 else "–", Vector2(lx, 436), 30, paper, UI.NUM)
+	UI.text(p.ink, "OF NOTES HIT GOOD", Vector2(lx, 454), 9, Color(grey, 0.8), UI.CAPS)
 	var rows := [["GOOD", s.good, Player.JUDGE_COL.good], ["OK", s.ok, Player.JUDGE_COL.ok], ["BAD", s.bad, Player.JUDGE_COL.bad]]
 	for i in 3:
 		var y := 494.0 + i * 30.0
-		p.draw_rect(Rect2(lx, y - 12.0, 3.0, 16.0), rows[i][2])
-		UI.text(p, rows[i][0], Vector2(lx + 14.0, y), 10, Color(grey, 0.9), UI.CAPS)
-		UI.text(p, str(rows[i][1]), Vector2(lx + lw, y + 2.0), 20, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
+		p.ink.draw_rect(Rect2(lx, y - 12.0, 3.0, 16.0), rows[i][2])
+		UI.text(p.ink, rows[i][0], Vector2(lx + 14.0, y), 10, Color(grey, 0.9), UI.CAPS)
+		UI.text(p.ink, str(rows[i][1]), Vector2(lx + lw, y + 2.0), 20, paper, UI.NUM, HORIZONTAL_ALIGNMENT_RIGHT)
 		if i < 2:
-			p.draw_line(Vector2(lx, y + 13.0), Vector2(lx + lw, y + 13.0), Color(paper, 0.08), 1.0)
+			p.ink.draw_line(Vector2(lx, y + 13.0), Vector2(lx + lw, y + 13.0), Color(paper, 0.08), 1.0)
 	var cols := [["COMBO", s.combo], ["MAX", s.max_combo], ["SLIPS", s.slips if r.alt else "–"]]
 	for i in 3:
 		var cx := lx + i * 96.0
-		UI.text(p, cols[i][0], Vector2(cx, 612), 9, Color(grey, 0.9), UI.CAPS)
-		UI.text(p, str(cols[i][1]), Vector2(cx, 640), 18, paper, UI.NUM)
+		UI.text(p.ink, cols[i][0], Vector2(cx, 612), 9, Color(grey, 0.9), UI.CAPS)
+		UI.text(p.ink, str(cols[i][1]), Vector2(cx, 640), 18, paper, UI.NUM)
 	# right: the timing bar; the song bar runs along the bottom edge
 	var gr: Rect2 = p._gauge_rect(W)
 	_timing_bar(p, gr.position.x, 408.0, gr.size.x)
@@ -260,17 +260,17 @@ static func _timing_bar(p: Player, x0: float, y: float, w: float) -> void:
 	var cx := x0 + half
 	var paper: Color = Palette.PRINT_PAPER
 	var grey: Color = Palette.PRINT_GREY
-	UI.text(p, "TIMING", Vector2(x0, y - 12.0), 10, Color(grey, 0.9), UI.CAPS)
-	UI.text(p, "◂ FAST", Vector2(x0 + 70.0, y - 12.0), 10, grey, UI.CAPS)
-	UI.text(p, "SLOW ▸", Vector2(x0 + w, y - 12.0), 10, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(p.ink, "TIMING", Vector2(x0, y - 12.0), 10, Color(grey, 0.9), UI.CAPS)
+	UI.text(p.ink, "◂ FAST", Vector2(x0 + 70.0, y - 12.0), 10, grey, UI.CAPS)
+	UI.text(p.ink, "SLOW ▸", Vector2(x0 + w, y - 12.0), 10, grey, UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	var bar := Rect2(x0, y, w, 16.0)
-	p.draw_rect(bar, Color(Palette.PRINT_INK, 0.5))
+	p.ink.draw_rect(bar, Color(Palette.PRINT_INK, 0.5))
 	var ok_w: float = Player.WIN.ok / win * half
 	var good_w: float = Player.WIN.good / win * half
-	p.draw_rect(Rect2(cx - ok_w, y, ok_w * 2.0, 16.0), Color(1, 1, 1, 0.07))
-	p.draw_rect(Rect2(cx - good_w, y, good_w * 2.0, 16.0), Color(Player.JUDGE_COL.good, 0.2))
-	p.draw_rect(bar, Color(paper, 0.14), false, 1.0)
-	p.draw_line(Vector2(cx, y - 3.0), Vector2(cx, y + 19.0), Color(paper, 0.7), 1.0)
+	p.ink.draw_rect(Rect2(cx - ok_w, y, ok_w * 2.0, 16.0), Color(1, 1, 1, 0.07))
+	p.ink.draw_rect(Rect2(cx - good_w, y, good_w * 2.0, 16.0), Color(Player.JUDGE_COL.good, 0.2))
+	p.ink.draw_rect(bar, Color(paper, 0.14), false, 1.0)
+	p.ink.draw_line(Vector2(cx, y - 3.0), Vector2(cx, y + 19.0), Color(paper, 0.7), 1.0)
 	var sum := 0.0
 	var n := 0
 	for i in range(r.ticks.size() - 1, -1, -1):
@@ -281,15 +281,15 @@ static func _timing_bar(p: Player, x0: float, y: float, w: float) -> void:
 		var a := 1.0 - age / TICK_MS
 		var col: Color = Player.JUDGE_COL[tk[2]]
 		var x := cx + clampf(tk[1] / win, -1.0, 1.0) * half
-		p.draw_rect(Rect2(x - 1.0, y - 4.0, 2.0, 24.0), Color(col, a))
+		p.ink.draw_rect(Rect2(x - 1.0, y - 4.0, 2.0, 24.0), Color(col, a))
 		if tk[2] != "bad" and n < 10:
 			sum += tk[1]
 			n += 1
 	if n >= 3:  # where your recent hits average out
 		var avg: float = sum / n
 		var ax := cx + clampf(avg / win, -1.0, 1.0) * half
-		p.draw_colored_polygon(PackedVector2Array([Vector2(ax - 5.0, y + 28.0), Vector2(ax + 5.0, y + 28.0), Vector2(ax, y + 21.0)]), paper)
-		UI.text(p, "AVERAGE %+.0f MS" % (avg * 1000.0), Vector2(cx, y + 46.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+		p.ink.draw_colored_polygon(PackedVector2Array([Vector2(ax - 5.0, y + 28.0), Vector2(ax + 5.0, y + 28.0), Vector2(ax, y + 21.0)]), paper)
+		UI.text(p.ink, "AVERAGE %+.0f MS" % (avg * 1000.0), Vector2(cx, y + 46.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## The song as an ink band along the bottom edge (out of the way of the lane): printed dots of
@@ -308,26 +308,26 @@ static func _ribbon(p: Player, W: float, H: float) -> void:
 	var bh := 12.0
 	var paper: Color = Palette.PRINT_PAPER
 	var grey: Color = Palette.PRINT_GREY
-	UI.text(p, "SONG", Vector2(x0, by - 24.0), 10, Color(grey, 0.9), UI.CAPS)
+	UI.text(p.ink, "SONG", Vector2(x0, by - 24.0), 10, Color(grey, 0.9), UI.CAPS)
 	var lg := x0 + 52.0
-	p.draw_rect(Rect2(lg, by - 32.0, 8.0, 8.0), BAD_COL)
-	UI.text(p, "MISSED", Vector2(lg + 14.0, by - 24.0), 9, Color(grey, 0.8), UI.CAPS)
+	p.ink.draw_rect(Rect2(lg, by - 32.0, 8.0, 8.0), BAD_COL)
+	UI.text(p.ink, "MISSED", Vector2(lg + 14.0, by - 24.0), 9, Color(grey, 0.8), UI.CAPS)
 	if r.alt:
-		p.draw_rect(Rect2(lg + 72.0, by - 32.0, 8.0, 8.0), SLIP_COL)
-		UI.text(p, "SAME HAND", Vector2(lg + 86.0, by - 24.0), 9, Color(grey, 0.8), UI.CAPS)
+		p.ink.draw_rect(Rect2(lg + 72.0, by - 32.0, 8.0, 8.0), SLIP_COL)
+		UI.text(p.ink, "SAME HAND", Vector2(lg + 86.0, by - 24.0), 9, Color(grey, 0.8), UI.CAPS)
 	var span_s: float = (t1 - t0) / r.speed
 	var el := prog * span_s
-	UI.text(p, "%d:%02d / %d:%02d" % [int(el) / 60, int(el) % 60, int(span_s) / 60, int(span_s) % 60], Vector2(x0 + w, by - 24.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(p.ink, "%d:%02d / %d:%02d" % [int(el) / 60, int(el) % 60, int(span_s) / 60, int(span_s) % 60], Vector2(x0 + w, by - 24.0), 10, Color(grey, 0.9), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 	# the band, as a poster's foot: dots of paper grow up out of the ink (baked once), then solid ink
 	var lead := UI.BAND_LEAD
-	UI.halftone_in(p, UI.slab_pts(x0, by - lead, x0 + w, by, 0.0), 12.0, 5.0,
+	UI.halftone_in(p.ink, UI.slab_pts(x0, by - lead, x0 + w, by, 0.0), 12.0, 5.0,
 		Vector3(-float(by - lead) / lead, 0.0, 1.0 / lead), Color(paper, 0.4))
-	UI.fill(p, UI.slab_pts(x0, by, x0 + w, by + bh, 0.0), Color(Palette.PRINT_INK, 0.94))
+	UI.fill(p.ink, UI.slab_pts(x0, by, x0 + w, by + bh, 0.0), Color(Palette.PRINT_INK, 0.94))
 	var dens: PackedFloat64Array = r.density
 	var cells := int(w / 3.0)
 	var cw := w / cells
 	if dens.size() < BINS:  # no density yet (before the core's first tick): the bar, without the colours
-		UI.fill(p, UI.slab_pts(x0, by, x0 + w * prog, by + bh, 0.0), Color(paper, 0.35))
+		UI.fill(p.ink, UI.slab_pts(x0, by, x0 + w * prog, by + bh, 0.0), Color(paper, 0.35))
 	else:
 		var lc := Browser.level_color(float(p.course.level))
 		for b in cells:
@@ -336,13 +336,13 @@ static func _ribbon(p: Player, W: float, H: float) -> void:
 			var nps: float = lerpf(dens[i0], dens[mini(i0 + 1, BINS - 1)], u - i0)
 			var played := (float(b) + 0.5) / cells <= prog
 			var h := maxf(2.0, bh * clampf(nps / 14.0, 0.0, 1.0))  # as the browser's bar: height = notes a second (0..14)
-			p.draw_rect(Rect2(x0 + b * cw, by + bh - h, cw + 0.6, h), lc if played else Color(paper, 0.4))
-	p.draw_rect(Rect2(x0, by, w, bh), Color(paper, 0.16), false, 1.0)
+			p.ink.draw_rect(Rect2(x0 + b * cw, by + bh - h, cw + 0.6, h), lc if played else Color(paper, 0.4))
+	p.ink.draw_rect(Rect2(x0, by, w, bh), Color(paper, 0.16), false, 1.0)
 	for m in r.marks:
 		var mx := x0 + clampf((m[0] - t0) / (t1 - t0), 0.0, 1.0) * w
 		if m[1] == 0:
-			p.draw_rect(Rect2(mx - 1.0, by + bh + 2.0, 2.0, 7.0), Color(BAD_COL, 0.95))
+			p.ink.draw_rect(Rect2(mx - 1.0, by + bh + 2.0, 2.0, 7.0), Color(BAD_COL, 0.95))
 		else:
-			p.draw_rect(Rect2(mx - 1.0, by + bh + 10.0, 2.0, 6.0), Color(SLIP_COL, 0.9))
+			p.ink.draw_rect(Rect2(mx - 1.0, by + bh + 10.0, 2.0, 6.0), Color(SLIP_COL, 0.9))
 	var px := x0 + prog * w
-	p.draw_line(Vector2(px, by - 4.0), Vector2(px, by + bh + 4.0), Color(paper, 0.95), 2.0)
+	p.ink.draw_line(Vector2(px, by - 4.0), Vector2(px, by + bh + 4.0), Color(paper, 0.95), 2.0)

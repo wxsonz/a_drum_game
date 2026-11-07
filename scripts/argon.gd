@@ -32,6 +32,7 @@ const DRUM_X := Player.PANEL_W - 82.0
 const DRUM_R := Player.LANE_H * 0.9 / 2.0
 
 static var _meshes := {}  ## "kind|size" -> ArrayMesh, centred on 0
+static var _mesh_of := {}  ## note kind -> its mesh in _meshes (ACCENT is constant, so this never goes stale)
 static var _styles := {}  ## roll capsule styles by size
 
 
@@ -143,11 +144,15 @@ static func barline(ci: CanvasItem, x: float, top: float, h: float) -> bool:
 
 ## dark body; ring 20/70 of the size at half alpha, ring 5/70 full; white chevron 20/70
 static func note(ci: CanvasItem, pos: Vector2, kind: String, scale := 1.0) -> bool:
-	var base := BIG if kind == "D" or kind == "K" else SMALL
-	var key := "%s|%d" % [accent_of(kind)[0].to_html(), base] + ("|plain" if kind == "roll" or kind == "balloon" else "")
-	if not _meshes.has(key):
-		_meshes[key] = _note_mesh(base, accent_of(kind), not key.ends_with("|plain"))
-	ci.draw_mesh(_meshes[key], null, Transform2D(0.0, Vector2(scale, scale), 0.0, pos))
+	var mesh = _mesh_of.get(kind)
+	if mesh == null:  # once per kind: the key was formatted for every note of every frame
+		var base := BIG if kind == "D" or kind == "K" else SMALL
+		var key := "%s|%d" % [accent_of(kind)[0].to_html(), base] + ("|plain" if kind == "roll" or kind == "balloon" else "")
+		if not _meshes.has(key):
+			_meshes[key] = _note_mesh(base, accent_of(kind), not key.ends_with("|plain"))
+		mesh = _meshes[key]
+		_mesh_of[kind] = mesh
+	ci.draw_mesh(mesh, null, Transform2D(0.0, Vector2(scale, scale), 0.0, pos))
 	return true
 
 

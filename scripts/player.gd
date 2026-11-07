@@ -136,6 +136,16 @@ func _ready() -> void:
 		p.stream = Sounds.drum(color)
 		add_child(p)
 		drum_players[color] = p
+	# the backdrop + title and the HUD on their own canvas items, under the lane (behind this
+	# node): they change rarely, so they are redrawn only when they change, not every frame
+	_back = Node2D.new()
+	_back.show_behind_parent = true
+	add_child(_back)
+	_back.draw.connect(_draw_back)
+	_hud_layer = Node2D.new()
+	_hud_layer.show_behind_parent = true
+	add_child(_hud_layer)
+	_hud_layer.draw.connect(_draw_hud_layer)
 	_warm_fonts()
 	timing_log = Settings.args.has("timing-log")
 	clock.log_frames = Settings.args.has("clock-log")
@@ -397,7 +407,10 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	clock.update(delta)
-	if run != null and results == null and not _clock_pending:  # once a frame, not 250 times a second
+	# once a drawn frame: the loop runs ~4x the screen rate, and rebuilding every note's
+	# dictionary on each pass held the loop to ~270 passes a second on dense charts (keys
+	# were read that rarely); nothing but the drawing reads the view and the notes
+	if run != null and results == null and not _clock_pending and Settings.render_due:
 		_read_core()
 		_read_notes()
 		if int(view.get("has_result", 0)) == 1:  # the run ended, and no OVER event said so
@@ -409,6 +422,7 @@ func _process(delta: float) -> void:
 			_prepared = true
 	if Settings.render_due:
 		queue_redraw()
+		_update_layers()
 	_animate(delta)
 
 
@@ -783,8 +797,19 @@ func _report_course() -> String:
 
 # ---------- drawing ----------
 
+const HUD_HZ := 60  ## the HUD's animations redraw at most this often (a hit redraws it at once)
+var ink: CanvasItem = self  ## where Hud draws: the layer being drawn
+var _back: Node2D  ## backdrop + title slab
+var _hud_layer: Node2D  ## score, gauge, panels, song bar
+var _back_sig := ""
+var _hud_sig := ""
+var _hud_at := 0
+var _layer_us := 0  ## layer drawing since the last frame, for the debug report
+var _scroll_k := 1.0  ## the scroll setting, read once a frame in _draw_all (not per note)
+
+
 func _x_at(t: float, n: Dictionary, now: float) -> float:
-	return JUDGE_X + (t - now) * (n.bpm / 60.0) * PER_BEAT * float(Settings.get_v("scroll")) * n.scroll
+	return JUDGE_X + (t - now) * (n.bpm / 60.0) * PER_BEAT * _scroll_k * n.scroll
 
 
 func _text(s: String, pos: Vector2, size: int, color: Color, align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
@@ -800,7 +825,8 @@ func _draw() -> void:
 	_mark_at = t0
 	_draw_all()
 	if report and run and not results:
-		var draw_us := Time.get_ticks_usec() - t0
+		var draw_us := Time.get_ticks_usec() - t0 + _layer_us  # the layers drawn since the last frame count too
+		_layer_us = 0
 		var interval := (t0 - _last_draw) / 1000.0 if _last_draw else 0.0
 		report.frame(t0, interval, _proc_us / 1000.0, draw_us / 1000.0, _draw_chart, clock)
 		if interval > DebugReport.SLOW_MS:
@@ -821,13 +847,10 @@ func _draw_all() -> void:
 	C_ACCENT = Palette.accent
 	var W := get_viewport_rect().size.x
 	var H := 720.0 if preview else get_viewport_rect().size.y  # the preview shows a strip of a 1280x720 screen
-	Hud.backdrop(self, W, H)
 	if course.is_empty():
 		return
-	if not preview:  # the maker's preview is the lane alone: no title slab, score or gauge
-		Hud.header(self, W)
-	_mark("draw title")
 	var now := chart_now() if run else -INF
+	_scroll_k = float(Settings.get_v("scroll"))
 	_draw_chart = now
 	var cur = null
 	if run:
@@ -857,6 +880,7 @@ func _draw_all() -> void:
 			if x > JUDGE_X - 40 and x < W and not skin.barline(self, x, top, LANE_H):
 				Look.barline(self, x, LANE_Y)
 		var hands: bool = Settings.get_v("hands") and run.alt
+		var labels := []  ## [x, note] for the hand labels, drawn after the notes
 		for i in range(run.notes.size() - 1, -1, -1):  # back to front: earlier notes on top
 			var n: Dictionary = run.notes[i]
 			if n.t > now + 12.0 or (n.t < now - 3.0 and n.get("end") == null):
@@ -870,11 +894,16 @@ func _draw_all() -> void:
 			if not skin.note(self, Vector2(x, LANE_Y), n.kind, beat):
 				Look.note(self, Vector2(x, LANE_Y), n.kind, 0.3 if n.judged != "" else 1.0)
 			if hands and x > PANEL_W + NOTE_R:
-				if n.free and n.judged == "":  # either hand starts this stretch
-					_text("R/L", Vector2(x, LANE_Y + LANE_H / 2.0 + 30), 17, Color(C_MIST, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
-				else:
-					var h: String = str(n.hand)  # the label the core says to show
-					_text(h, Vector2(x, LANE_Y + LANE_H / 2.0 + 30), 20, Color("#a8d8ff") if h == "L" else Color("#ffd0a8"), HORIZONTAL_ALIGNMENT_CENTER)
+				labels.append([x, n])
+		# the hand labels after the notes (they sit under the lane, never on a note): text between
+		# notes broke the notes' batching
+		for xl in labels:
+			var n: Dictionary = xl[1]
+			if n.free and n.judged == "":  # either hand starts this stretch
+				_text("R/L", Vector2(xl[0], LANE_Y + LANE_H / 2.0 + 30), 17, Color(C_MIST, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
+			else:
+				var h: String = str(n.hand)  # the label the core says to show
+				_text(h, Vector2(xl[0], LANE_Y + LANE_H / 2.0 + 30), 20, Color("#a8d8ff") if h == "L" else Color("#ffd0a8"), HORIZONTAL_ALIGNMENT_CENTER)
 
 	_mark("draw notes")
 	# left panel and drum, over the notes so misses slide under it (not in the maker's preview:
@@ -907,9 +936,6 @@ func _draw_all() -> void:
 		if Settings.get_v("fx_explosion") and run.judge and skin.kind_of("effects") != "argon":
 			Look.burst(self, LANE_Y, run.judge, Time.get_ticks_msec())
 		_mark("draw burst")
-		if not preview:  # the preview is the lane alone: no score, gauge or measure panel
-			_draw_hud(W, cur, br)
-			_mark("draw hud")
 		_draw_balloons(now)
 		_draw_flying(W)
 		_mark("draw flying")
@@ -1055,8 +1081,55 @@ func _hit_glow(top: float) -> void:
 		draw_rect(Rect2(JUDGE_X - w / 2.0, top, w, LANE_H), col)
 
 
-func _draw_hud(W: float, cur, br: String) -> void:
-	Hud.hud(self, W, cur, br)
+## The backdrop and the title slab (layer _back): redrawn when _layer_sigs() says they changed.
+func _draw_back() -> void:
+	var t0 := Time.get_ticks_usec()
+	ink = _back
+	var W := get_viewport_rect().size.x
+	var H := 720.0 if preview else get_viewport_rect().size.y  # the preview shows a strip of a 1280x720 screen
+	Hud.backdrop(self, W, H)
+	if not course.is_empty() and not preview:  # the maker's preview is the lane alone: no title slab
+		Hud.header(self, W)
+	ink = self
+	_layer_us += Time.get_ticks_usec() - t0
+
+
+## Score, gauge, panels and the song bar (layer _hud_layer): redrawn on a hit, else at most
+## HUD_HZ times a second for its count-ups, fades and the song bar's playhead.
+func _draw_hud_layer() -> void:
+	if run == null or course.is_empty() or preview:  # the preview is the lane alone
+		return
+	var t0 := Time.get_ticks_usec()
+	ink = _hud_layer
+	var now := chart_now()
+	var cur = null
+	for b in run.bars:  # bars() near now; the last one started is the current measure
+		if b.t <= now:
+			cur = b
+	Hud.hud(self, get_viewport_rect().size.x, cur, str(run.branch))
+	ink = self
+	_layer_us += Time.get_ticks_usec() - t0
+
+
+## Queue the layers that changed (once a drawn frame): the backdrop on a new song, cover, size or
+## run options; the HUD on any judged hit or count change, else at most HUD_HZ times a second.
+func _update_layers() -> void:
+	var back_sig := str([get_viewport_rect().size, preview, cover, song.get("title", ""), song.get("sub", ""),
+		course.get("level", ""), _course_key(), autoplay, Palette.PRINT_INK,
+		[run.speed, run.from, run.to, run.layout] if run else null])
+	if back_sig != _back_sig:
+		_back_sig = back_sig
+		_back.queue_redraw()
+	var hud_sig := str([run.stats, run.branch, run.marks.size(), run.ticks.size(), best_score, get_viewport_rect().size]) if run else ""
+	var t := Time.get_ticks_msec()
+	if hud_sig != _hud_sig or (run and t - _hud_at >= 1000 / HUD_HZ):
+		_hud_sig = hud_sig
+		_hud_at = t
+		_hud_layer.queue_redraw()
+
+
+func _course_key() -> String:
+	return str(course.get("name", "")) + "|" + str(course.get("course", ""))
 
 
 ## lines for the stats overlay (F3) while a run is going
