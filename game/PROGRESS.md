@@ -50,7 +50,7 @@
 | calibrate-e | scripts/calibrate.gd | worker-3, then qa | kit-01 | done | calibrate as one big number |
 | wave 2 | settings, play HUD | - | browser-e | todo | each its own shape; the play HUD last. Transitions keep their dots (the human likes them there) |
 | render-pace | scripts/settings.gd | manager | - | done | 14da6c7: frames on a fixed schedule; a true 240 fps where drawing keeps up (the human's note judder) |
-| lane-fast | scripts/player.gd, hud.gd, look.gd, skin.gd | manager | render-pace | todo | drawing cheap enough for 480 Hz (osu!lazer's 2x refresh); stress chart 2663, reports/lane_fast/. Done directly, not by the team (the human, 2026-11-08) |
+| lane-fast | scripts/player.gd, hud.gd, skin.gd, argon.gd | manager | render-pace | done | 20025a8: dense stress chart 195 -> 240 fps, loop 263 -> ~510/s; --fps 0 gives the smoothest motion. Waiting for the human to try (240 vs 480 Hz, loop cap) |
 
 Status: `todo` → `card` → `working` → `checks` → `QA` → `done`, or `blocked`
 (waiting for the human).
