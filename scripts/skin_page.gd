@@ -20,7 +20,8 @@ const TILES_Y := 346.0  ## the part tiles
 const TILE_H := 214.0
 const BASE_Y := 590.0  ## the base skin row
 const DRAWER_H := 236.0
-const TOAST_S := 2.4  ## how long the bar saying what changed stays up
+const TOAST_S := 2.4  ## how long the drawer peeks up after a pick
+const PEEK_H := 58.0  ## the drawer's height when it peeks: one row
 const SLIDE_S := 0.22  ## the drawer's and the bar's slide
 const VIEW_H := 236.0  ## the song lane's strip (a SubViewport), centred on Y
 const LOOP_S := 20.0  ## the song lane plays this long from the song's preview point, then again
@@ -63,7 +64,8 @@ var _open := ""  ## the part whose dropdown is open ("" none)
 var _dd_hi := -1  ## the dropdown row the keys are on
 var _drawer := 0.0  ## 0 hidden .. 1 up (eased)
 var _drawer_p := 0.0  ## the drawer's progress, linear; _drawer is it eased
-var _toast := ""  ## the last pick, as the bar from the bottom says it
+var _toast := ""  ## the part just picked: the drawer peeks up with only its row
+var _toast_from := ""  ## what it wore before
 var _toast_at := -100.0
 var song_mode := false  ## the lane plays the selected song (else the demo pattern)
 var _song_note := ""  ## what the song lane is doing, when it isn't playing: loading, or why not
@@ -343,7 +345,8 @@ func _clicked(h: Array) -> void:
 			_close_dropdown()
 			var after := _current_text(part)
 			if after != before:  # a bar comes up from the bottom and says what changed
-				_toast = "%s    %s  →  %s" % [INFO[part][0].to_upper(), before, after]
+				_toast = part  # the drawer peeks up with just this part's row, lit
+				_toast_from = before
 				_toast_at = Time.get_ticks_msec() / 1000.0
 		"load":
 			_close_dropdown()
@@ -431,7 +434,6 @@ func _draw() -> void:
 		_draw_tile(TILES[i], _tile_rect(i, W))
 	_draw_base_row(W)
 	_draw_drawer(W)
-	_draw_toast(W)
 	if _open != "":
 		_draw_dropdown(W)
 
@@ -768,19 +770,33 @@ func _draw_dropdown(W: float) -> void:
 ## is), up while the pointer is at the bottom or on it. A click on a row opens that part's dropdown.
 func _draw_drawer(W: float) -> void:
 	var H := size.y
-	var top := H - DRAWER_H * _drawer
+	var peek := _peek()
+	var h := maxf(DRAWER_H * _drawer, PEEK_H * peek)
+	var peeking := PEEK_H * peek > DRAWER_H * _drawer  # up only for the pick: its one row
+	var top := H - h
 	var paper := Palette.PRINT_PAPER
 	# the tab, always there, riding on the drawer's top edge
 	var tab := Rect2(W / 2.0 - 90.0, top - 26.0, 180.0, 26.0)
-	UI.fill(self, _box(Rect2(tab.position, tab.size + Vector2(0.0, 1.0))), Color(Palette.PRINT_STOCK, 0.9 if _drawer > 0.5 else 0.25))
-	UI.text(self, "ALL PARTS", tab.get_center() + Vector2(-8.0, 5.0), UI.LABEL, Palette.PRINT_INK if _drawer > 0.5 else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.fill(self, _box(Rect2(tab.position, tab.size + Vector2(0.0, 1.0))), Color(Palette.PRINT_STOCK, 0.9 if h > 30.0 else 0.25))
+	UI.text(self, "ALL PARTS", tab.get_center() + Vector2(-8.0, 5.0), UI.LABEL, Palette.PRINT_INK if h > 30.0 else paper, UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
 	var cc := tab.get_center() + Vector2(52.0, 0.0)  # an up arrow: the drawer comes up from here
-	var ac: Color = Palette.PRINT_INK if _drawer > 0.5 else paper
+	var ac: Color = Palette.PRINT_INK if h > 30.0 else paper
 	draw_polyline(PackedVector2Array([cc + Vector2(-5.0, 2.5), cc + Vector2(0.0, -2.5), cc + Vector2(5.0, 2.5)]), ac, 1.5, true)
 	_hits.append([tab, "drawer", ""])
-	if _drawer <= 0.01:
+	if h <= 0.5:
 		return
 	var r := Rect2(0.0, top, W, DRAWER_H)
+	if peeking:
+		draw_rect(r, Palette.PRINT_STOCK)
+		draw_rect(Rect2(0.0, top, W, 3.0), Color(Palette.PRINT_INK, 0.6))
+		_hits.append([r, "drawer", ""])
+		var rr := Rect2(40.0, top + 14.0, W - 80.0, ROW_H)
+		UI.fill(self, _box(rr), Palette.PRINT_INK)
+		UI.icon(self, "check", Vector2(rr.position.x + 18.0, rr.get_center().y), 12.0, Palette.PRINT_STOCK)
+		UI.text(self, INFO[_toast][0], Vector2(rr.position.x + 36.0, rr.position.y + 20.0), UI.SMALL, Palette.PRINT_STOCK)
+		UI.text(self, "%s  →  %s" % [_toast_from, _current_text(_toast)], Vector2(rr.end.x - 14.0, rr.position.y + 20.0), UI.SMALL, Palette.PRINT_STOCK, UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		_hits.append([rr, "row", _toast])
+		return
 	draw_rect(r, Palette.PRINT_STOCK)
 	draw_rect(Rect2(0.0, top, W, 3.0), Color(Palette.PRINT_INK, 0.6))
 	_hits.append([r, "drawer", ""])
@@ -802,20 +818,14 @@ func _draw_drawer(W: float) -> void:
 		y += ROW_H
 
 
-## The bar from the bottom after a pick: only what changed, then it goes again (eased both ways).
-func _draw_toast(W: float) -> void:
+## How far the drawer peeks after a pick (0..1, eased both ways): it rises with only the picked
+## part's row, so the drawer is seen to be there, then sinks again.
+func _peek() -> float:
 	var t := Time.get_ticks_msec() / 1000.0 - _toast_at
 	if _toast == "" or t > TOAST_S + SLIDE_S:
-		return
+		return 0.0
 	var p := clampf(t / SLIDE_S, 0.0, 1.0) if t < TOAST_S else clampf(1.0 - (t - TOAST_S) / SLIDE_S, 0.0, 1.0)
-	var e := 1.0 - pow(1.0 - p, 3.0)
-	var w := minf(620.0, W - 80.0)
-	var r := Rect2(W / 2.0 - w / 2.0, size.y + 4.0 - 84.0 * e, w, 44.0)  # rises from under the edge to clear the drawer's tab
-	draw_rect(Rect2(r.position + Vector2(4.0, 4.0), r.size), Color(0, 0, 0, 0.4 * e))
-	draw_rect(r, Palette.PRINT_STOCK)
-	draw_rect(Rect2(r.position, Vector2(5.0, r.size.y)), Palette.accent)
-	UI.icon(self, "check", Vector2(r.position.x + 26.0, r.get_center().y), 13.0, Palette.PRINT_INK)
-	UI.text(self, UI.fit(_toast, w - 70.0, UI.SMALL), Vector2(r.position.x + 46.0, r.position.y + 28.0), UI.SMALL, Palette.PRINT_INK)
+	return 1.0 - pow(1.0 - p, 3.0)
 
 
 func _process(delta: float) -> void:
@@ -833,7 +843,8 @@ func _process(delta: float) -> void:
 			_spl.preview_step(_s_at)
 	var m := get_local_mouse_position()
 	var now := Time.get_ticks_msec() / 1000.0
-	var up: bool = m.y > size.y - 28.0 or (_drawer > 0.5 and m.y > size.y - DRAWER_H - 28.0)
+	var up: bool = m.y > size.y - 28.0 or (_drawer > 0.5 and m.y > size.y - DRAWER_H - 28.0) \
+		or (_peek() > 0.5 and m.y > size.y - PEEK_H - 28.0)  # the pointer onto the peeking row: all of it
 	if _open != "":
 		up = false  # a dropdown open: the drawer stays out of its way
 	_drawer_p = move_toward(_drawer_p, 1.0 if up else 0.0, delta / SLIDE_S)
