@@ -23,4 +23,5 @@ Licence lines, quoted from the files themselves:
   domain or MIT-0. See license statements at the end of this file.`
 
 `decoders.h` / `decoders.c` are our glue: one `tp_decode` call over all
-three, each decoding to mono float32 (the mean of the channels).
+three, each decoding to mono float32 (the mean of the channels), and
+`tp_decode_stereo`, the same keeping left and right (for the time stretch).

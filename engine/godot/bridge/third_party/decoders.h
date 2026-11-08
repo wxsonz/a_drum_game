@@ -28,6 +28,12 @@ int tp_decode(const void *buf, size_t len, e_tp_format fmt,
 		float **out, size_t *out_count, int *out_rate,
 		char *err, size_t err_cap);
 
+/* 3. the same, keeping two channels: *out is interleaved stereo float32
+   (left, right), *out_frames frames. A mono file comes out twice. */
+int tp_decode_stereo(const void *buf, size_t len, e_tp_format fmt,
+		float **out, size_t *out_frames, int *out_rate,
+		char *err, size_t err_cap);
+
 # ifdef __cplusplus
 }
 # endif

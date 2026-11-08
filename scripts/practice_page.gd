@@ -45,6 +45,8 @@ var loop := false
 var _beats := PackedFloat64Array()  ## every beat's time (the snap grid on BEAT)
 var _picks := {}  ## "dir|course" -> [from_t, to_t]: kept for this session
 var _audio := AudioStreamPlayer.new()
+var _song: AudioStream  ## the song as it is (LISTEN at 1x, or with SPEED; TEMPO plays a stretched copy)
+var _scale := 1.0  ## song seconds per second of what _audio plays (the stretch's rate, else 1)
 var _listen_end := 0.0
 var _hits: Array = []
 var _hover := ""
@@ -81,6 +83,8 @@ func open(e: Dictionary, parsed: Dictionary, cname: String, audio: AudioStream) 
 	_build_beats()
 	_audio.stop()
 	_audio.stream = audio
+	_song = audio
+	_scale = 1.0
 	var pick: Array = _picks.get(_key(), [])
 	if pick.size() == 2:
 		from_t = pick[0]
@@ -513,13 +517,26 @@ func _listen() -> void:
 	if _audio.playing:
 		_audio.stop()
 		return
-	if _audio.stream == null:
+	if _song == null:
 		return
 	var sp: float = browser.speed if browser else 1.0
+	_audio.stream = _song
+	_scale = 1.0
 	_audio.pitch_scale = sp
-	Settings.apply_pitch(sp)
-	_listen_end = to_t - offset
-	_audio.play(maxf(0.0, from_t - offset))
+	if Settings.get_v("keep_pitch") and not is_equal_approx(sp, 1.0) and str(entry.get("audio", "")) != "":
+		var w: AudioStreamWAV = await Stretch.make(Settings.library.path_join(str(entry.audio)), sp)
+		if w != null:  # TEMPO: the stretched song at 1x (clean); its position times sp is the song's
+			_audio.stream = w
+			_scale = sp
+			_audio.pitch_scale = 1.0
+	Settings.apply_pitch(1.0 if _scale != 1.0 else sp)
+	_listen_end = (to_t - offset) / _scale
+	_audio.play(maxf(0.0, from_t - offset) / _scale)
+
+
+## where LISTEN is in the song (audio seconds)
+func _heard() -> float:
+	return _audio.get_playback_position() * _scale
 
 
 func _play() -> void:
@@ -534,7 +551,7 @@ func _process(delta: float) -> void:
 	_pan(delta)
 	if _audio.playing and _audio.get_playback_position() >= _listen_end:
 		if loop:
-			_audio.play(maxf(0.0, from_t - offset))
+			_audio.play(maxf(0.0, from_t - offset) / _scale)
 		else:
 			_audio.stop()
 	if Settings.render_due:
@@ -611,7 +628,7 @@ func _draw_strip(paper: Color, grey: Color, lc: Color) -> void:
 	var v1 := _strip_x(minf(song_end, _view.y))
 	draw_line(Vector2(v0, r.end.y + 3.0), Vector2(v1, r.end.y + 3.0), Color(paper, 0.5), 2.0)
 	if _audio.playing:
-		var px := _strip_x(_audio.get_playback_position() + offset)
+		var px := _strip_x(_heard() + offset)
 		draw_line(Vector2(px, r.position.y), Vector2(px, r.end.y), paper, 2.0)
 	_hits.append([r, "strip", ""])
 
@@ -673,7 +690,7 @@ func _draw_zoom(paper: Color, grey: Color, lc: Color) -> void:
 		draw_circle(Vector2(x, cy), rad + 1.5, Color(0.05, 0.05, 0.08), true, -1, true)
 		draw_circle(Vector2(x, cy), rad, col if inside else Color(col, 0.4), true, -1, true)
 	if _audio.playing:
-		var px := _zoom_x(_audio.get_playback_position() + offset)
+		var px := _zoom_x(_heard() + offset)
 		if px >= r.position.x and px <= r.end.x:
 			draw_line(Vector2(px, r.position.y), Vector2(px, r.end.y), paper, 2.0)
 	# the part's outline and grabbers, last (on top); an end off the zoom isn't drawn

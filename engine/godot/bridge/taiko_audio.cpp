@@ -764,6 +764,200 @@ Dictionary TaikoAudio::drift_trend(const PackedFloat64Array &pts_t,
 	return (run_drift_trend(in));
 }
 
+/* ---- time stretch (WSOLA) -------------------------------------------- */
+
+/* The song at another tempo, its pitch kept: waveform-similarity overlap-add.
+   Windows of WIN_S seconds are laid every half window on the output, each
+   taken from around where the tempo puts it in the input (input hop = output
+   hop * rate), moved within +-SEEK_S to the spot that best continues the
+   window laid before it (the most cross-correlation, searched on a 4x
+   decimated mono mix, then refined to the sample), and added under a Hann
+   window (two halves overlap to 1). Stereo in, 16-bit stereo out. */
+# define WIN_S 0.046
+# define SEEK_S 0.012
+# define DECIM 4
+
+static double corr(const float *a, const float *b, int n)
+{
+	double s = 0.0, ea = 0.0, eb = 0.0;
+
+	for (int i = 0; i < n; i++)
+	{
+		s += (double)a[i] * b[i];
+		ea += (double)a[i] * a[i];
+		eb += (double)b[i] * b[i];
+	}
+	return (s / sqrt(ea * eb + 1e-12));
+}
+
+static float *wsola(const float *in, size_t frames, int srate, double rate,
+		size_t *out_frames)
+{
+	int win = (int)(WIN_S * srate) & ~1;
+	int hs = win / 2;
+	int seek = (int)(SEEK_S * srate);
+	double ha = hs * rate;
+	size_t n_out = (size_t)((double)frames / rate) + (size_t)win;
+	float *out = (float *)calloc(n_out * 2, sizeof(float));
+	size_t dn = frames / DECIM + 1;
+	float *mono = (float *)malloc(dn * sizeof(float));
+	float *hann = (float *)malloc((size_t)win * sizeof(float));
+	int dwin = win / DECIM;
+	int dseek = seek / DECIM;
+	size_t written = 0;
+	long prev = 0;
+
+	if (out == NULL || mono == NULL || hann == NULL)
+	{
+		free(out);
+		free(mono);
+		free(hann);
+		return (NULL);
+	}
+	for (size_t i = 0; i < dn; i++)  /* the search's signal: mono, 4x decimated */
+	{
+		double acc = 0.0;
+		int c = 0;
+
+		for (int k = 0; k < DECIM && i * DECIM + k < frames; k++, c++)
+			acc += in[2 * (i * DECIM + k)] + in[2 * (i * DECIM + k) + 1];
+		mono[i] = c ? (float)(acc / (2.0 * c)) : 0.0f;
+	}
+	for (int i = 0; i < win; i++)
+		hann[i] = 0.5f - 0.5f * (float)cos(2.0 * M_PI * i / win);
+	for (size_t k = 0;; k++)
+	{
+		long target = (long)llround((double)k * ha);
+		long pos = target;
+		size_t o = k * (size_t)hs;
+
+		if ((size_t)target + (size_t)win + (size_t)seek + (size_t)hs >= frames || o + (size_t)win > n_out)
+			break;
+		if (k > 0)
+		{
+			/* the best match for the natural continuation of the last window */
+			long nat = prev + hs;
+			long dnat = nat / DECIM;
+			double best = -2.0;
+			long bd = 0;
+
+			for (long d = -dseek; d <= dseek; d++)
+			{
+				long c0 = target / DECIM + d;
+
+				if (c0 < 0 || (size_t)(c0 + dwin) >= dn || (size_t)(dnat + dwin) >= dn)
+					continue;
+				double v = corr(mono + dnat, mono + c0, dwin);
+				if (v > best)
+				{
+					best = v;
+					bd = d;
+				}
+			}
+			pos = target + bd * DECIM;
+			/* refine to the sample, +-DECIM, on the full-rate mix */
+			{
+				double b2 = -2.0;
+				long p2 = pos;
+
+				for (long d = -DECIM; d <= DECIM; d++)
+				{
+					long c0 = pos + d;
+					double s2 = 0.0, e1 = 0.0, e2 = 0.0;
+
+					if (c0 < 0 || (size_t)(c0 + hs) >= frames || (size_t)(nat + hs) >= frames)
+						continue;
+					for (int i = 0; i < hs; i += 2)
+					{
+						double a = in[2 * (nat + i)] + in[2 * (nat + i) + 1];
+						double b = in[2 * (c0 + i)] + in[2 * (c0 + i) + 1];
+						s2 += a * b;
+						e1 += a * a;
+						e2 += b * b;
+					}
+					double v = s2 / sqrt(e1 * e2 + 1e-12);
+					if (v > b2)
+					{
+						b2 = v;
+						p2 = c0;
+					}
+				}
+				pos = p2;
+			}
+			if (pos < 0)
+				pos = 0;
+		}
+		for (int i = 0; i < win; i++)
+		{
+			out[2 * (o + i)] += in[2 * (pos + i)] * hann[i];
+			out[2 * (o + i) + 1] += in[2 * (pos + i) + 1] * hann[i];
+		}
+		prev = pos;
+		written = o + (size_t)win;
+	}
+	free(mono);
+	free(hann);
+	*out_frames = written;
+	return (out);
+}
+
+/* The song at `rate` x its tempo, pitch kept, as a stream to play at 1x
+   (null on failure). Plain C until the stream is made: can run on a worker. */
+Ref<AudioStreamWAV> TaikoAudio::stretch(const String &path, double rate)
+{
+	const CharString path_text = path.utf8();
+	size_t len = 0;
+	unsigned char *bytes = read_whole_file(path_text.get_data(), &len);
+	float *pcm = NULL;
+	size_t frames = 0;
+	int srate = 0;
+	char err[256];
+	int fmt;
+	Ref<AudioStreamWAV> out;
+
+	if (bytes == NULL || rate <= 0.0)
+	{
+		::free(bytes);
+		return (out);
+	}
+	fmt = tp_sniff(bytes, len);
+	if (fmt < 0 || tp_decode_stereo(bytes, len, (e_tp_format)fmt, &pcm,
+			&frames, &srate, err, sizeof(err)) != 0)
+	{
+		::free(bytes);
+		return (out);
+	}
+	::free(bytes);
+	size_t n = frames;
+	float *st = pcm;
+	if (fabs(rate - 1.0) > 1e-6)
+	{
+		st = wsola(pcm, frames, srate, rate, &n);
+		::free(pcm);
+		if (st == NULL)
+			return (out);
+	}
+	PackedByteArray data;
+	data.resize((int64_t)(n * 4));
+	uint8_t *w = data.ptrw();
+	for (size_t i = 0; i < n * 2; i++)
+	{
+		float v = st[i];
+		v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
+		int16_t q = (int16_t)lrintf(v * 32767.0f);
+		w[2 * i] = (uint8_t)(q & 0xff);
+		w[2 * i + 1] = (uint8_t)((q >> 8) & 0xff);
+	}
+	::free(st);
+	out.instantiate();
+	out->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	out->set_stereo(true);
+	out->set_mix_rate((int32_t)srate);
+	out->set_data(data);
+	return (out);
+}
+
+
 void TaikoAudio::_bind_methods(void)
 {
 	ClassDB::bind_method(D_METHOD("open", "path"), &TaikoAudio::open);
@@ -781,4 +975,6 @@ void TaikoAudio::_bind_methods(void)
 	ClassDB::bind_static_method("TaikoAudio",
 		D_METHOD("drift_trend", "points_t", "points_q", "onsets", "rate"),
 		&TaikoAudio::drift_trend);
+	ClassDB::bind_static_method("TaikoAudio",
+		D_METHOD("stretch", "path", "rate"), &TaikoAudio::stretch);
 }

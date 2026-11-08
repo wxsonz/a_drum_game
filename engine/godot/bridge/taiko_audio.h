@@ -6,6 +6,7 @@
 #ifndef TAIKO_AUDIO_H
 # define TAIKO_AUDIO_H
 
+# include <godot_cpp/classes/audio_stream_wav.hpp>
 # include <godot_cpp/classes/ref_counted.hpp>
 # include <godot_cpp/variant/dictionary.hpp>
 # include <godot_cpp/variant/packed_float32_array.hpp>
@@ -61,6 +62,7 @@ public:
 							const PackedFloat64Array &pts_q,
 							const PackedInt64Array &onsets,
 							double rate);
+	static Ref<AudioStreamWAV>	stretch(const String &path, double rate);
 };
 
 }

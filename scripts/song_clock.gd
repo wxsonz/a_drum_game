@@ -44,14 +44,17 @@ const STALL_TIME := 0.3
 var _lock: Array[float] = []
 var _est := 0.0
 var _off_for := 0.0  ## how long readings have been consistently far off
+## the player's stream is the song already stretched to `speed` (Stretch: tempo only, pitch kept): it
+## plays at 1x, and its position times speed is the song's. Set before start().
+var stretched := false
 
 
 ## Hear audio position `from` right away; negative = that many seconds of lead-in first.
 func start(p: AudioStreamPlayer, from: float, rate := 1.0) -> void:
 	player = p
 	speed = rate
-	player.pitch_scale = rate
-	Settings.apply_pitch(rate)
+	player.pitch_scale = 1.0 if stretched else rate
+	Settings.apply_pitch(1.0 if stretched else rate)  # a stretched song needs no shift (and its delay)
 	t0 = Time.get_ticks_usec()
 	pos0 = from
 	running = true
@@ -94,13 +97,18 @@ static func latency() -> float:
 ## The mixer's idea of what is heard right now (only while playing).
 func mixer_heard() -> float:
 	var behind := AudioServer.get_time_since_last_mix() - latency()
+	if stretched:
+		return (player.get_playback_position() + behind) * speed
 	return player.get_playback_position() + behind * speed
 
 
 func _play(at: float) -> void:
 	# play() takes effect at the next mix and is heard after the output latency, so start
 	# that far ahead; the update loop corrects what's left.
-	player.play(at + latency() * speed)
+	if stretched:
+		player.play(at / speed + latency())
+	else:
+		player.play(at + latency() * speed)
 	playing = true
 
 
@@ -110,7 +118,7 @@ func update(delta: float) -> void:
 		return
 	var h := now()
 	if not playing:
-		if h >= 0.0 and player.stream and h < player.stream.get_length():
+		if h >= 0.0 and player.stream and h < player.stream.get_length() * (speed if stretched else 1.0):
 			_play(h)
 		return
 	if not player.playing:

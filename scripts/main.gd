@@ -583,7 +583,9 @@ func _practice_play(entry: Dictionary, course_name: String, opts: Dictionary) ->
 	player.autoplay = browser.autoplay or Settings.args.has("autoplay")
 	_loop_opts = opts.duplicate() if practice_page.loop else {}
 	_from_practice = true
-	_play(entry, course_name, opts, practice_page._audio.stream, practice_page)
+	opts = opts.duplicate()
+	opts["practice"] = true  # the play screen says so, and Space / ` restart the part
+	_play(entry, course_name, opts, practice_page._song, practice_page)  # the song as it is, not LISTEN's stretched copy
 
 
 ## a practice run ended (or was left): swipe back to the practice page as it was; the song stops
@@ -767,12 +769,20 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 			browser.hold_preview = false
 			return
 		cname = "tkc:" + str(head.get("id", ""))
-	elif res.chart.courses.is_empty() or res.audio == null:
+	elif not loaded and (res.chart.courses.is_empty() or res.audio == null):  # loaded: nothing was read, the player holds it
 		push_error("could not load %s" % entry.dir)
 		browser.hold_preview = false
 		return
 	if settings_open:
 		_set_settings(false)
+	# TEMPO at another speed: the song stretched to it first (once per song and speed, ~1 s on a worker)
+	var sp := float(opts.get("speed", 1.0))
+	player.stretched_stream = null
+	if Settings.get_v("keep_pitch") and not is_equal_approx(sp, 1.0) and str(entry.get("audio", "")) != "" and str(entry.get("tkc_path", "")) == "":
+		_loading = true  # one PLAY at a time while it's made
+		player.stretched_stream = await Stretch.make(Settings.library.path_join(str(entry.audio)), sp)
+		player.stretched_rate = sp
+		_loading = false
 	var cover = browser.cover_for(entry.dir)
 	var begin := func():
 		if from:

@@ -99,6 +99,11 @@ One song alive per instance; `open` frees the previous one.
   with precomputed onset binning and iterative least-squares refinement.
   Static method `drift_trend(points_t, points_q, onsets, rate)` provides
   the same search for callers holding onsets directly.
+- **A10** Static `stretch(path: String, rate: float) -> AudioStreamWAV`: the
+  song at `rate` x its tempo with its pitch kept (WSOLA on the stereo
+  decode, 16-bit stereo at the file's rate), to be played at 1x; null when
+  the file can't be read. Plain C until the stream is made, so it may run
+  on a worker thread. Used for TEMPO speed (scripts/stretch.gd caches it).
 - **A9** Memory: mono 4 bytes per sample plus the pyramid (2x that)
   ≈ 96 MB for a 3-minute 44.1 kHz song; onsets 8 bytes each; flux 4 bytes
   per 10 ms frame (≈ 72 KB for 3 minutes). One song alive at a time per

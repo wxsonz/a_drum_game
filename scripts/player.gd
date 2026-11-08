@@ -93,6 +93,8 @@ var report: DebugReport  ## this run's debug report (written when the run ends)
 ## time comes from the maker (preview_step) instead of the song clock; `preview_chart` is the
 ## chart's bytes, read from memory so no copy of the chart goes to disk.
 var preview := false
+var stretched_stream: AudioStream = null  ## the song stretched to stretched_rate, pitch kept (main makes it: Stretch)
+var stretched_rate := 1.0
 var preview_bare := false  ## a preview with no backdrop (it lies on the host's own page: the skin page)
 var preview_drum := false  ## a preview that draws the left bar and the drum too (the skin page shows drum skins)
 var preview_play := false  ## a preview with sound, that the host can play by hand (preview_key): the skin page
@@ -294,6 +296,11 @@ func start(opts := {}) -> void:
 	var extra_lead: float = maxf(0.0, float(opts.get("lead", LEAD)) - LEAD)
 	var from_s: float = float(opts.get("from_s", 0.0))
 	var to_s: float = float(opts.get("to_s", 0.0))
+	# TEMPO (pitch kept) at a speed other than 1x: the song stretched to it, played at 1x (clean), when
+	# main has made it; else the original, with the pitch shift on the bus
+	var use_stretch: bool = stretched_stream != null and Settings.get_v("keep_pitch") and is_equal_approx(speed, stretched_rate) and not is_equal_approx(speed, 1.0)
+	song_player.stream = stretched_stream if use_stretch else stream
+	clock.stretched = use_stretch
 	if not _open_core():
 		run = null
 		return
@@ -302,6 +309,7 @@ func start(opts := {}) -> void:
 		History.is_alternating(layout), autoplay, from_s, to_s)
 	run = {
 		"from": from, "to": to, "speed": speed, "layout": layout, "from_s": from_s, "to_s": to_s,
+		"practice": bool(opts.get("practice", false)),
 		"alt": History.is_alternating(layout), "clear": 80.0,
 		"stats": {"good": 0, "ok": 0, "bad": 0, "combo": 0, "max_combo": 0, "slips": 0, "checked": 0, "drum": 0, "gauge": 0.0},
 		"points": 0, "gauge": 0.0, "gauge_shown": 0.0, "total": 1, "now_s": 0.0, "phase": 0,
@@ -682,15 +690,15 @@ func _input(event: InputEvent) -> void:
 			run = null
 			results = null
 			exited.emit()
-	elif code == KEY_SPACE or _is_restart_key(event):
+	elif (code == KEY_SPACE or _is_restart_key(event)) and run and run.practice:  # practice runs only
 		get_viewport().set_input_as_handled()
-		start({"from": run.from, "to": run.to, "speed": run.speed, "from_s": run.get("from_s", 0.0), "to_s": run.get("to_s", 0.0)} if run else {})
+		start({"from": run.from, "to": run.to, "speed": run.speed, "from_s": run.from_s, "to_s": run.to_s, "practice": true})
 	elif code == KEY_F9 and run and not results and report:
 		report.mark(usec, clock.heard(usec) + chart.offset)
 		_marked_at = Time.get_ticks_msec()
 
 
-## The ` / ~ key: a second restart, far from the drum keys. Matched by where it is (the key left of 1;
+## The ` / ~ key: a second restart (practice runs), far from the drum keys. Matched by where it is (the key left of 1;
 ## Godot calls that position QUOTELEFT or, on some setups, SECTION) and by what it types.
 static func _is_restart_key(event: InputEventKey) -> bool:
 	return event.physical_keycode in [KEY_QUOTELEFT, KEY_SECTION] or event.keycode in [KEY_QUOTELEFT, KEY_ASCIITILDE]

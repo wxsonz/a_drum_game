@@ -117,6 +117,8 @@ static func header(p: Player, W: float) -> void:
 		var pair := _tag_pair(lc)
 		cx = _tag(p, cx, 82.0, "%s  ★%s" % [_course_name(p).to_upper(), p.course.level], pair[0], pair[1])
 	if p.run:
+		if p.run.get("practice", false):
+			cx = _tag(p, cx, 82.0, "PRACTICE · SPACE RESTARTS", Palette.PRINT_INK, Palette.PRINT_PAPER)
 		if not is_equal_approx(p.run.speed, 1.0):
 			cx = _tag(p, cx, 82.0, "%s×" % ("%.2f" % p.run.speed).trim_suffix("0"), ink, paper)
 		if p.run.from > 1 or p.run.to > 0:

@@ -46,9 +46,11 @@ static int buf_reserve(s_tp_buf *b, size_t extra)
 	return (0);
 }
 
-/* the mean of the channels of one interleaved frame block */
+/* one interleaved frame block: the mean of the channels (mono), or with
+   stereo two floats a frame, left and right (a mono file twice, the first
+   two channels of a wider one) */
 static void buf_add_interleaved(s_tp_buf *b, const float *frames,
-		size_t frame_count, int channels)
+		size_t frame_count, int channels, int stereo)
 {
 	const float inv = 1.0f / (float)channels;
 	size_t i;
@@ -56,13 +58,23 @@ static void buf_add_interleaved(s_tp_buf *b, const float *frames,
 
 	for (i = 0; i < frame_count; i++)
 	{
-		float sum = 0.0f;
+		const float *f = frames + i * (size_t)channels;
 
-		for (ch = 0; ch < channels; ch++)
-			sum += frames[i * (size_t)channels + (size_t)ch];
-		b->data[b->count + i] = sum * inv;
+		if (stereo)
+		{
+			b->data[b->count + 2 * i] = f[0];
+			b->data[b->count + 2 * i + 1] = channels > 1 ? f[1] : f[0];
+			continue;
+		}
+		{
+			float sum = 0.0f;
+
+			for (ch = 0; ch < channels; ch++)
+				sum += f[ch];
+			b->data[b->count + i] = sum * inv;
+		}
 	}
-	b->count += frame_count;
+	b->count += frame_count * (stereo ? 2 : 1);
 }
 
 static void set_err(char *err, size_t err_cap, const char *format, ...)
@@ -79,7 +91,7 @@ static void set_err(char *err, size_t err_cap, const char *format, ...)
 /* ---- Ogg Vorbis (stb_vorbis) -------------------------------------- */
 
 static int decode_ogg(const void *buf, size_t len, s_tp_buf *out,
-		int *rate, char *err, size_t err_cap)
+		int *rate, char *err, size_t err_cap, int stereo)
 {
 	int stb_err = 0;
 	stb_vorbis *v = stb_vorbis_open_memory((const unsigned char *)buf,
@@ -102,7 +114,7 @@ static int decode_ogg(const void *buf, size_t len, s_tp_buf *out,
 		n = stb_vorbis_get_frame_float(v, &channels, &frame_data);
 		if (n <= 0)
 			break;
-		if (buf_reserve(out, (size_t)n) != 0)
+		if (buf_reserve(out, (size_t)n * (stereo ? 2 : 1)) != 0)
 		{
 			stb_vorbis_close(v);
 			set_err(err, err_cap, "ogg: out of memory");
@@ -118,11 +130,17 @@ static int decode_ogg(const void *buf, size_t len, s_tp_buf *out,
 			{
 				float sum = 0.0f;
 
+				if (stereo)
+				{
+					out->data[out->count + 2 * i] = frame_data[0][i];
+					out->data[out->count + 2 * i + 1] = frame_data[channels > 1 ? 1 : 0][i];
+					continue;
+				}
 				for (ch = 0; ch < channels; ch++)
 					sum += frame_data[ch][i];
 				out->data[out->count + i] = sum * inv;
 			}
-			out->count += (size_t)n;
+			out->count += (size_t)n * (stereo ? 2 : 1);
 		}
 	}
 	stb_vorbis_close(v);
@@ -137,7 +155,7 @@ static int decode_ogg(const void *buf, size_t len, s_tp_buf *out,
 /* ---- MP3 (dr_mp3) -------------------------------------------------- */
 
 static int decode_mp3(const void *buf, size_t len, s_tp_buf *out,
-		int *rate, char *err, size_t err_cap)
+		int *rate, char *err, size_t err_cap, int stereo)
 {
 	drmp3 mp3;
 	drmp3_uint64 total;
@@ -167,7 +185,7 @@ static int decode_mp3(const void *buf, size_t len, s_tp_buf *out,
 
 		if (got == 0)
 			break;
-		if (buf_reserve(out, (size_t)got) != 0)
+		if (buf_reserve(out, (size_t)got * (stereo ? 2 : 1)) != 0)
 		{
 			free(chunk);
 			drmp3_uninit(&mp3);
@@ -175,7 +193,7 @@ static int decode_mp3(const void *buf, size_t len, s_tp_buf *out,
 			return (-1);
 		}
 		buf_add_interleaved(out, chunk, (size_t)got,
-			(int)mp3.channels);
+			(int)mp3.channels, stereo);
 		left -= got;
 	}
 	free(chunk);
@@ -191,7 +209,7 @@ static int decode_mp3(const void *buf, size_t len, s_tp_buf *out,
 /* ---- WAV (dr_wav) --------------------------------------------------- */
 
 static int decode_wav(const void *buf, size_t len, s_tp_buf *out,
-		int *rate, char *err, size_t err_cap)
+		int *rate, char *err, size_t err_cap, int stereo)
 {
 	drwav wav;
 	drwav_uint64 total;
@@ -220,14 +238,14 @@ static int decode_wav(const void *buf, size_t len, s_tp_buf *out,
 
 		if (got == 0)
 			break;
-		if (buf_reserve(out, (size_t)got) != 0)
+		if (buf_reserve(out, (size_t)got * (stereo ? 2 : 1)) != 0)
 		{
 			free(chunk);
 			drwav_uninit(&wav);
 			set_err(err, err_cap, "wav: out of memory");
 			return (-1);
 		}
-		buf_add_interleaved(out, chunk, (size_t)got, (int)wav.channels);
+		buf_add_interleaved(out, chunk, (size_t)got, (int)wav.channels, stereo);
 		left -= got;
 	}
 	free(chunk);
@@ -256,9 +274,9 @@ int tp_sniff(const unsigned char *buf, size_t len)
 	return (-1);
 }
 
-int tp_decode(const void *buf, size_t len, e_tp_format fmt,
+static int decode_any(const void *buf, size_t len, e_tp_format fmt,
 		float **out, size_t *out_count, int *out_rate,
-		char *err, size_t err_cap)
+		char *err, size_t err_cap, int stereo)
 {
 	s_tp_buf b;
 	int rate = 0;
@@ -272,13 +290,13 @@ int tp_decode(const void *buf, size_t len, e_tp_format fmt,
 	switch (fmt)
 	{
 	case TP_OGG:
-		failed = decode_ogg(buf, len, &b, &rate, err, err_cap);
+		failed = decode_ogg(buf, len, &b, &rate, err, err_cap, stereo);
 		break;
 	case TP_MP3:
-		failed = decode_mp3(buf, len, &b, &rate, err, err_cap);
+		failed = decode_mp3(buf, len, &b, &rate, err, err_cap, stereo);
 		break;
 	case TP_WAV:
-		failed = decode_wav(buf, len, &b, &rate, err, err_cap);
+		failed = decode_wav(buf, len, &b, &rate, err, err_cap, stereo);
 		break;
 	default:
 		set_err(err, err_cap, "unknown format");
@@ -294,4 +312,22 @@ int tp_decode(const void *buf, size_t len, e_tp_format fmt,
 	*out_count = b.count;
 	*out_rate = rate;
 	return (0);
+}
+
+int tp_decode(const void *buf, size_t len, e_tp_format fmt,
+		float **out, size_t *out_count, int *out_rate,
+		char *err, size_t err_cap)
+{
+	return (decode_any(buf, len, fmt, out, out_count, out_rate, err, err_cap, 0));
+}
+
+int tp_decode_stereo(const void *buf, size_t len, e_tp_format fmt,
+		float **out, size_t *out_frames, int *out_rate,
+		char *err, size_t err_cap)
+{
+	size_t count = 0;
+	int r = decode_any(buf, len, fmt, out, &count, out_rate, err, err_cap, 1);
+
+	*out_frames = count / 2;
+	return (r);
 }
