@@ -19,6 +19,10 @@ const PAPER_FOOT := 318.0
 const TILES_Y := 346.0  ## the part tiles
 const TILE_H := 214.0
 const BASE_Y := 590.0  ## the base skin row
+const FX_Y := 642.0  ## the hit effect switches (for every skin), under the base row
+## the play screen's hit effects: [setting, label]. Each shows on the lane as it is switched.
+const FX := [["hands", "HAND LABELS"], ["fx_explosion", "EXPLOSION"], ["fx_judge", "JUDGEMENT TEXT"],
+	["fx_rings", "PARTICLES"], ["fx_fly", "FLYING NOTES"]]
 const DRAWER_H := 236.0
 const TOAST_S := 2.4  ## how long the drawer peeks up after a pick
 const PEEK_H := 58.0  ## the drawer's height when it peeks: one row
@@ -58,7 +62,8 @@ var _t0 := 0
 var _prev := 0.0
 var _pads := {}
 var _judge = null
-var _hand := 0
+var _fly: Array = []  ## the demo's hit notes on their way up: {kind, at}
+var _landed := -100000  ## when the last one landed (the flash at its end, with particles)
 var _click := AudioStreamPlayer.new()
 var _open := ""  ## the part whose dropdown is open ("" none)
 var _dd_hi := -1  ## the dropdown row the keys are on
@@ -359,6 +364,10 @@ func _clicked(h: Array) -> void:
 			load_requested.emit(h[2] == "dir")
 		"test":
 			_test_sounds()
+		"fx":
+			Settings.set_v(h[2], not bool(Settings.get_v(h[2])))
+			if _spl:  # the song lane's notes are drawn by the play screen, which reads the settings itself
+				_spl.queue_redraw()
 		"auto":
 			lane_auto = not lane_auto
 			if _spl != null:
@@ -444,6 +453,7 @@ func _draw() -> void:
 	for i in TILES.size():
 		_draw_tile(TILES[i], _tile_rect(i, W))
 	_draw_base_row(W)
+	_draw_fx_row(W)
 	_draw_drawer(W)
 	if _open != "":
 		_draw_dropdown(W)
@@ -555,12 +565,17 @@ func _draw_lane(W: float) -> void:
 		if rx2 > Player.JUDGE_X - 40 and rx1 < W:
 			if not v.roll(self, maxf(rx1, Player.JUDGE_X), rx2, Y, "roll", 0):
 				Look.roll(self, maxf(rx1, Player.JUDGE_X), rx2, Y, "roll")
-		for n in PATTERN:
+		for i in PATTERN.size():
+			var n: Array = PATTERN[i]
 			var x: float = Player.JUDGE_X + (base_t + n[0]) * SPEED
 			if x < Player.JUDGE_X - 40 or x > W + 60:
 				continue
+			if base_t + n[0] <= 0.0:  # hit: it's gone (flying up, with flying notes)
+				continue
 			if not v.note(self, Vector2(x, Y), n[1], 0):
 				Look.note(self, Vector2(x, Y), n[1])
+			if Settings.get_v("hands") and x > Player.PANEL_W + Player.NOTE_R:
+				_hand_label(_hand_of(i), x)
 	if not v.bar_left(self, Y):
 		Look.bar_left(self, Y)
 	if not v.drum(self, Y, _pads, now_ms):
@@ -568,9 +583,70 @@ func _draw_lane(W: float) -> void:
 	if _judge:
 		if Settings.get_v("fx_explosion") and v.kind_of("effects") != "argon":
 			Look.burst(self, Y, _judge, now_ms)
+	_draw_fly(W, now_ms)
+	if _judge:
 		if Settings.get_v("fx_judge") and not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
 			Look.judge(self, Y, _judge, now_ms, font, cjk)
 
+
+## the demo's notes are played hand over hand, R first in each cycle
+func _hand_of(i: int) -> String:
+	return "R" if i % 2 == 0 else "L"
+
+
+## R / L under a note, as on the play screen, in darker inks so they read on the bench's paper
+func _hand_label(h: String, x: float) -> void:
+	UI.text(self, h, Vector2(x, Y + Player.LANE_H / 2.0 + 30.0), 20, Color("#2f6fae") if h == "L" else Color("#b5602a"), UI.BOLD, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Hit notes fly from the judge mark up and to the right, where the gauge's end is on the play
+## screen (as Player._draw_flying); with particles, that end flashes as each lands.
+func _draw_fly(W: float, now_ms: int) -> void:
+	var start := Vector2(Player.JUDGE_X, Y)
+	var end := Vector2(Player.JUDGE_X + minf(620.0, W - Player.JUDGE_X - 90.0), PAPER_TOP + 22.0)  # the bench's top, not the header
+	var keep := []
+	for f in _fly:
+		var p: float = (now_ms - f.at) / Player.FLY_MS
+		if p >= 1.0:
+			_landed = now_ms
+			continue
+		keep.append(f)
+		if not Settings.get_v("fx_fly"):
+			continue
+		var pos := start.lerp(end, p) - Vector2(0, 24.0 * 4.0 * p * (1.0 - p))  # a low arc: the bench is short
+		var sc: float = lerpf(1.0, 0.6, p)
+		if not _view.note(self, pos, f.kind, 0, sc):
+			var big: bool = f.kind == "D" or f.kind == "K"
+			var r: float = (Player.BIG_R if big else Player.NOTE_R) * sc
+			draw_circle(pos, r, Player.C_DON if f.kind.to_lower() == "d" else Player.C_KA, true, -1, true)
+			draw_arc(pos, r, 0, TAU, 32, Color(0.05, 0.06, 0.09), 2.5, true)
+	_fly = keep
+	var since: float = now_ms - _landed
+	if since < 180.0 and Settings.get_v("fx_rings"):
+		draw_circle(end, 14.0 + since / 18.0, Color(Palette.accent, 1.0 - since / 180.0), true, -1, true)
+
+
+## The hit effect switches: one chip each, filled when on. Click to switch; the lane shows it.
+func _draw_fx_row(W: float) -> void:
+	UI.text(self, "HIT EFFECTS", Vector2(40.0, FX_Y + 22.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
+	var x := 140.0
+	for fx in FX:
+		var on: bool = bool(Settings.get_v(fx[0]))
+		var hov: bool = _hover == "fx:" + fx[0]
+		var w := UI.tw(fx[1], UI.SMALL, UI.CAPS) + 52.0
+		var r := Rect2(x, FX_Y, w, 34.0)
+		UI.fill(self, _box(r), Palette.PRINT_STOCK if on else Color(Palette.PRINT_STOCK, 0.16 if hov else 0.06))
+		if not on:
+			UI.outline(self, _box(r), Color(Palette.PRINT_PAPER, 0.4 if hov else 0.18), 1.0)
+		var tc: Color = Palette.PRINT_INK if on else Color(Palette.PRINT_PAPER, 0.85 if hov else 0.6)
+		var dot := Vector2(r.position.x + 18.0, r.get_center().y)  # a lamp: lit when on
+		if on:
+			draw_circle(dot, 5.0, Palette.PRINT_INK, true, -1, true)
+		else:
+			draw_arc(dot, 4.5, 0, TAU, 20, tc, 1.5, true)
+		UI.text(self, fx[1], Vector2(r.position.x + 32.0, r.position.y + 22.0), UI.SMALL, tc, UI.CAPS)
+		_hits.append([r, "fx", fx[0]])
+		x += w + 10.0
 
 ## the demo plays itself: each note that reaches the judge mark is "hit" on alternating hands
 func _demo_hits(T: float, now_s: float, now_ms: int) -> void:
@@ -583,8 +659,8 @@ func _demo_hits(T: float, now_s: float, now_ms: int) -> void:
 		if n[0] > prev and n[0] <= cur:
 			var kind: String = n[1]
 			var color := kind.to_lower()
-			_hand += 1
-			_pads[("R" if _hand % 2 == 0 else "L") + color] = now_ms
+			_pads[_hand_of(PATTERN.find(n)) + color] = now_ms
+			_fly.append({"kind": kind, "at": now_ms})
 			_judge = {"grade": "good", "slip": false, "at": now_ms, "big": kind == "D" or kind == "K", "kind": kind}
 			if _open == "sounds" and _hover_opt == NONE:
 				_hear(_sound_value(), "bigd" if kind == "D" else "bigk" if kind == "K" else color)

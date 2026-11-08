@@ -910,7 +910,7 @@ func _draw_all() -> void:
 			var x := _x_at(b.t, b, now)
 			if x > -20 and x < W and not skin.barline(self, x, top, LANE_H):  # on to the screen edge, under the left panel as the notes go
 				Look.barline(self, x, LANE_Y)
-		var hands: bool = Settings.get_v("hands") and run.alt and not preview_bare  # not on the skin page's strip
+		var hands: bool = Settings.get_v("hands") and run.alt
 		var labels := []  ## [x, note] for the hand labels, drawn after the notes
 		for i in range(run.notes.size() - 1, -1, -1):  # back to front: earlier notes on top
 			var n: Dictionary = run.notes[i]
@@ -931,10 +931,11 @@ func _draw_all() -> void:
 		for xl in labels:
 			var n: Dictionary = xl[1]
 			if n.free and n.judged == "":  # either hand starts this stretch
-				_text("R/L", Vector2(xl[0], LANE_Y + LANE_H / 2.0 + 30), 17, Color(C_MIST, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
+				_text("R/L", Vector2(xl[0], LANE_Y + LANE_H / 2.0 + 30), 17, Color(0.3, 0.3, 0.3) if preview_bare else Color(C_MIST, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
 			else:
-				var h: String = str(n.hand)  # the label the core says to show
-				_text(h, Vector2(xl[0], LANE_Y + LANE_H / 2.0 + 30), 20, Color("#a8d8ff") if h == "L" else Color("#ffd0a8"), HORIZONTAL_ALIGNMENT_CENTER)
+				var h: String = str(n.hand)  # the label the core says to show; darker inks on the skin page's paper
+				var hc := (Color("#2f6fae") if h == "L" else Color("#b5602a")) if preview_bare else (Color("#a8d8ff") if h == "L" else Color("#ffd0a8"))
+				_text(h, Vector2(xl[0], LANE_Y + LANE_H / 2.0 + 30), 20, hc, HORIZONTAL_ALIGNMENT_CENTER)
 
 	_mark("draw notes")
 	# left panel and drum, over the notes so misses slide under it (not in the maker's preview:

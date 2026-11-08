@@ -157,12 +157,7 @@ func _build() -> void:
 			custom.call("ah", "Accent hue", func(f): return Color.from_hsv(f, 0.85, 1.0)),
 			custom.call("as", "Accent strength", func(f): return Color.from_hsv(_custom.ah, f, 1.0)),
 			_choice("Skin", "How the lane, notes, drum and effects look", func(): return _skins, func(): return skin_value, func(v): skin_chosen.emit(v)),
-			_action("Skin page", "Mix parts of different skins, load your own (S)", "OPEN SKIN PAGE", func(): open_skin_page.emit()),
-			_toggle("Hand labels", "R and L under the notes", "hands"),
-			_toggle("Explosion", "A flash at the judge mark on each hit", "fx_explosion"),
-			_toggle("Judgement text", "GOOD / OK / BAD (GREAT with the argon skin)", "fx_judge"),
-			_toggle("Particles", "Rings, and the gauge flashing", "fx_rings"),
-			_toggle("Flying notes", "Hit notes jump up to the gauge", "fx_fly"),
+			_action("Skin page", "Mix skins, load your own, hit effects (S)", "OPEN SKIN PAGE", func(): open_skin_page.emit()),
 		]},
 		{"name": "System", "rows": [
 			_choice("Smoothness", "Smoothest reads keys most often, using a whole CPU core",
