@@ -9,7 +9,7 @@ config/features=PackedStringArray("4.7")
 run/max_fps=0
 run/low_processor_mode=false
 boot_splash/show_image=false
-boot_splash/bg_color=Color(0.07, 0.055, 0.15, 1)
+boot_splash/bg_color=Color(0.0705882, 0.0705882, 0.0705882, 1)
 
 [audio]
 
@@ -38,3 +38,4 @@ common/physics_ticks_per_second=1000
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.0705882, 0.0705882, 0.0705882, 1)
