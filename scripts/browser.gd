@@ -2819,35 +2819,45 @@ func _trim_covers() -> void:
 		_cover_used.erase(d)
 
 
-## The colours a cover is made of, for the page swipe's dots: [[colour, share], ...], biggest share first,
-## up to 6 hues, each made bright and saturated enough to glow. Greys count for nothing, so a colourless
-## cover gives just its tint.
+## The colours a cover is made of, for the page swipe's dots: [[colour, share], ...], ranked by how much
+## of the cover each takes (every pixel counts once), biggest first, the shares adding up to 1. A pixel
+## falls in one of 12 hue bins, or, when it has little colour, one of 4 neutral bins (black, dark grey,
+## grey, light); each bin's colour is the mean of its pixels, as they are in the cover. Bins under 3% of
+## the cover are left out and the rest share their room; at most 8 are kept.
 static func _palette_of(img: Image, tint: Color) -> Array:
+	const N := 32
+	const HUES := 12
 	var small := img.duplicate()
-	small.resize(24, 24, Image.INTERPOLATE_BILINEAR)
-	var w := PackedFloat32Array()
-	var hue := PackedFloat32Array()
-	w.resize(12)
-	hue.resize(12)
-	for y in 24:
-		for x in 24:
+	small.resize(N, N, Image.INTERPOLATE_BILINEAR)
+	var count := PackedFloat32Array()
+	var sum: Array = []  # each bin's summed colour (r, g, b)
+	count.resize(HUES + 4)
+	for k in HUES + 4:
+		sum.append(Vector3.ZERO)
+	for y in N:
+		for x in N:
 			var px: Color = small.get_pixel(x, y)
-			if px.s < 0.3 or px.v < 0.3:
-				continue
-			var k := mini(int(px.h * 12.0), 11)
-			var wgt: float = px.s * px.v
-			w[k] += wgt
-			hue[k] += px.h * wgt
-	var total := 0.0
-	for k in 12:
-		total += w[k]
+			var k: int
+			if px.v < 0.15:
+				k = HUES  # black
+			elif px.s < 0.2:
+				k = HUES + 1 + mini(int((px.v - 0.15) / 0.85 * 3.0), 2)  # dark grey, grey, light
+			else:
+				k = mini(int(px.h * HUES + 0.5) % HUES, HUES - 1)  # bins centred on red, orange, yellow...
+			count[k] += 1.0
+			sum[k] += Vector3(px.r, px.g, px.b)
 	var out: Array = []
-	if total > 0.0:
-		for k in 12:
-			if w[k] >= total * 0.04:
-				out.append([Color.from_hsv(hue[k] / w[k], 0.62, 0.95), w[k] / total])
-		out.sort_custom(func(a, c): return a[1] > c[1])
-		out = out.slice(0, 6)
+	for k in HUES + 4:
+		if count[k] >= N * N * 0.03:
+			var c: Vector3 = sum[k] / count[k]
+			out.append([Color(c.x, c.y, c.z), count[k]])
+	out.sort_custom(func(a, b): return a[1] > b[1])
+	out = out.slice(0, 8)
+	var kept := 0.0
+	for o in out:
+		kept += o[1]
+	for o in out:
+		o[1] /= kept
 	if out.is_empty():
 		out.append([tint, 1.0])
 	return out
