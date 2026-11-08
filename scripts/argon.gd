@@ -314,12 +314,12 @@ static func judge(ci: CanvasItem, font: Font, x: float, Y: float, j: Dictionary,
 		var width := -spacing
 		for ch in text:
 			width += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + spacing
-		ci.draw_set_transform(pos, rot, Vector2.ONE)
+		ci.draw_set_transform_matrix(Look.outer * Transform2D(rot, pos))
 		var cx := -width / 2.0
 		for ch in text:
 			ci.draw_string(font, Vector2(cx, fs * 0.35), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 			cx += font.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + spacing
-		ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+		ci.draw_set_transform_matrix(Look.outer)
 	# rings: GREAT 4 small + 4 large, travel 58; OK 4 small, travel 58*0.6. Seeded per hit.
 	if j.grade != "bad" and Settings.get_v("fx_rings"):
 		var rng := RandomNumberGenerator.new()

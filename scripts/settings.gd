@@ -9,6 +9,7 @@ const DEFAULTS := {
 	"vol_master": 80, "vol_song": 80, "vol_drum": 80,
 	"course": "Oni", "last_song": -1, "skin": "builtin", "skin_paths": [],
 	"skin_parts": {},  # hybrid skin: part -> skin value taken from a skin other than the base (TaikoSkin.PARTS)
+	"parts_off": [],  # skin parts switched off on the skin page: lane, notes, drum, sounds (TaikoSkin.is_off)
 	"fullscreen": true,
 	"keep_pitch": false,  # a practice speed changes the tempo only (the pitch stays), not tempo and pitch together
 	"fps_cap": 0, "loop_hz": -1, "stats": false,  # render rate (0 = screen refresh, -1 = unlimited, else Hz); input loop rate (-1 = auto, 0 = unlimited); F3 stats
@@ -51,6 +52,13 @@ func _ready() -> void:
 	cfg.load(FILE)
 	for k in DEFAULTS:
 		values[k] = cfg.get_value("player", k, DEFAULTS[k])
+	var sp: Dictionary = values.skin_parts
+	if sp.has("effects"):  # the effects part became two: the explosion and the judgement text
+		var v = sp.effects
+		sp.erase("effects")
+		for p in ["explosion", "judgement"]:
+			if not sp.has(p):
+				sp[p] = v
 	for bus in ["Song", "Drum"]:
 		if AudioServer.get_bus_index(bus) < 0:
 			AudioServer.add_bus()

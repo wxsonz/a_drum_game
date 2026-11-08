@@ -20,7 +20,8 @@ const PARTS := [
 	["lane", "Lane, left bar, judge mark"],
 	["notes", "Notes, rolls, bar lines"],
 	["drum", "Drum"],
-	["effects", "Hit explosion, judgement"],
+	["explosion", "Hit explosion"],
+	["judgement", "Judgement text"],
 	["sounds", "Sounds"],
 ]
 const U := 1.6  # osu! STABLE_MAGIC_SCALE_FACTOR, for the legacy drum offsets
@@ -40,6 +41,14 @@ var _players := {}
 ## Mix and match: the skin for a part when it isn't this one (see PARTS and open_mixed).
 var parts := {}  ## part -> TaikoSkin
 var _note_cache := {}  ## note kind -> _note_info(), filled on first draw
+## The skin page's tiles show a part even when it is switched off (dimmed, marked OFF)
+static var show_all := false
+
+
+## a part switched off on the skin page (Settings parts_off: lane, notes, drum, sounds): nothing is
+## drawn or played for it, not even the built-in look (the draw calls say they drew it)
+static func is_off(part: String) -> bool:
+	return not show_all and part in Settings.get_v("parts_off")
 
 
 # ---------- finding and loading ----------
@@ -287,6 +296,8 @@ func _band(sp: Dictionary, Y: float) -> Vector2:
 # ---------- drawing (each returns false when the skin has nothing for it) ----------
 
 func lane(ci: CanvasItem, W: float, Y: float, gogo: bool) -> bool:
+	if is_off("lane"):
+		return true
 	if parts.has("lane"):
 		return parts.lane.lane(ci, W, Y, gogo)
 	if kind == "argon":
@@ -312,6 +323,8 @@ func _left_bar(Y: float):
 
 
 func bar_left(ci: CanvasItem, Y: float) -> bool:
+	if is_off("lane"):
+		return true
 	if parts.has("lane"):
 		return parts.lane.bar_left(ci, Y)
 	if kind == "argon":
@@ -325,6 +338,8 @@ func bar_left(ci: CanvasItem, Y: float) -> bool:
 
 
 func target(ci: CanvasItem, x: float, Y: float, gogo: bool) -> bool:
+	if is_off("lane"):
+		return true
 	if parts.has("lane"):
 		return parts.lane.target(ci, x, Y, gogo)
 	if kind == "argon":
@@ -344,6 +359,8 @@ func target(ci: CanvasItem, x: float, Y: float, gogo: bool) -> bool:
 
 
 func note(ci: CanvasItem, pos: Vector2, kind_: String, beat: int, scale := 1.0) -> bool:
+	if is_off("notes"):
+		return true
 	if parts.has("notes"):
 		return parts.notes.note(ci, pos, kind_, beat, scale)
 	if kind == "argon":
@@ -378,6 +395,8 @@ func _note_info(kind_: String) -> Array:
 
 ## roll / balloon: tinted head, stretched middle, end cap
 func roll(ci: CanvasItem, x1: float, x2: float, Y: float, kind_: String, beat: int) -> bool:
+	if is_off("notes"):
+		return true
 	if parts.has("notes"):
 		return parts.notes.roll(ci, x1, x2, Y, kind_, beat)
 	if kind == "argon":
@@ -403,6 +422,8 @@ func roll(ci: CanvasItem, x1: float, x2: float, Y: float, kind_: String, beat: i
 
 
 func barline(ci: CanvasItem, x: float, top: float, h: float) -> bool:
+	if is_off("notes"):
+		return true
 	if parts.has("notes"):
 		return parts.notes.barline(ci, x, top, h)
 	if kind == "argon":
@@ -428,6 +449,8 @@ func _drum_parts() -> Dictionary:
 
 
 func drum(ci: CanvasItem, Y: float, pads: Dictionary, t: float) -> bool:
+	if is_off("drum"):
+		return true
 	if parts.has("drum"):
 		return parts.drum.drum(ci, Y, pads, t)
 	if kind == "argon":
@@ -475,16 +498,16 @@ func drum_x() -> float:
 
 ## argon only: hit explosion under the notes, and its own judgement
 func explosion(ci: CanvasItem, x: float, Y: float, j: Dictionary, now: float) -> void:
-	if parts.has("effects"):
-		parts.effects.explosion(ci, x, Y, j, now)
+	if parts.has("explosion"):
+		parts.explosion.explosion(ci, x, Y, j, now)
 		return
 	if kind == "argon":
 		Argon.explosion(ci, x, Y, j, now)
 
 
 func judge(ci: CanvasItem, font: Font, x: float, Y: float, j: Dictionary, now: float) -> bool:
-	if parts.has("effects"):
-		return parts.effects.judge(ci, font, x, Y, j, now)
+	if parts.has("judgement"):
+		return parts.judgement.judge(ci, font, x, Y, j, now)
 	return kind == "argon" and Argon.judge(ci, font, x, Y, j, now)
 
 
@@ -514,6 +537,8 @@ func detach() -> void:
 
 
 func play(what: String) -> bool:
+	if is_off("sounds"):
+		return true  # silent, and no built-in sound either
 	if parts.has("sounds"):
 		return parts.sounds.play(what)
 	for n in SOUND_NAMES.get(what, [what]):
@@ -526,6 +551,8 @@ func play(what: String) -> bool:
 ## combo milestones: skin.ini CustomComboBurstSounds (comboburst-i at the i-th value), else
 ## every 100 a random one
 func combo(n: int) -> void:
+	if is_off("sounds"):
+		return
 	if parts.has("sounds"):
 		parts.sounds.combo(n)
 		return

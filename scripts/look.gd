@@ -117,6 +117,11 @@ static func burst(ci: CanvasItem, Y: float, j: Dictionary, now: int) -> void:
 	ci.draw_circle(Vector2(Player.JUDGE_X, Y), r0, col, true, -1, true)
 
 
+## The transform a caller has drawn under (the skin page's tiles scale the play screen's pieces
+## into them): pieces that set their own transform build on it. Identity everywhere else.
+static var outer := Transform2D.IDENTITY
+
+
 ## the judgement word, inside the lane above the judge circle as on the cabinet (the gauge sits
 ## just above the lane, so anything drawn higher collides with it)
 static func judge(ci: CanvasItem, Y: float, j: Dictionary, now: int, font: Font, cjk: Font) -> void:
@@ -131,7 +136,7 @@ static func judge(ci: CanvasItem, Y: float, j: Dictionary, now: int, font: Font,
 	col.a = 1.0 if p < 0.55 else clampf((1.0 - p) / 0.45, 0.0, 1.0)
 	var wide := face.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var base := Vector2(Player.JUDGE_X, Y - 32.0 - 6.0 * Player._ease_out(p))
-	ci.draw_set_transform(base, 0.0, Vector2(grow, grow))
+	ci.draw_set_transform_matrix(outer * Transform2D(0.0, Vector2(grow, grow), 0.0, base))
 	ci.draw_string_outline(face, Vector2(-wide / 2.0, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 6, Color(0.07, 0.02, 0.06, col.a * 0.85))
 	ci.draw_string(face, Vector2(-wide / 2.0, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	ci.draw_set_transform_matrix(outer)

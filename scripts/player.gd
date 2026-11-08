@@ -965,7 +965,7 @@ func _draw_all() -> void:
 
 	_mark("draw drum")
 	if run:
-		if Settings.get_v("fx_explosion") and run.judge and skin.kind_of("effects") != "argon":
+		if Settings.get_v("fx_explosion") and run.judge and skin.kind_of("explosion") != "argon":
 			Look.burst(self, LANE_Y, run.judge, Time.get_ticks_msec())
 		_mark("draw burst")
 		_draw_balloons(now)

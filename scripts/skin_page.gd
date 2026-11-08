@@ -19,11 +19,7 @@ const PAPER_FOOT := 318.0
 const TILES_Y := 346.0  ## the part tiles
 const TILE_H := 214.0
 const BASE_Y := 590.0  ## the base skin row
-const FX_Y := 642.0  ## the hit effect switches (for every skin), under the base row
-## the play screen's hit effects: [setting, label]. Each shows on the lane as it is switched.
-const FX := [["hands", "HAND LABELS"], ["fx_explosion", "EXPLOSION"], ["fx_judge", "JUDGEMENT TEXT"],
-	["fx_rings", "PARTICLES"], ["fx_fly", "FLYING NOTES"]]
-const DRAWER_H := 236.0
+const DRAWER_H := 356.0  ## its rows: base and every tile
 const TOAST_S := 2.4  ## how long the drawer peeks up after a pick
 const PEEK_H := 58.0  ## the drawer's height when it peeks: one row
 const SLIDE_S := 0.22  ## the drawer's and the bar's slide
@@ -38,12 +34,24 @@ const INFO := {
 	"lane": ["Lane, left bar, judge mark", "The lane band, the bar at the left and the ring where notes are hit."],
 	"notes": ["Notes, rolls, bar lines", "Don, ka, big notes, drumrolls, balloons and the measure lines."],
 	"drum": ["Drum", "The drum at the left, and how its halves light up as you hit."],
-	"effects": ["Hit explosion, judgement", "The flash at the judge mark and the GREAT / GOOD word."],
+	"explosion": ["Hit explosion", "The flash at the judge mark on each hit."],
+	"judgement": ["Judgement text", "GOOD / OK / BAD (GREAT with the argon skin) over the judge mark."],
+	"particles": ["Particles", "Rings on the drum, and the gauge flashing as hit notes land."],
+	"flying": ["Flying notes", "Hit notes jump up to the gauge."],
+	"hands": ["Hand labels", "R and L under the notes."],
 	"sounds": ["Sounds", "Hit sounds: don, ka, big notes and combo."],
 }
-const ORDER := ["base", "lane", "notes", "drum", "effects", "sounds"]
-const SHORT := {"base": "BASE", "lane": "LANE", "notes": "NOTES", "drum": "DRUM", "effects": "EFFECTS", "sounds": "SOUNDS"}
-const TILES := ["lane", "notes", "drum", "effects", "sounds"]
+const ORDER := ["base", "lane", "notes", "drum", "explosion", "judgement", "particles", "flying", "hands", "sounds"]
+const SHORT := {"base": "BASE", "lane": "LANE", "notes": "NOTES", "drum": "DRUM", "explosion": "EXPLOSION",
+	"judgement": "JUDGEMENT", "particles": "PARTICLES", "flying": "FLYING NOTES", "hands": "HAND LABELS", "sounds": "SOUNDS"}
+const TILES := ["lane", "notes", "drum", "explosion", "judgement", "particles", "flying", "hands", "sounds"]
+## the tiles a skin draws (they have a skin dropdown); the rest are the game's own, on or off only
+const SKINNED := ["lane", "notes", "drum", "explosion", "judgement", "sounds"]
+## each tile's on/off: a setting of its own, or "" = in Settings parts_off (TaikoSkin.is_off)
+const SWITCH := {"lane": "", "notes": "", "drum": "", "sounds": "", "explosion": "fx_explosion",
+	"judgement": "fx_judge", "particles": "fx_rings", "flying": "fx_fly", "hands": "hands"}
+const TILE_W := 224.0  ## the tile row scrolls sideways when it doesn't fit
+const TILE_GAP := 16.0
 const ROW_H := 30.0
 const NONE := "<none>"  ## _hover_opt when no option is hovered ("" is a real value: same as base)
 
@@ -62,6 +70,8 @@ var _t0 := 0
 var _prev := 0.0
 var _pads := {}
 var _judge = null
+var _shift := 0.0  ## the tile row's scroll, px (eased toward _shift_to)
+var _shift_to := 0.0
 var _fly: Array = []  ## the demo's hit notes on their way up: {kind, at}
 var _landed := -100000  ## when the last one landed (the flash at its end, with particles)
 var _click := AudioStreamPlayer.new()
@@ -259,9 +269,11 @@ func _input(event: InputEvent) -> void:
 		KEY_LEFT:
 			if _open == "":
 				sel = ORDER[posmod(ORDER.find(sel) - 1, ORDER.size())]
+				_show_tile(sel)
 		KEY_RIGHT, KEY_TAB:
 			if _open == "":
 				sel = ORDER[posmod(ORDER.find(sel) + 1, ORDER.size())]
+				_show_tile(sel)
 		KEY_UP, KEY_DOWN:
 			if _open != "":
 				var rows := _options(_open)
@@ -270,7 +282,9 @@ func _input(event: InputEvent) -> void:
 				_hover_opt = rows[_dd_hi][1] if rows[_dd_hi][2] == "opt" else NONE
 				_hover_changed()
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			if _open == "":
+			if _open == "" and sel != "base" and sel not in SKINNED:
+				_switch(sel)  # the game's own: Enter switches it
+			elif _open == "":
 				_open_dropdown(sel)
 			elif _dd_hi >= 0:
 				var row: Array = _options(_open)[_dd_hi]
@@ -295,10 +309,12 @@ func _gui_input(event: InputEvent) -> void:
 			_hover_changed()
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
-			MOUSE_BUTTON_WHEEL_UP:
-				_scroll = maxf(0.0, _scroll - 1.0)
-			MOUSE_BUTTON_WHEEL_DOWN:
-				_scroll += 1.0
+			MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT:
+				var back: bool = event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_LEFT]
+				if _open != "":
+					_scroll = maxf(0.0, _scroll + (-1.0 if back else 1.0))
+				elif _over_row():  # the tile row scrolls sideways under the wheel
+					_shift_to = clampf(_shift_to + (-1.0 if back else 1.0) * (TILE_W + TILE_GAP) * 0.6, 0.0, _row_max(size.x))
 			MOUSE_BUTTON_LEFT:
 				var h = _hit_at(event.position)
 				if h != null:
@@ -308,13 +324,16 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 
 
-## The wheel is this page's only while a dropdown is open (it scrolls the list); else it's the volume's.
+## The wheel is this page's while a dropdown is open (it scrolls the list) or over the tile row (it
+## scrolls the row); else it's the volume's.
 func wheel_used() -> bool:
-	return _open != ""
+	return _open != "" or _over_row()
 
 
 func _open_dropdown(part: String) -> void:
 	sel = part
+	_show_tile(part)
+	_shift = _shift_to  # straight there: the list opens under the tile's button
 	_open = part
 	_scroll = 0.0
 	var rows := _options(part)
@@ -342,7 +361,10 @@ func _hit_at(pos: Vector2):
 func _clicked(h: Array) -> void:
 	match h[1]:
 		"part", "dd", "row":  # a tile, its dropdown button, or its row in the drawer: open (or close) its list
-			if _open == h[2]:
+			if h[2] != "base" and h[2] not in SKINNED:  # the game's own: on or off is all there is
+				sel = h[2]
+				_switch(h[2])
+			elif _open == h[2]:
 				_close_dropdown()
 			else:
 				_open_dropdown(h[2])
@@ -364,10 +386,10 @@ func _clicked(h: Array) -> void:
 			load_requested.emit(h[2] == "dir")
 		"test":
 			_test_sounds()
-		"fx":
-			Settings.set_v(h[2], not bool(Settings.get_v(h[2])))
-			if _spl:  # the song lane's notes are drawn by the play screen, which reads the settings itself
-				_spl.queue_redraw()
+		"sw":
+			_switch(h[2])
+		"rowscroll":
+			_shift_to = clampf(_shift_to + float(h[2]) * (TILE_W + TILE_GAP) * 2.0, 0.0, _row_max(size.x))
 		"auto":
 			lane_auto = not lane_auto
 			if _spl != null:
@@ -446,14 +468,16 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, W, size.y), Palette.PRINT_INK)
 	_hits.clear()
 	UI.text(self, "SKINS", Vector2(40, 40), UI.LABEL, Color(Palette.PRINT_PAPER, 0.8), UI.CAPS)
-	UI.text(self, "Pick a skin for each part below. Hover a choice to try it on the lane.", Vector2(40, 64), UI.SMALL, Color(Palette.PRINT_GREY, 0.85))
+	UI.text(self, "Pick a skin for each part below, or switch it off. Hover a choice to try it on the lane.", Vector2(40, 64), UI.SMALL, Color(Palette.PRINT_GREY, 0.85))
 	_back_chip(W)
 	_draw_lane(W)
 	_draw_source(W)
+	TaikoSkin.show_all = true  # a tile shows its part even when it's off (dimmed)
 	for i in TILES.size():
 		_draw_tile(TILES[i], _tile_rect(i, W))
+	TaikoSkin.show_all = false
+	_draw_row_arrows(W)
 	_draw_base_row(W)
-	_draw_fx_row(W)
 	_draw_drawer(W)
 	if _open != "":
 		_draw_dropdown(W)
@@ -581,7 +605,7 @@ func _draw_lane(W: float) -> void:
 	if not v.drum(self, Y, _pads, now_ms):
 		Look.drum(self, Y, _pads, now_ms, Settings.get_v("fx_rings"))
 	if _judge:
-		if Settings.get_v("fx_explosion") and v.kind_of("effects") != "argon":
+		if Settings.get_v("fx_explosion") and v.kind_of("explosion") != "argon":
 			Look.burst(self, Y, _judge, now_ms)
 	_draw_fly(W, now_ms)
 	if _judge:
@@ -626,28 +650,6 @@ func _draw_fly(W: float, now_ms: int) -> void:
 		draw_circle(end, 14.0 + since / 18.0, Color(Palette.accent, 1.0 - since / 180.0), true, -1, true)
 
 
-## The hit effect switches: one chip each, filled when on. Click to switch; the lane shows it.
-func _draw_fx_row(W: float) -> void:
-	UI.text(self, "HIT EFFECTS", Vector2(40.0, FX_Y + 22.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.CAPS)
-	var x := 140.0
-	for fx in FX:
-		var on: bool = bool(Settings.get_v(fx[0]))
-		var hov: bool = _hover == "fx:" + fx[0]
-		var w := UI.tw(fx[1], UI.SMALL, UI.CAPS) + 52.0
-		var r := Rect2(x, FX_Y, w, 34.0)
-		UI.fill(self, _box(r), Palette.PRINT_STOCK if on else Color(Palette.PRINT_STOCK, 0.16 if hov else 0.06))
-		if not on:
-			UI.outline(self, _box(r), Color(Palette.PRINT_PAPER, 0.4 if hov else 0.18), 1.0)
-		var tc: Color = Palette.PRINT_INK if on else Color(Palette.PRINT_PAPER, 0.85 if hov else 0.6)
-		var dot := Vector2(r.position.x + 18.0, r.get_center().y)  # a lamp: lit when on
-		if on:
-			draw_circle(dot, 5.0, Palette.PRINT_INK, true, -1, true)
-		else:
-			draw_arc(dot, 4.5, 0, TAU, 20, tc, 1.5, true)
-		UI.text(self, fx[1], Vector2(r.position.x + 32.0, r.position.y + 22.0), UI.SMALL, tc, UI.CAPS)
-		_hits.append([r, "fx", fx[0]])
-		x += w + 10.0
-
 ## the demo plays itself: each note that reaches the judge mark is "hit" on alternating hands
 func _demo_hits(T: float, now_s: float, now_ms: int) -> void:
 	var cur := T
@@ -679,10 +681,67 @@ func _row(r: Rect2, on: bool, hov: bool) -> void:
 
 # ---------- the part tiles ----------
 
-func _tile_rect(i: int, W: float) -> Rect2:
-	var gap := 16.0
-	var w := (W - 80.0 - gap * (TILES.size() - 1)) / TILES.size()
-	return Rect2(40.0 + i * (w + gap), TILES_Y, w, TILE_H)
+func _tile_rect(i: int, _W: float) -> Rect2:
+	return Rect2(40.0 + i * (TILE_W + TILE_GAP) - _shift, TILES_Y, TILE_W, TILE_H)
+
+
+## how far the row scrolls: its width past the page's
+func _row_max(W: float) -> float:
+	return maxf(0.0, TILES.size() * (TILE_W + TILE_GAP) - TILE_GAP - (W - 80.0))
+
+
+## scroll the row just enough to bring `part`'s tile into view
+func _show_tile(part: String) -> void:
+	var i := TILES.find(part)
+	if i < 0:
+		return
+	var x0 := i * (TILE_W + TILE_GAP)
+	var view := size.x - 80.0
+	if x0 < _shift_to:
+		_shift_to = x0
+	elif x0 + TILE_W > _shift_to + view:
+		_shift_to = x0 + TILE_W - view
+	_shift_to = clampf(_shift_to, 0.0, _row_max(size.x))
+
+
+func _over_row() -> bool:
+	var m := get_local_mouse_position()
+	return m.y >= TILES_Y and m.y <= TILES_Y + TILE_H
+
+
+## the part (or effect) is on: drawn on the play screen, heard for sounds
+func _is_on(part: String) -> bool:
+	var k: String = SWITCH[part]
+	return bool(Settings.get_v(k)) if k != "" else part not in Settings.get_v("parts_off")
+
+
+func _switch(part: String) -> void:
+	var k: String = SWITCH[part]
+	if k != "":
+		Settings.set_v(k, not bool(Settings.get_v(k)))
+		return
+	var off: Array = Settings.get_v("parts_off").duplicate()
+	if part in off:
+		off.erase(part)
+	else:
+		off.append(part)
+	Settings.set_v("parts_off", off)
+
+
+## the row's ends: an arrow where there is more to scroll to
+func _draw_row_arrows(W: float) -> void:
+	var cy := TILES_Y + TILE_H / 2.0
+	for d in [-1, 1]:
+		if (d < 0 and _shift_to <= 0.5) or (d > 0 and _shift_to >= _row_max(W) - 0.5):
+			continue
+		var r := Rect2(6.0 if d < 0 else W - 40.0, cy - 30.0, 34.0, 60.0)
+		var hov: bool = _hover == "rowscroll:%d" % d
+		UI.fill(self, _box(r), Palette.PRINT_STOCK if hov else Color(Palette.PRINT_INK, 0.92))
+		UI.outline(self, _box(r), Color(Palette.PRINT_PAPER, 0.5), 1.0)
+		var c := r.get_center()
+		var col: Color = Palette.PRINT_INK if hov else Palette.PRINT_PAPER
+		draw_polyline(PackedVector2Array([c + Vector2(3.0 * d * -1, -8.0), c + Vector2(4.0 * d, 0.0), c + Vector2(3.0 * d * -1, 8.0)]), col, 2.0, true)
+		_hits.append([r, "rowscroll", str(d)])
 
 
 ## One part: its name, the part drawn on its own (with the skin hovered in its dropdown, if any),
@@ -700,6 +759,16 @@ func _draw_tile(part: String, r: Rect2) -> void:
 		draw_circle(r.position + Vector2(24.0 + UI.tw(SHORT[part], UI.LABEL, UI.CAPS), 19.0), 3.0, Palette.accent)
 	var area := Rect2(r.position.x + 8.0, r.position.y + 34.0, r.size.x - 16.0, r.size.y - 34.0 - 52.0)
 	_tile_preview(part, area)
+	var lit := _is_on(part)
+	if not lit:  # off: the part dimmed, and the word on it
+		UI.fill(self, _box(area), Color(Palette.PRINT_INK, 0.72))
+		UI.text(self, "OFF", area.get_center() + Vector2(0.0, 6.0), UI.LABEL, Color(paper, 0.75), UI.CAPS, HORIZONTAL_ALIGNMENT_CENTER)
+	_tile_switch(part, r, lit)
+	_hits.append([r, "part", part])
+	if part not in SKINNED:  # the game's own: what it is, in place of a skin to pick
+		UI.text(self, UI.fit(INFO[part][1], r.size.x - 28.0, UI.LABEL), Vector2(r.position.x + 14.0, r.end.y - 24.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.85))
+		_hits.append([_switch_rect(r), "sw", part])
+		return
 	# the dropdown button
 	var b := Rect2(r.position.x + 12.0, r.end.y - 46.0, r.size.x - 24.0, 34.0)
 	var bh: bool = _hover == "dd:" + part or _open == part
@@ -711,8 +780,25 @@ func _draw_tile(part: String, r: Rect2) -> void:
 	var tcol := Palette.PRINT_INK if bh else paper
 	UI.text(self, UI.fit(label, b.size.x - 44.0, UI.SMALL), Vector2(b.position.x + 12.0, b.position.y + 22.0), UI.SMALL, tcol)
 	UI.icon(self, "chevron", Vector2(b.end.x - 18.0, b.position.y + 17.0), 11.0, tcol)
-	_hits.append([r, "part", part])
 	_hits.append([b, "dd", part])
+	_hits.append([_switch_rect(r), "sw", part])
+
+
+func _switch_rect(r: Rect2) -> Rect2:
+	return Rect2(r.end.x - 52.0, r.position.y + 8.0, 42.0, 22.0)
+
+
+## a tile's on/off: a small switch at its top right, lit when on
+func _tile_switch(part: String, r: Rect2, on: bool) -> void:
+	var sr := _switch_rect(r)
+	var hov: bool = _hover == "sw:" + part
+	var paper := Palette.PRINT_PAPER
+	UI.fill(self, _box(sr), Palette.PRINT_STOCK if on else Color(paper, 0.12 if hov else 0.05))
+	UI.outline(self, _box(sr), Color(paper, 0.9 if hov else (0.0 if on else 0.35)), 1.0)
+	var k := Rect2(sr.end.x - 19.0 if on else sr.position.x + 3.0, sr.position.y + 3.0, 16.0, 16.0)
+	UI.fill(self, _box(k), Palette.PRINT_INK if on else Color(paper, 0.7))
+	if not on:
+		UI.text(self, "OFF", Vector2(sr.position.x - 8.0, sr.position.y + 16.0), UI.LABEL, Color(paper, 0.6), UI.CAPS, HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 ## the part wears a skin of its own (not the base skin's)
@@ -735,7 +821,7 @@ func _tile_preview(part: String, area: Rect2) -> void:
 	match part:
 		"lane":
 			var s := 0.42
-			draw_set_transform(Vector2(area.position.x, c.y) - Vector2(0.0, Y) * s, 0.0, Vector2(s, s))
+			_xf(Vector2(area.position.x, c.y) - Vector2(0.0, Y) * s, s)
 			var w := area.size.x / s
 			if not v.lane(self, w, Y, false):
 				Look.lane(self, w, Y, false)
@@ -746,7 +832,7 @@ func _tile_preview(part: String, area: Rect2) -> void:
 		"notes":
 			var s := 0.5
 			var row := c.y - 22.0
-			draw_set_transform(Vector2(area.position.x, row) - Vector2(0.0, Y) * s, 0.0, Vector2(s, s))
+			_xf(Vector2(area.position.x, row) - Vector2(0.0, Y) * s, s)
 			var top := Y - Player.LANE_H / 2.0
 			if not v.barline(self, 10.0 / s, top + 20.0, Player.LANE_H - 40.0):
 				Look.barline(self, 10.0 / s, Y)
@@ -754,34 +840,73 @@ func _tile_preview(part: String, area: Rect2) -> void:
 			for n in xs:
 				if not v.note(self, Vector2(n[0] / s, Y), n[1], 0):
 					Look.note(self, Vector2(n[0] / s, Y), n[1])
-			draw_set_transform(Vector2(area.position.x, row + 50.0) - Vector2(0.0, Y) * s, 0.0, Vector2(s, s))
+			_xf(Vector2(area.position.x, row + 50.0) - Vector2(0.0, Y) * s, s)
 			if not v.roll(self, 34.0 / s, (area.size.x - 30.0) / s, Y, "roll", 0):
 				Look.roll(self, 34.0 / s, (area.size.x - 30.0) / s, Y, "roll")
 		"drum":
 			var s := 0.62
-			draw_set_transform(c - Vector2(Player.DRUM_X, Y) * s, 0.0, Vector2(s, s))
+			_xf(c - Vector2(Player.DRUM_X, Y) * s, s)
 			if not v.drum(self, Y, _pads, now_ms):
 				Look.drum(self, Y, _pads, now_ms, Settings.get_v("fx_rings"))
-		"effects":
-			var s := 0.62
-			draw_set_transform(c - Vector2(Player.JUDGE_X, Y) * s, 0.0, Vector2(s, s))
+		"explosion":
+			var sc := 0.62
+			_xf(c - Vector2(Player.JUDGE_X, Y) * sc, sc)
 			if not v.target(self, Player.JUDGE_X, Y, false):
 				Look.target(self, Y)
 			if _judge:
 				v.explosion(self, Player.JUDGE_X, Y, _judge, now_ms)
-				if v.kind_of("effects") != "argon":
+				if v.kind_of("explosion") != "argon":
 					Look.burst(self, Y, _judge, now_ms)
-				if not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
-					Look.judge(self, Y, _judge, now_ms, font, cjk)
+		"judgement":
+			var sc := 0.8
+			_xf(c + Vector2(0.0, 26.0) - Vector2(Player.JUDGE_X, Y) * sc, sc)
+			if _judge and not v.judge(self, font, Player.JUDGE_X, Y, _judge, now_ms):
+				Look.judge(self, Y, _judge, now_ms, font, cjk)
+		"particles":  # the drum's rings as it's hit, and the flash where flying notes land
+			var sc := 0.55
+			_xf(Vector2(area.position.x + 50.0, c.y) - Vector2(Player.DRUM_X, Y) * sc, sc)
+			Look.drum(self, Y, _pads, now_ms, true)
+			_xf(Vector2.ZERO, 1.0)
+			var since: float = now_ms - _landed
+			var fc := Vector2(area.end.x - 40.0, c.y)
+			draw_arc(fc, 10.0, 0, TAU, 24, Color(Palette.PRINT_PAPER, 0.25), 1.5, true)
+			if since < 180.0:
+				draw_circle(fc, 14.0 + since / 18.0, Color(Palette.accent, 1.0 - since / 180.0), true, -1, true)
+		"flying":  # a hit note's arc, over and over
+			var p := fposmod(now_ms / Player.FLY_MS, 1.6)
+			var a := Vector2(area.position.x + 30.0, area.end.y - 22.0)
+			var e := Vector2(area.end.x - 26.0, area.position.y + 18.0)
+			draw_arc(a, 18.0, 0, TAU, 28, Color(Palette.PRINT_PAPER, 0.25), 1.5, true)
+			if p < 1.0:
+				var pos := a.lerp(e, p) - Vector2(0, 40.0 * 4.0 * p * (1.0 - p))
+				var sc: float = 0.5 * lerpf(1.0, 0.6, p)
+				if not v.note(self, pos, "d", 0, sc):
+					draw_circle(pos, Player.NOTE_R * sc, Player.C_DON, true, -1, true)
+		"hands":
+			var sc := 0.5
+			_xf(Vector2(area.position.x, c.y - 14.0) - Vector2(0.0, Y) * sc, sc)
+			var xs := [[40.0, "d", "R"], [92.0, "k", "L"], [144.0, "d", "R"], [196.0, "d", "L"]]
+			for n in xs:
+				if not v.note(self, Vector2(n[0] / sc, Y), n[1], 0):
+					Look.note(self, Vector2(n[0] / sc, Y), n[1])
+			_xf(Vector2.ZERO, 1.0)
+			for n in xs:  # the labels at the tile's size, under the notes
+				UI.text(self, n[2], Vector2(area.position.x + n[0], c.y + 26.0), UI.SMALL, Color("#a8d8ff") if n[2] == "L" else Color("#ffd0a8"), UI.BOLD, HORIZONTAL_ALIGNMENT_CENTER)
 		"sounds":
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_xf(Vector2.ZERO, 1.0)
 			var tr := Rect2(c.x - 70.0, c.y - 30.0, 140.0, 38.0)
 			_chip(tr, "TEST", _hover == "test:")
 			UI.icon(self, "play", Vector2(tr.end.x - 26.0, tr.position.y + 19.0), 12.0, Palette.PRINT_INK if _hover == "test:" else Palette.PRINT_PAPER)
 			_hits.append([tr, "test", ""])
 			UI.text(self, "don · ka · big don · big ka", Vector2(c.x, c.y + 32.0), UI.LABEL, Color(Palette.PRINT_GREY, 0.9), UI.REG, HORIZONTAL_ALIGNMENT_CENTER)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_xf(Vector2.ZERO, 1.0)
 
+
+
+## a tile's preview transform: drawn with it, and the pieces that set their own build on it (Look.outer)
+func _xf(origin: Vector2, sc: float) -> void:
+	Look.outer = Transform2D(0.0, Vector2(sc, sc), 0.0, origin)
+	draw_set_transform_matrix(Look.outer)
 
 # ---------- base skin, dropdowns ----------
 
@@ -909,7 +1034,12 @@ func _draw_drawer(W: float) -> void:
 		var col := Palette.PRINT_STOCK if lit else ink
 		UI.text(self, INFO[id][0], Vector2(rr.position.x + 14.0, y + 19.0), UI.SMALL, col)
 		var mixed := _is_mixed(id)
-		UI.text(self, _current_text(id), Vector2(rr.end.x - 14.0, y + 19.0), UI.SMALL, col if mixed or lit or id == "base" else Color(ink, 0.55), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
+		var txt := _current_text(id) if id == "base" or id in SKINNED else ""
+		if id != "base" and not _is_on(id):
+			txt = "Off" if txt == "" else txt + "  ·  Off"
+		elif txt == "":
+			txt = "On"
+		UI.text(self, txt, Vector2(rr.end.x - 14.0, y + 19.0), UI.SMALL, col if mixed or lit or id == "base" else Color(ink, 0.55), UI.REG, HORIZONTAL_ALIGNMENT_RIGHT)
 		_hits.append([rr, "row", id])
 		y += ROW_H
 
@@ -927,6 +1057,8 @@ func _peek() -> float:
 func _process(delta: float) -> void:
 	if not visible:
 		return
+	_shift_to = clampf(_shift_to, 0.0, _row_max(size.x))
+	_shift = lerpf(_shift, _shift_to, 1.0 - exp(-delta * 16.0))
 	if _spl != null and _spl.run != null and not _paused:
 		if _audio.stream != null:  # the lane follows the song as it is heard
 			_clock.update(delta)
