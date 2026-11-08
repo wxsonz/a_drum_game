@@ -91,7 +91,7 @@ func open(e: Dictionary, parsed: Dictionary, cname: String, audio: AudioStream) 
 		to_t = _bar_t(m + 4)
 	_clamp()
 	_build_density()
-	_reframe()
+	_reframe()  # the first look: the part and a little either side
 	visible = true
 
 
@@ -211,6 +211,19 @@ func _step_n() -> int:
 
 
 ## the zoom shows the part and MARGIN_BARS either side
+## after the part changed: the zoom keeps its scale and only slides so the part is in view (if the
+## part is wider than the zoom, the zoom shows its start)
+func _keep_in_view() -> void:
+	var w := _view.y - _view.x
+	var pad := w * 0.06
+	if to_t - from_t > w - 2.0 * pad:
+		_view = Vector2(from_t - pad, from_t - pad + w)
+	elif from_t < _view.x + pad:
+		_view = Vector2(from_t - pad, from_t - pad + w)
+	elif to_t > _view.y - pad:
+		_view = Vector2(to_t + pad - w, to_t + pad)
+
+
 func _reframe() -> void:
 	_view = Vector2(_bar_t(maxi(1, _bar_at(from_t) - MARGIN_BARS)), _bar_t(mini(_last_bar() + 1, _bar_at(to_t - 1e-6) + 1 + MARGIN_BARS)))
 	if _view.y - _view.x < 2.0:
@@ -261,7 +274,7 @@ func _input(event: InputEvent) -> void:
 					from_t = nf
 					to_t = nf + len
 			_clamp()
-			_reframe()
+			_keep_in_view()
 		KEY_ENTER, KEY_KP_ENTER, KEY_F, KEY_J:
 			if not event.echo:
 				_play()
@@ -273,9 +286,50 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 
-## Practice keeps the wheel for nothing: it turns the volume
+## The wheel is the timelines' while the pointer is on one (zoom / pan); elsewhere it turns the volume
 func wheel_used() -> bool:
-	return false
+	var m := get_local_mouse_position()
+	return STRIP.grow(8.0).has_point(m) or ZOOM.grow(8.0).has_point(m)
+
+
+const ZOOM_MIN_S := 1.0  ## the closest the zoom goes: a second across
+const WHEEL_ZOOM := 1.18  ## a notch zooms by this
+const WHEEL_PAN := 0.12  ## a notch pans this much of the zoom's width
+
+
+## Wheel on either timeline: zoom the main one around the time under the pointer (Ctrl too), Shift
+## (or a sideways wheel / swipe) pans it.
+func _wheel(event: InputEventMouseButton) -> void:
+	var m := event.position
+	var pan := event.shift_pressed and not event.ctrl_pressed
+	var dir := 0.0
+	var f: float = event.factor if event.factor > 0.0 else 1.0
+	match event.button_index:
+		MOUSE_BUTTON_WHEEL_UP: dir = -f
+		MOUSE_BUTTON_WHEEL_DOWN: dir = f
+		MOUSE_BUTTON_WHEEL_LEFT:
+			dir = -f
+			pan = true
+		MOUSE_BUTTON_WHEEL_RIGHT:
+			dir = f
+			pan = true
+	if dir == 0.0:
+		return
+	var w := _view.y - _view.x
+	if pan:
+		_set_view(_view.x + dir * WHEEL_PAN * w, w)
+		return
+	# the time under the pointer stays put: on the strip, the strip's time
+	var at := _strip_t(m.x) if STRIP.grow(8.0).has_point(m) else _zoom_t(m.x)
+	var k := (at - _view.x) / w if ZOOM.grow(8.0).has_point(m) else 0.5
+	var nw := clampf(w * pow(WHEEL_ZOOM, dir), ZOOM_MIN_S, maxf(ZOOM_MIN_S, song_end + 4.0))
+	_set_view(at - k * nw, nw)
+
+
+## the zoom at x0, w wide, kept within the song (a little past either end)
+func _set_view(x0: float, w: float) -> void:
+	x0 = clampf(x0, -w * 0.25, maxf(-w * 0.25, song_end + w * 0.25 - w))
+	_view = Vector2(x0, x0 + w)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -287,6 +341,17 @@ func _gui_input(event: InputEvent) -> void:
 			mouse_default_cursor_shape = Control.CURSOR_HSIZE
 		if _drag != "":
 			_dragged(event.position, event.shift_pressed)
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_WHEEL_LEFT, MOUSE_BUTTON_WHEEL_RIGHT]:
+		if wheel_used():
+			_wheel(event)
+			if _drag != "":
+				_dragged(event.position, event.shift_pressed)
+		accept_event()
+	elif event is InputEventPanGesture:  # a two-finger swipe: sideways pans
+		if wheel_used() and absf(event.delta.x) > absf(event.delta.y):
+			var w := _view.y - _view.x
+			_set_view(_view.x + event.delta.x * WHEEL_PAN * w * 0.5, w)
+		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			var h = _hit_at(event.position)
@@ -296,7 +361,7 @@ func _gui_input(event: InputEvent) -> void:
 			var was := _drag
 			_drag = ""
 			if was == "strip":
-				_reframe()
+				_keep_in_view()
 		accept_event()
 
 
@@ -342,7 +407,7 @@ func _clicked(h: Array, pos: Vector2, shift: bool) -> void:
 			else:
 				to_t = maxf(_step_t(to_t, 1 if more else -1, _step_n()), from_t + 0.25)
 			_clamp()
-			_reframe()
+			_keep_in_view()
 		"num":
 			_type_bar(h[2], h[0])
 		"unit":
@@ -381,7 +446,7 @@ func _dragged(pos: Vector2, shift: bool) -> void:
 			to_t = nf + len
 	_clamp()
 	if _drag == "strip":
-		_reframe()
+		_keep_in_view()
 
 
 ## while an end or the part is dragged against a side of the zoom, the zoom keeps panning that way
@@ -427,7 +492,7 @@ func _type_bar(which: String, r: Rect2) -> void:
 					to_t = _bar_t(int(v) + 1)
 					from_t = minf(from_t, to_t - 0.25)
 				_clamp()
-				_reframe()
+				_keep_in_view()
 			_edit.hide())
 		_edit.focus_exited.connect(func(): _edit.hide())
 		_edit.gui_input.connect(func(e):
@@ -631,7 +696,7 @@ func _draw_zoom(paper: Color, grey: Color, lc: Color) -> void:
 			draw_rect(Rect2(r.position.x, r.position.y, 4.0, r.size.y), Color(paper, 0.6))
 		elif m.x > r.end.x - PAN_EDGE:
 			draw_rect(Rect2(r.end.x - 4.0, r.position.y, 4.0, r.size.y), Color(paper, 0.6))
-	UI.text(self, "THE PART · DRAG AN END, OR THE MIDDLE TO MOVE IT · SHIFT SNAPS TO THE GRID", Vector2(r.position.x, r.position.y - 8.0), 9, grey, UI.CAPS)
+	UI.text(self, "THE PART · DRAG AN END OR THE MIDDLE · SHIFT SNAPS · WHEEL ZOOMS · SHIFT + WHEEL PANS", Vector2(r.position.x, r.position.y - 8.0), 9, grey, UI.CAPS)
 	# SNAP: on while Shift is held, saying what to
 	var sr := Rect2(r.end.x - 150.0, r.position.y - 26.0, 150.0, 20.0)
 	draw_rect(sr, lc if snapping else Color(paper, 0.07))
