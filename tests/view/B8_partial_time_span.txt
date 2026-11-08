@@ -1,0 +1,10 @@
+# B8: a time span makes the run partial, even from measure 1 at speed 1
+chart tests/view/flat.tja
+set run.phase 2
+set run.ended_now 1
+set run.from 1
+set run.speed 1
+set run.from_s 2
+set run.to_s 6
+run view_update 1
+expect view.result.partial 1

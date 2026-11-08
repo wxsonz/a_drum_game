@@ -23,6 +23,8 @@ typedef struct s_run
 	uint32_t	course;
 	uint32_t	from;
 	uint32_t	to;
+	double		from_s;
+	double		to_s;
 	double		speed;
 	double		offset_s;
 	double		start_s;

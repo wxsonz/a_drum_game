@@ -28,7 +28,8 @@ from `godot --dump-extension-api` for Godot 4.7). Built into
   .txt` (never over an existing file: then `-1`, `-2`... before `.txt`): `build <BUILD_ID>`, `seed 0`, `chart <chart_path>`. The caller passes
   chart_path as a file path tools/run can read (globalized, not `res://`).
 - **B2** `start(course, from, to, speed, offset_ms, extra_lead_s,
-  alternate, autoplay)`, `stop()`, `time(audio_s)`, `hit(color, hand,
+  alternate, autoplay, from_s = 0.0, to_s = 0.0)` (with a time span,
+  to_s > from_s, its log line ends with from_s and to_s), `stop()`, `time(audio_s)`, `hit(color, hand,
   audio_s)` (color 1 don 2 ka, hand 1 L 2 R): one `core_cmd` each, and one
   log line `<ticks run so far> CMD_...` in the tools/run replay format,
   doubles printed `%.17g`.

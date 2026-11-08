@@ -283,7 +283,8 @@ func _open_core() -> bool:
 
 # ---------- run ----------
 
-## opts: from (measure), to (measure, 0 = end), speed, lead (chart s before the start)
+## opts: from (measure), to (measure, 0 = end), speed, lead (chart s before the start), and from_s / to_s:
+## a time span (chart s; the practice page's part) that, when to_s > from_s, is the range instead
 func start(opts := {}) -> void:
 	stop()
 	_keymap = Settings.keymap()
@@ -291,14 +292,16 @@ func start(opts := {}) -> void:
 	var to: int = int(opts.get("to", 0))
 	var speed: float = float(opts.get("speed", 1.0))
 	var extra_lead: float = maxf(0.0, float(opts.get("lead", LEAD)) - LEAD)
+	var from_s: float = float(opts.get("from_s", 0.0))
+	var to_s: float = float(opts.get("to_s", 0.0))
 	if not _open_core():
 		run = null
 		return
 	var layout: String = Settings.layout()
 	core.start(_course_name, from, to, speed, int(Settings.get_v("offset_ms")), extra_lead,
-		History.is_alternating(layout), autoplay)
+		History.is_alternating(layout), autoplay, from_s, to_s)
 	run = {
-		"from": from, "to": to, "speed": speed, "layout": layout,
+		"from": from, "to": to, "speed": speed, "layout": layout, "from_s": from_s, "to_s": to_s,
 		"alt": History.is_alternating(layout), "clear": 80.0,
 		"stats": {"good": 0, "ok": 0, "bad": 0, "combo": 0, "max_combo": 0, "slips": 0, "checked": 0, "drum": 0, "gauge": 0.0},
 		"points": 0, "gauge": 0.0, "gauge_shown": 0.0, "total": 1, "now_s": 0.0, "phase": 0,
@@ -681,7 +684,7 @@ func _input(event: InputEvent) -> void:
 			exited.emit()
 	elif code == KEY_SPACE or _is_restart_key(event):
 		get_viewport().set_input_as_handled()
-		start({"from": run.from, "to": run.to, "speed": run.speed} if run else {})
+		start({"from": run.from, "to": run.to, "speed": run.speed, "from_s": run.get("from_s", 0.0), "to_s": run.get("to_s", 0.0)} if run else {})
 	elif code == KEY_F9 and run and not results and report:
 		report.mark(usec, clock.heard(usec) + chart.offset)
 		_marked_at = Time.get_ticks_msec()

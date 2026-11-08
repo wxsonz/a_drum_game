@@ -1,0 +1,15 @@
+# B4: a time span 2.25..6 keeps the notes with 2.25 <= t < 6 (range.tja: notes every 1 s from 0, two a measure): 3, 4, 5
+chart tests/route/range.tja
+set run.phase 1
+set run.started_now 1
+set run.course 0
+set run.from 1
+set run.to 0
+set run.speed 1
+set run.from_s 2.25
+set run.to_s 6
+run route_update 1
+expect route.count 3
+expect route.order[0] 3
+expect route.order[1] 4
+expect route.order[2] 5

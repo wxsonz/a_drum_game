@@ -41,14 +41,14 @@ Everything. Read functions: `chart/chart_read.h`, `route_hand_shown`.
   t_s = decide_s); one OVER (forfeit) on `run.ended_now`. Unused fields 0.
 - **B6** `marks`: append the `score.marks` it doesn't have yet.
 - **B7** On `run.started_now`: t0 = t of the first measure with m >= from
-  (0 with none), t1 = max(end_s, t0 + 1.0), `span0_s` t0, `span1_s` t1.
+  (0 with none), or run.from_s with a time span (to_s > from_s), t1 = max(end_s, t0 + 1.0), `span0_s` t0, `span1_s` t1.
   counts[b] + 1 for each hit note in `route.order` (the old `r.hits`), b = (int)((t - t0) / (t1 - t0) * 110),
   0 <= b < 110. `density[i]` = (counts[max(0, i-1)] + counts[i] * 2.0 +
   counts[min(109, i+1)]) / 4.0 / ((t1 - t0) / 110).
 - **B8** On `run.ended_now`, once: `result` = score's counts, points,
   gauge_shown, max_combo, drum, slips, checked, total, hits (errs_count),
   mean_s, sd_s, hist, cleared, forfeit, clear_pct; partial = from > 1 or
-  to > 0 or speed != 1.0; m_total = m of the course's last measure (0 with
+  to > 0 or a time span or speed != 1.0; m_total = m of the course's last measure (0 with
   none); the m_* arrays; route = want per group (NONE as N); and `rows`:
   every hit note in route order with a grade (t_s, dt_s, bpm, measure,
   ghost, kind, free, pressed = key_color != NONE, color, hand, grade).

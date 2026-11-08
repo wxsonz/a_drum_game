@@ -1,0 +1,13 @@
+# B2: to_s not past from_s is no span: both 0, and the measures decide (from 2 to 4: start_s 0, end_s 8)
+chart tests/run/run_a.tja
+set input.start.course Oni
+set input.start.from 2
+set input.start.to 4
+set input.start.from_s 5
+set input.start.to_s 5
+set input.has_start 1
+run run_update 1
+expect run.from_s 0
+expect run.to_s 0
+expect run.start_s 0
+expect run.end_s 8

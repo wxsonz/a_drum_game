@@ -15,6 +15,7 @@ var browser: Browser
 var skin_page: SkinPage
 var practice_page: PracticePage
 var _loop_opts := {}  ## LOOP on the practice page: the part a finished run starts again
+var _from_practice := false  ## the run was started on the practice page: it goes back there, never to the run page
 var progress_page: RunPage
 var transition: Transition
 var _loading := false  ## a song is loading on a worker
@@ -69,6 +70,7 @@ func _ready() -> void:
 	browser.play.connect(func(s, c, stream):
 		player.autoplay = browser.autoplay or Settings.args.has("autoplay")  # AUTO by PLAY
 		_loop_opts = {}
+		_from_practice = false
 		_play(s, c, _practice_opts(), stream, browser))
 	browser.calibrate.connect(_calibrate)
 	browser.settings.connect(_toggle_settings)
@@ -580,7 +582,18 @@ func _open_practice(s: Dictionary, course_name: String) -> void:
 func _practice_play(entry: Dictionary, course_name: String, opts: Dictionary) -> void:
 	player.autoplay = browser.autoplay or Settings.args.has("autoplay")
 	_loop_opts = opts.duplicate() if practice_page.loop else {}
+	_from_practice = true
 	_play(entry, course_name, opts, practice_page._audio.stream, practice_page)
+
+
+## a practice run ended (or was left): swipe back to the practice page as it was; the song stops
+func _back_to_practice() -> void:
+	player.stop()
+	transition.swipe(func():
+		player.visible = false
+		player.run = null
+		player.results = null
+		practice_page.come_back(), _swipe_colors(browser.current_cover()), true)
 
 
 ## The skin page's lane on the song selected in the list: the chart is read on a worker, then the
@@ -856,11 +869,12 @@ func _on_finished(rec: Dictionary, info: Dictionary) -> void:
 	if not _test.is_empty():  # a test play ended (Esc, or the song): back to the maker
 		_end_test_play(rec)
 		return
-	if not _loop_opts.is_empty():  # LOOP: the part again, until a run is left with Esc
-		if not rec.get("forfeit", false):
-			player.start(_loop_opts)
+	if _from_practice:  # song list <-> practice <-> play: a run never reaches the run page
+		if not _loop_opts.is_empty() and not rec.get("forfeit", false):
+			player.start(_loop_opts)  # LOOP: the part again, until a run is left with Esc
 			return
-		_loop_opts = {}
+		_back_to_practice()
+		return
 	var cover = browser.cover_for(str(rec.dir))
 	_run_way = "side"
 	transition.swipe(func():
@@ -903,6 +917,7 @@ func _entry_by_dir(dir: String) -> Dictionary:
 func _on_page_play(dir: String, course_name: String, opts: Dictionary, from: CanvasItem = null) -> void:
 	player.autoplay = Settings.args.has("autoplay")  # AUTO is the song list's; a page's play is your own
 	_loop_opts = {}
+	_from_practice = false
 	var e := _entry_by_dir(dir)
 	if e.is_empty():
 		_show_browser()

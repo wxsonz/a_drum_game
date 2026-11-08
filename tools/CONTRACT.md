@@ -21,7 +21,7 @@ One table of every `game/FIELDS.md` field, shared by dump, `set` and
   exits 1.
 - **B2** Replay (CHECK-3 + G-004): `build X`, `seed N`, `chart PATH`, then
   `<tick> CMD_START <course> <from> <to> <speed> <offset_ms>
-  <extra_lead_s> <alternate 0|1> <autoplay 0|1>`, `<tick> CMD_STOP`,
+  <extra_lead_s> <alternate 0|1> <autoplay 0|1> [<from_s> <to_s>]`, `<tick> CMD_STOP`,
   `<tick> CMD_TIME <audio_s>`, `<tick> CMD_HIT <don|ka> <L|R|-> <audio_s>`.
   `#` lines and empty lines are skipped. Commands go in before their tick.
 - **B3** Dumps (CHECK-2): `tick T`, then `section.field[i].member value`

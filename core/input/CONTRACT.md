@@ -21,7 +21,7 @@ Only its inbox.
 - **B1** `input_update` first clears `hits_count`, `has_start`, `stop` and
   `has_now`, then reads `cmds` in order and empties it (`cmds_count` 0).
 - **B2** `CMD_START`: copies course (always 0-terminated), from, to, speed,
-  offset_ms, extra_lead_s, alternate, autoplay into `input.start` and sets
+  offset_ms, extra_lead_s, from_s, to_s, alternate, autoplay into `input.start` and sets
   `has_start`. Only the first `CMD_START` of a tick counts.
 - **B3** `CMD_TIME`: `now_audio_s` = its audio_s, `has_now` 1. The last
   one of the tick wins.

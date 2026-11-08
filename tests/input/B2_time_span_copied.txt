@@ -1,0 +1,6 @@
+# B2: a CMD_START's time span (from_s, to_s) is copied into input.start
+cmd CMD_START Oni 2 4 1 0 0 0 0 3.25 7.5
+run input_update 1
+expect input.has_start 1
+expect input.start.from_s 3.25
+expect input.start.to_s 7.5

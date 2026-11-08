@@ -354,6 +354,8 @@ static void	view_density(t_view *view, const t_state *state,
 			break;
 		}
 	}
+	if (state->run.to_s > state->run.from_s)
+		t0 = state->run.from_s;
 	t1 = state->run.end_s;
 	if (t1 < t0 + 1.0)
 		t1 = t0 + 1.0;
@@ -428,7 +430,7 @@ static void	view_result(t_view *view, const t_state *state,
 	result->clear_pct = state->run.clear_pct;
 	result->partial = 0;
 	if (state->run.from > 1 || state->run.to > 0
-		|| state->run.speed != 1.0)
+		|| state->run.to_s > state->run.from_s || state->run.speed != 1.0)
 		result->partial = 1;
 	result->m_total = 0;
 	if (course->measure_count > 0)

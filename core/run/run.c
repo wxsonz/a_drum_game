@@ -97,6 +97,13 @@ void	run_start(const t_state *state, t_run *run)
 	if (run->from < 1)
 		run->from = 1;
 	run->to = start->to;
+	run->from_s = 0.0;
+	run->to_s = 0.0;
+	if (start->to_s > start->from_s)
+	{
+		run->from_s = start->from_s;
+		run->to_s = start->to_s;
+	}
 	run->speed = start->speed;
 	run->alternate = start->alternate;
 	run->autoplay = start->autoplay;
@@ -105,8 +112,12 @@ void	run_start(const t_state *state, t_run *run)
 	t = 0.0;
 	if (measure)
 		t = measure->t_s;
+	if (run->to_s > run->from_s)
+		t = run->from_s;
 	run->start_s = t - (state->data.play->lead_s + start->extra_lead_s);
 	run->end_s = run_end_s(state, course, run->to);
+	if (run->to_s > run->from_s)
+		run->end_s = run->to_s;
 	run->start_audio_s = run->start_s - state->chart.offset_s;
 	run->now_s = run->start_s;
 	run->clear_pct = run_clear_pct(state, course);

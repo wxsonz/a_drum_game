@@ -1,0 +1,11 @@
+# B7: with a time span t0 is run.from_s (5.5), not a measure's start
+chart tests/view/flat.tja
+set run.started_now 1
+set run.phase 1
+set run.from 3
+set run.from_s 5.5
+set run.to_s 9
+set run.end_s 9
+run view_update 1
+expect view.span0_s 5.5
+expect view.span1_s 9

@@ -37,6 +37,7 @@ typedef enum e_input_hand
 
 /* one command. Each type uses only some fields; the rest stay 0.
    CMD_START: course from to speed offset_ms extra_lead_s alternate autoplay
+              from_s to_s (a time span, chart s; set when to_s > from_s)
    CMD_STOP:  -          CMD_TIME: audio_s       CMD_HIT: color hand audio_s */
 typedef struct s_cmd
 {
@@ -50,6 +51,8 @@ typedef struct s_cmd
 	uint32_t	to;
 	double		speed;
 	double		extra_lead_s;
+	double		from_s;
+	double		to_s;
 	double		audio_s;
 	char		course[INPUT_COURSE_CAP];
 }	t_cmd;
@@ -69,6 +72,8 @@ typedef struct s_input_start
 	double		speed;
 	int32_t		offset_ms;
 	double		extra_lead_s;
+	double		from_s;
+	double		to_s;
 	uint8_t		alternate;
 	uint8_t		autoplay;
 }	t_input_start;

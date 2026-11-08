@@ -190,6 +190,18 @@ static void	route_hands(t_route *route, const t_state *state,
 	}
 }
 
+/* B4: a note is in the run's range: inside the time span when the run has
+   one (from_s <= t_s < to_s), else inside the measures (from..to, to 0 =
+   to the end) */
+static int	route_in_range(const t_state *state, const t_chart_note *note)
+{
+	if (state->run.to_s > state->run.from_s)
+		return (note->t_s >= state->run.from_s - 1e-9
+			&& note->t_s < state->run.to_s - 1e-9);
+	return (note->measure >= state->run.from
+		&& (state->run.to == 0 || note->measure <= state->run.to));
+}
+
 void	route_update(t_route *route, const t_state *state, t_arena *scratch)
 {
 	const t_chart_course	*course;
@@ -229,7 +241,8 @@ void	route_update(t_route *route, const t_state *state, t_arena *scratch)
 		g++;
 	}
 	/* 4. the notes in play: the group -1 notes and the path's branch
-	   notes, inside the measure range, then by time */
+	   notes, inside the range (the time span, or the measures), then by
+	   time */
 	route->count = 0;
 	route->hit_count = 0;
 	i = 0;
@@ -240,9 +253,7 @@ void	route_update(t_route *route, const t_state *state, t_arena *scratch)
 			((uint32_t)note->group < course->group_count &&
 				(uint32_t)note->group < GROUP_CAP &&
 				note->branch == route->path[note->group]);
-		if (keep && note->measure >= state->run.from &&
-			(state->run.to == 0 || note->measure <= state->run.to) &&
-			route->count < NOTE_CAP)
+		if (keep && route_in_range(state, note) && route->count < NOTE_CAP)
 		{
 			route->order[route->count] = i;
 			route->count++;

@@ -40,7 +40,7 @@ public:
 	void		start(const String &course, int64_t from, int64_t to,
 				double speed, int64_t offset_ms,
 				double extra_lead_s, bool alternate,
-				bool autoplay);
+				bool autoplay, double from_s = 0.0, double to_s = 0.0);
 	void		stop(void);
 	void		time(double audio_s);
 	void		hit(int64_t color, int64_t hand, double audio_s);

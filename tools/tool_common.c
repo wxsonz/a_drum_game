@@ -294,6 +294,9 @@ static bool	parse_start(const char **at, t_cmd *cmd, t_tool_error *err)
 		|| !word_flag(at, &cmd->alternate)
 		|| !word_flag(at, &cmd->autoplay))
 		return (bad(err, "CMD_START: bad or missing arguments"));
+	if (!at_end(*at) && (!word_double(at, &cmd->from_s)
+			|| !word_double(at, &cmd->to_s)))  /* optional: a time span */
+		return (bad(err, "CMD_START: bad time span"));
 	if (!at_end(*at))
 		return (bad(err, "CMD_START: extra arguments"));
 	memcpy(cmd->course, course, strlen(course) + 1);

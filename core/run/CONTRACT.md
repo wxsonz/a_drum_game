@@ -24,10 +24,14 @@ Starts the run from `CMD_START`, keeps its song time, and ends it.
   whose name equals `start.course`, or is `Edit` when `start.course` is
   `Ura`; 0 when none matches. `from` = max(1, start.from); `to`, `speed`,
   `alternate`, `autoplay` copied; `offset_s` = offset_ms / 1000.0.
+  `from_s`, `to_s` copied when start.to_s > start.from_s (a time span),
+  else both 0.
 - **B3** On that start: `start_s` = t of the first course measure with
   m >= from (the course's first measure when none) minus (`play.lead_s` +
   `start.extra_lead_s`). `end_s` = course end_s + `play.end_pad_s`, or,
   when to > 0, the t of the first measure with m > to (if there is one).
+  With a time span (to_s > from_s): start_s = from_s minus the same lead,
+  and end_s = to_s.
   `start_audio_s` = start_s - chart.offset_s. `now_s` = start_s.
   `clear_pct` = `data_clear_pct(base)`, or of the name when base is empty.
   `phase` = PLAYING, `started_now` 1. `has_now` on this tick is ignored.

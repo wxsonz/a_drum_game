@@ -147,6 +147,8 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 | `input.cmds[i].to` | `uint32_t` | measure m | input | CMD_START: last measure, 0 = to the end |
 | `input.cmds[i].speed` | `double` | × | input | CMD_START: practice speed |
 | `input.cmds[i].extra_lead_s` | `double` | chart s | input | CMD_START: lead-in on top of play.lead_s (the page swipe) |
+| `input.cmds[i].from_s` | `double` | chart s | input | CMD_START: a time span's start (set when to_s > from_s; else measures) |
+| `input.cmds[i].to_s` | `double` | chart s | input | CMD_START: the time span's end |
 | `input.cmds[i].audio_s` | `double` | audio s | input | CMD_TIME, CMD_HIT: the heard audio position |
 | `input.cmds[i].course` | `char[16]` | - | input | CMD_START: course name (`Ura` finds `Edit`) |
 | `input.cmds_count` | `uint32_t` | items | input | |
@@ -164,6 +166,8 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 | `input.start.speed` | `double` | × | run | as in CMD_START |
 | `input.start.offset_ms` | `int32_t` | ms | run | as in CMD_START |
 | `input.start.extra_lead_s` | `double` | chart s | run | as in CMD_START |
+| `input.start.from_s` | `double` | chart s | run | as in CMD_START |
+| `input.start.to_s` | `double` | chart s | run | as in CMD_START |
 | `input.start.alternate` | `uint8_t` | 0/1 | run | as in CMD_START |
 | `input.start.autoplay` | `uint8_t` | 0/1 | run | as in CMD_START |
 | `input.has_start` | `uint8_t` | 0/1 | run | a CMD_START came this tick |
@@ -183,6 +187,8 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 | `run.course` | `uint32_t` | index | all | the course played |
 | `run.from` | `uint32_t` | measure m | route, view | >= 1 |
 | `run.to` | `uint32_t` | measure m | route, view | 0 = to the end |
+| `run.from_s` | `double` | chart s | route, view | the time span's start; 0 with none |
+| `run.to_s` | `double` | chart s | route, view | its end; a span is set when to_s > from_s (then it, not from/to, is the range) |
 | `run.speed` | `double` | × | route, autoplay, judge, view | practice speed |
 | `run.offset_s` | `double` | s | judge | the player's calibration (offset_ms / 1000) |
 | `run.start_s` | `double` | chart s | - | chart time at the start (lead-in included) |

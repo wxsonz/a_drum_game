@@ -288,7 +288,7 @@ String TaikoCore::open(const Dictionary &files, const String &chart_path,
 
 void TaikoCore::start(const String &course, int64_t from, int64_t to,
 	double speed, int64_t offset_ms, double extra_lead_s, bool alternate,
-	bool autoplay)
+	bool autoplay, double from_s, double to_s)
 {
 	t_cmd cmd;
 
@@ -311,14 +311,23 @@ void TaikoCore::start(const String &course, int64_t from, int64_t to,
 	cmd.extra_lead_s = extra_lead_s;
 	cmd.alternate = alternate ? 1 : 0;
 	cmd.autoplay = autoplay ? 1 : 0;
+	cmd.from_s = from_s;
+	cmd.to_s = to_s;
 	if (this->core_state != nullptr)
 		core_cmd(this->core_state, &cmd);
 	/* log the course the core was given, not the caller's longer string */
-	this->log_line("%lld CMD_START %s %u %u %.17g %d %.17g %d %d\n",
-		(long long)this->ticks, cmd.course,
-		(unsigned)cmd.from, (unsigned)cmd.to, cmd.speed,
-		(int)cmd.offset_ms, cmd.extra_lead_s, (int)cmd.alternate,
-		(int)cmd.autoplay);
+	if (cmd.to_s > cmd.from_s)  /* a time span: two more words (tools/run reads them) */
+		this->log_line("%lld CMD_START %s %u %u %.17g %d %.17g %d %d %.17g %.17g\n",
+			(long long)this->ticks, cmd.course,
+			(unsigned)cmd.from, (unsigned)cmd.to, cmd.speed,
+			(int)cmd.offset_ms, cmd.extra_lead_s, (int)cmd.alternate,
+			(int)cmd.autoplay, cmd.from_s, cmd.to_s);
+	else
+		this->log_line("%lld CMD_START %s %u %u %.17g %d %.17g %d %d\n",
+			(long long)this->ticks, cmd.course,
+			(unsigned)cmd.from, (unsigned)cmd.to, cmd.speed,
+			(int)cmd.offset_ms, cmd.extra_lead_s, (int)cmd.alternate,
+			(int)cmd.autoplay);
 }
 
 void TaikoCore::stop(void)
@@ -755,8 +764,8 @@ void TaikoCore::_bind_methods(void)
 	ClassDB::bind_method(D_METHOD("open", "files", "chart_path", "log_dir"),
 		&TaikoCore::open);
 	ClassDB::bind_method(D_METHOD("start", "course", "from", "to", "speed",
-		"offset_ms", "extra_lead_s", "alternate", "autoplay"),
-		&TaikoCore::start);
+		"offset_ms", "extra_lead_s", "alternate", "autoplay", "from_s", "to_s"),
+		&TaikoCore::start, DEFVAL(0.0), DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("stop"), &TaikoCore::stop);
 	ClassDB::bind_method(D_METHOD("time", "audio_s"), &TaikoCore::time);
 	ClassDB::bind_method(D_METHOD("hit", "color", "hand", "audio_s"),

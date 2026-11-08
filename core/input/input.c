@@ -63,6 +63,8 @@ void	input_update(t_input *input, const t_state *state, t_arena *scratch)
 				input->start.speed = cmd->speed;
 				input->start.offset_ms = cmd->offset_ms;
 				input->start.extra_lead_s = cmd->extra_lead_s;
+				input->start.from_s = cmd->from_s;
+				input->start.to_s = cmd->to_s;
 				input->start.alternate = cmd->alternate;
 				input->start.autoplay = cmd->autoplay;
 				input->has_start = 1;
