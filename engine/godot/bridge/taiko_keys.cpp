@@ -8,6 +8,7 @@
 # include <godot_cpp/classes/global_constants.hpp>
 # include <godot_cpp/core/class_db.hpp>
 
+# include "drum_out.h"
 # include "taiko_keys.h"
 
 using namespace godot;
@@ -126,6 +127,9 @@ TaikoKeys::TaikoKeys(void)
 	keyboard = NULL;
 	press_count = 0;
 	memset(last_us, 0, sizeof(last_us));
+	memset(slots, -1, sizeof(slots));
+	armed = false;
+	last_sounded = false;
 }
 
 TaikoKeys::~TaikoKeys(void)
@@ -256,6 +260,7 @@ void	TaikoKeys::on_press(uint32_t time_ms, uint32_t code)
 	int64_t	now;
 	int64_t	late;
 	int64_t	at;
+	int		slot;
 
 	now = mono_us();
 	/* the stamp is 32 bits of milliseconds: compared modulo 2^32 */
@@ -265,6 +270,11 @@ void	TaikoKeys::on_press(uint32_t time_ms, uint32_t code)
 	if (late >= 0 && late < STAMP_MAX_US)
 		at = now - (late > 500 ? late - 500 : 0);
 	pthread_mutex_lock(&lock);
+	slot = -1;
+	if (armed && code < 256)
+		slot = slots[code];
+	if (slot >= 0)
+		drum_out_play(slot);
 	if (press_count == TAIKO_KEYS_CAP)
 	{
 		press_count -= 1;
@@ -272,6 +282,7 @@ void	TaikoKeys::on_press(uint32_t time_ms, uint32_t code)
 	}
 	presses[press_count].code = code;
 	presses[press_count].pressed_us = at;
+	presses[press_count].sounded = slot >= 0;
 	press_count += 1;
 	pthread_mutex_unlock(&lock);
 }
@@ -290,6 +301,7 @@ int64_t	TaikoKeys::age(int64_t physical_keycode)
 	for (const KeyPair &p : KEYS)
 		if (p.key == physical_keycode)
 			pair = &p;
+	last_sounded = false;
 	if (pair == NULL || !running)
 		return (0);
 	now = mono_us();
@@ -307,6 +319,7 @@ int64_t	TaikoKeys::age(int64_t physical_keycode)
 		if (p.code == pair->code && at == 0)
 		{
 			at = p.pressed_us;
+			last_sounded = p.sounded;
 			continue ;
 		}
 		presses[kept] = p;
@@ -320,6 +333,34 @@ int64_t	TaikoKeys::age(int64_t physical_keycode)
 	return (at != 0 ? now - at : 0);
 }
 
+/* whether the press age() last handed out had its sound started here */
+bool	TaikoKeys::sounded(void) const
+{
+	return (last_sounded);
+}
+
+/* Godot physical key -> drum_out slot; replaces what was there */
+void	TaikoKeys::sounds(const Dictionary &slot_of_key)
+{
+	const Array	keys = slot_of_key.keys();
+	int			i;
+
+	pthread_mutex_lock(&lock);
+	memset(slots, -1, sizeof(slots));
+	for (i = 0; i < (int)keys.size(); i += 1)
+		for (const KeyPair &p : KEYS)
+			if (p.key == (int64_t)keys[i])
+				slots[p.code] = (int)(int64_t)slot_of_key[keys[i]];
+	pthread_mutex_unlock(&lock);
+}
+
+void	TaikoKeys::arm(bool on)
+{
+	pthread_mutex_lock(&lock);
+	armed = on;
+	pthread_mutex_unlock(&lock);
+}
+
 void	TaikoKeys::_bind_methods(void)
 {
 	ClassDB::bind_method(D_METHOD("start", "display_handle"),
@@ -327,4 +368,8 @@ void	TaikoKeys::_bind_methods(void)
 	ClassDB::bind_method(D_METHOD("stop"), &TaikoKeys::stop);
 	ClassDB::bind_method(D_METHOD("age", "physical_keycode"),
 		&TaikoKeys::age);
+	ClassDB::bind_method(D_METHOD("sounded"), &TaikoKeys::sounded);
+	ClassDB::bind_method(D_METHOD("sounds", "slot_of_key"),
+		&TaikoKeys::sounds);
+	ClassDB::bind_method(D_METHOD("arm", "on"), &TaikoKeys::arm);
 }

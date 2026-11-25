@@ -37,9 +37,14 @@ THIRD_HDR := $(THIRD_DIR)/decoders.h $(THIRD_DIR)/stb_vorbis.c \
              $(THIRD_DIR)/dr_mp3.h $(THIRD_DIR)/dr_wav.h
 THIRD_OBJ := $(BIN)/obj/decoders.o
 
+# the drum's sound output: plain C on PipeWire
+PW_CFLAGS := $(patsubst -I%,-isystem %,$(shell pkg-config --cflags libpipewire-0.3))
+PW_LIBS   := $(shell pkg-config --libs libpipewire-0.3)
+DRUM_OBJ  := $(BIN)/obj/drum_out.o
+
 CPPFLAGS := -I $(CORE_DIR) -I $(BIN) \
             -isystem $(GODOT_CPP)/include -isystem $(GEN_INC)
-LDLIBS   := -lm -ldl -pthread -lwayland-client
+LDLIBS   := -lm -ldl -pthread -lwayland-client $(PW_LIBS)
 
 .PHONY: all bridge clean FORCE
 
@@ -77,8 +82,13 @@ $(THIRD_OBJ): $(THIRD_SRC) $(THIRD_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) -std=c11 -O2 -g -fPIC -w -c $(THIRD_SRC) -o $@
 
-$(LIB): $(OBJ) $(THIRD_OBJ) $(GCB_LIB) $(CORE_LIB)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $(OBJ) $(THIRD_OBJ) $(GCB_LIB) \
+$(DRUM_OBJ): bridge/drum_out.c bridge/drum_out.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu17 -O2 -g -fPIC -Wall -Wextra -Werror -Wshadow \
+		$(PW_CFLAGS) -c $< -o $@
+
+$(LIB): $(OBJ) $(THIRD_OBJ) $(DRUM_OBJ) $(GCB_LIB) $(CORE_LIB)
+	$(CXX) $(CXXFLAGS) -shared -o $@ $(OBJ) $(THIRD_OBJ) $(DRUM_OBJ) $(GCB_LIB) \
 		$(CORE_LIB) $(LDLIBS)
 
 clean:

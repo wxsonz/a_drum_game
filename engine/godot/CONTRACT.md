@@ -1,13 +1,14 @@
 # CONTRACT: engine/godot/ (the bridge)
 
 ## Job
-Three GDExtension classes. `TaikoCore` wraps the five calls: it copies
+Four GDExtension classes. `TaikoCore` wraps the five calls: it copies
 commands into the core and the view out into Godot types, and writes the
 replay log. No game rules, no math (ENGINE-10). `TaikoAudio` decodes a
 whole song to PCM for the chart maker's TIMING mode (card audio-decode,
 human OK 2026-11-06): a waveform zoomable to single samples and hit
 onsets, without ffmpeg. `TaikoKeys` knows when each key was really
-pressed (G-008).
+pressed (G-008). `TaikoDrum` plays the short sounds on an output of its
+own (G-010); `drum_out.c` under it is plain C on PipeWire.
 
 ## Files
 `engine/godot/bridge/*.cpp|.h` (plain, C-like C++),
@@ -125,8 +126,27 @@ One song alive per instance; `open` frees the previous one.
   its way is then dropped, never taken for the next one). Ask once per
   press. Presses not asked for within 60 ms are dropped.
 - **K4** At most 64 presses wait; when full, the oldest is dropped.
+- **K6** `sounds(slot_of_key: Dictionary)` (physical key -> `TaikoDrum`
+  slot) and `arm(on: bool)`: while armed, a press of one of those keys
+  starts its slot at once, on the key thread. `sounded() -> bool`: whether
+  the press the last `age` handed out was started so (the caller then
+  plays nothing). Disarmed at first.
 - **K5** `stop()`: ends the thread; call it before Godot closes the
   connection (`Settings._exit_tree`).
+
+## TaikoDrum (RefCounted). Short sounds, soon (G-010).
+One output per process: make one instance.
+- **D1** `start(frames: int) -> bool`: a PipeWire output (48 kHz stereo
+  float) asking for blocks of `frames`, with its own thread. False when
+  there is no PipeWire.
+- **D2** `sample(slot: int, frames: PackedVector2Array)`: a copy of the
+  48 kHz stereo frames into slot 0..127; empty clears it. A sound of that
+  slot still playing is cut.
+- **D3** `play(slot: int)`: starts it in the next block, over what plays;
+  32 at once, then the oldest gives way. An empty slot plays nothing.
+- **D4** `gain(value: float)`: 0..1, on everything; the sum is clipped.
+- **D5** `stop()`: closes the output and frees the samples. A key thread
+  still running may call it meanwhile: nothing plays.
 
 ## Done when
 - `make -C engine/godot`, and `godot --headless --path . --script

@@ -13,7 +13,7 @@
 | collision / physics | none | - | not in this game |
 | pathfinding | none | - | not in this game |
 | animation (pops, flying notes, count-ups, balloon bounce) | engine | - | visual only (ENGINE-8) |
-| audio: song, drum sound on key press, skin sounds | engine | - | the drum sound plays the moment the key is read; skin sounds react to events |
+| audio: song, drum sound on key press, skin sounds | engine | - | the key thread starts the drum sound the moment the key goes down (G-010); skin sounds react to events |
 | UI: browser, run page, diagnose, settings, skins | engine | `CMD_START`, `CMD_STOP` | G-002: their analysis stays GDScript for now |
 | camera | none | - | a fixed 1280×720 screen |
 | particles, screen effects | engine | - | visual only (ENGINE-8) |

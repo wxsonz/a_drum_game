@@ -9,6 +9,7 @@
 
 # include <pthread.h>
 # include <godot_cpp/classes/ref_counted.hpp>
+# include <godot_cpp/variant/dictionary.hpp>
 
 struct wl_display;
 struct wl_event_queue;
@@ -26,6 +27,7 @@ struct TaikoKeyPress
 {
 	uint32_t	code;		/* evdev key code */
 	int64_t		pressed_us;	/* CLOCK_MONOTONIC */
+	bool		sounded;	/* its drum sound was started here */
 };
 
 class TaikoKeys : public RefCounted
@@ -45,6 +47,9 @@ class TaikoKeys : public RefCounted
 	TaikoKeyPress	presses[TAIKO_KEYS_CAP];	/* oldest first */
 	int				press_count;
 	int64_t			last_us[256];	/* per code: the last press handed out */
+	int				slots[256];		/* per code: the drum_out slot, -1 none */
+	bool			armed;			/* a press starts its sound */
+	bool			last_sounded;	/* of the press age() last handed out */
 
 	void	run(void);
 
@@ -58,6 +63,9 @@ public:
 	bool	start(int64_t display_handle);
 	void	stop(void);
 	int64_t	age(int64_t physical_keycode);
+	bool	sounded(void) const;
+	void	sounds(const Dictionary &slot_of_key);
+	void	arm(bool on);
 
 	/* called by the Wayland listeners */
 	void	on_global(uint32_t name, const char *interface, uint32_t version);

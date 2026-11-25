@@ -7,6 +7,7 @@
 # include "taiko_core.h"
 # include "taiko_audio.h"
 # include "taiko_keys.h"
+# include "taiko_drum.h"
 
 using namespace godot;
 
@@ -17,6 +18,7 @@ static void taiko_scene_init(ModuleInitializationLevel level)
 	ClassDB::register_class<TaikoCore>();
 	ClassDB::register_class<TaikoAudio>();
 	ClassDB::register_class<TaikoKeys>();
+	ClassDB::register_class<TaikoDrum>();
 }
 
 static void taiko_scene_terminate(ModuleInitializationLevel level)

@@ -525,6 +525,7 @@ func attach(host: Node) -> void:
 		p.max_polyphony = 8
 		host.add_child(p)
 		_players[n] = p
+		HitSounds.slot(sounds[n])  # decoded now, not at the first hit
 
 
 func detach() -> void:
@@ -543,9 +544,22 @@ func play(what: String) -> bool:
 		return parts.sounds.play(what)
 	for n in SOUND_NAMES.get(what, [what]):
 		if _players.has(n):
-			_players[n].play()
+			if not HitSounds.play(sounds[n]):
+				_players[n].play()
 			return true
 	return false
+
+
+## the stream play(what) would play; null: none here (or sounds are off)
+func stream_of(what: String) -> AudioStream:
+	if is_off("sounds"):
+		return null
+	if parts.has("sounds"):
+		return parts.sounds.stream_of(what)
+	for n in SOUND_NAMES.get(what, [what]):
+		if sounds.has(n):
+			return sounds[n]
+	return null
 
 
 ## combo milestones: skin.ini CustomComboBurstSounds (comboburst-i at the i-th value), else
@@ -563,4 +577,4 @@ func combo(n: int) -> void:
 	elif bursts.is_empty() and n % 100 == 0:
 		var all := _players.keys().filter(func(k): return k.begins_with("comboburst"))
 		if all.size():
-			_players[all.pick_random()].play()
+			play(all.pick_random())

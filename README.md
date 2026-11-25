@@ -133,8 +133,10 @@ Search and review can run at the same time; review state is `covers/review.json`
   (`audio/driver/output_latency`) → 256 frames ≈ 5 ms. Smaller gains nothing. Sound then still goes
   through the driver's queue, PipeWire and the sound card: the Audio delay setting (F4, 32 ms, as
   measured on the laptop output). `SongClock` adds both, so the notes meet the music as heard;
-  before, they ran 55 ms ahead of it. Other outputs (Bluetooth) need their own value. A drum sound
-  is heard ~33 ms after its key (was ~54).
+  before, they ran 55 ms ahead of it. Other outputs (Bluetooth) need their own value.
+- The drum and skin sounds have their own PipeWire output (`TaikoDrum`, `scripts/hit_sounds.gd`,
+  G-010), and the key thread starts a drum key's sound itself: heard 4-5 ms after the key goes down
+  (~35 ms through Godot, which is the fallback and `--no-drum-out`).
 - Calibrate measures what's left (your own feel, the sound hardware). Results show your
   average early/late in ms and the spread, so you can see your timing directly.
 - F3 shows fps, the audio buffer, and the clock-vs-mixer difference while playing.
@@ -277,7 +279,7 @@ Next: LAN multiplayer.
 - `scripts/palette.gd` colour themes (autoload `Palette`) · `scripts/library.gd` entries for new songs
 - `scripts/browser.gd` song browser · `scripts/main.gd` screens and settings panel · `scripts/settings.gd` settings, audio buses
 - Test options (after `--`): `--mute` (real audio driver, silent), `--autoplay`,
-  `--skin VALUE`, `--theme NAME`, `--fps N`, `--timing-log`, `--clock-log`, `--no-key-thread` (skin and
+  `--skin VALUE`, `--theme NAME`, `--fps N`, `--timing-log`, `--clock-log`, `--no-key-thread`, `--no-drum-out` (skin and
   theme from the command line apply to that run only).
 - `tools/vtest.sh ARGS` runs the game on the headless test desktop (wayland-2), never on
   the real screen.

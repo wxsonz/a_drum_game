@@ -95,7 +95,7 @@ func now() -> float:
 static func latency() -> float:
 	var rate := AudioServer.get_mix_rate()
 	var want := float(ProjectSettings.get_setting("audio/driver/output_latency", 15)) * rate / 1000.0
-	return nearest_po2(int(want)) / rate + float(Settings.get_v("audio_delay_ms")) / 1000.0 + Settings.pitch_delay  # + the tempo-only shift's delay, when it is on
+	return nearest_po2(int(want)) / rate + float(Settings.get_v("audio_delay_ms")) / 1000.0 - HitSounds.song_sooner() + Settings.pitch_delay  # + the tempo-only shift's delay, when it is on
 
 
 ## The mixer's idea of what is heard right now (only while playing).

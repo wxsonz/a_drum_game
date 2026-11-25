@@ -36,7 +36,7 @@ var render_hz := 240.0
 var unlimited := false  ## draw on every loop (the "max out" mode)
 var _keys: TaikoKeys  ## reads the keyboard on its own thread (Wayland); null elsewhere
 var _last_render := 0.0  ## usec, fractional: a whole-usec period (4166 for 4166.7) drifted 0.16 ms a second against the screen
-## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N --no-key-thread
+## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N --no-key-thread --no-drum-out
 var args := {}
 
 
@@ -75,6 +75,7 @@ func _ready() -> void:
 		_keys = TaikoKeys.new()
 		if not _keys.start(DisplayServer.window_get_native_handle(DisplayServer.DISPLAY_HANDLE)):
 			_keys = null
+	HitSounds.open()
 	apply_volume()
 	apply_pacing()
 	process_priority = -1000  # pace before any screen decides whether to redraw
@@ -117,9 +118,26 @@ func pressed_usec(code: int) -> int:
 	return now - _keys.age(code) if _keys else now
 
 
+## Whether the press pressed_usec() just told about had its sound started by the key thread already.
+func key_sounded() -> bool:
+	return _keys != null and _keys.sounded()
+
+
+## The sounds the key thread starts by itself while armed: physical key -> HitSounds slot.
+func key_sounds(slot_of_key: Dictionary) -> void:
+	if _keys:
+		_keys.sounds(slot_of_key)
+
+
+func arm_keys(on: bool) -> void:
+	if _keys:
+		_keys.arm(on)
+
+
 func _exit_tree() -> void:
 	if _keys:
 		_keys.stop()  # before Godot closes the Wayland connection it listens on
+	HitSounds.close()
 
 
 ## what each drum key plays, left to right: "kddk" (--layout NAME: this run only)
@@ -202,4 +220,5 @@ func apply_volume() -> void:
 	for pair in [["Master", "vol_master"], ["Song", "vol_song"], ["Drum", "vol_drum"]]:
 		var g := pow(float(get_v(pair[1])) / 100.0, 2.0)
 		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(pair[0]), linear_to_db(maxf(g, 0.00001)))
+	HitSounds.gain(0.0 if args.has("mute") else pow(float(get_v("vol_master")) / 100.0, 2.0) * pow(float(get_v("vol_drum")) / 100.0, 2.0))
 	AudioServer.set_bus_mute(0, args.has("mute"))  # tests: real audio driver, silent output

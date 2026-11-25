@@ -8,6 +8,7 @@ extends Node2D
 signal exited  ## Esc from results / idle: back to the song list
 signal finished(rec: Dictionary, info: Dictionary)  ## the run is over: its record, and {saved, report, row, autoplay, entry}; the run page shows it
 
+var _keys_armed := false  ## the key thread starts the drum sounds (see _arm_keys)
 var _keymap := {}  ## physical key -> [colour, hand], from the settings when a run starts
 ## the four parts of the drum, by key: outer left, inner left, inner right, outer right (as skins name them)
 const PADS := ["Lk", "Ld", "Rd", "Rk"]
@@ -190,6 +191,8 @@ func set_skin(s: TaikoSkin) -> void:
 	skin.detach()
 	skin = s
 	skin.attach(self)
+	if not _keymap.is_empty():
+		_tell_keys()
 
 
 func _notification(what: int) -> void:
@@ -290,6 +293,7 @@ func _open_core() -> bool:
 func start(opts := {}) -> void:
 	stop()
 	_keymap = Settings.keymap()
+	_tell_keys()
 	var from: int = maxi(1, int(opts.get("from", 1)))
 	var to: int = int(opts.get("to", 0))
 	var speed: float = float(opts.get("speed", 1.0))
@@ -421,6 +425,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_arm_keys()
 	clock.update(delta)
 	# once a drawn frame: the loop runs ~4x the screen rate, and rebuilding every note's
 	# dictionary on each pass held the loop to ~270 passes a second on dense charts (keys
@@ -645,7 +650,31 @@ func _snd(what: String) -> bool:
 
 func _drum(color: String) -> void:
 	if not preview or preview_play:
-		drum_players[color].play()
+		if not HitSounds.play(drum_players[color].stream):
+			drum_players[color].play()
+
+
+## The key thread starts a drum key's sound itself while a run is on (G-010): it needs each key's.
+func _tell_keys() -> void:
+	if preview:
+		return
+	var out := {}
+	for code in _keymap:
+		var color: String = _keymap[code][0]
+		var st := skin.stream_of(color)
+		if st == null and not skin.is_off("sounds"):
+			st = drum_players[color].stream  # no sound of the skin's: the built-in drum
+		var s := HitSounds.slot(st)
+		if s >= 0:
+			out[code] = s
+	Settings.key_sounds(out)
+
+
+func _arm_keys() -> void:
+	var on: bool = not preview and is_visible_in_tree() and run != null and results == null
+	if on != _keys_armed:
+		_keys_armed = on
+		Settings.arm_keys(on)
 
 
 ## A drum key on a preview played by hand (the skin page passes its keys: a SubViewport gets none):
@@ -672,7 +701,7 @@ func _input(event: InputEvent) -> void:
 	var usec := Settings.pressed_usec(int(code))  # when the key was pressed, not when it reached us
 	if _keymap.has(int(code)):
 		var key: Array = _keymap[int(code)]
-		if not _snd(key[0]):
+		if not Settings.key_sounded() and not _snd(key[0]):
 			_drum(key[0])
 		if run and not results:
 			var audio_s: float = clock.heard(usec)  # the core applies the offsets itself (judge B2)
