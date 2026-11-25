@@ -77,10 +77,27 @@ each folder's `CONTRACT.md`, `<system>.h` and `<system>_read.h`, the
   stays under ~60 lines, a folder under ~800 lines of code, a task card under
   ~30 lines. If a folder grows bigger, its system has two jobs: split it
   (SYS-1).
-- **TEAM-13** **Start small.** One worker and one QA at a time, until the
-  flow works. Then run workers in parallel: folders never share files, so
-  parallel workers can't collide. Every run costs tokens, though, so add
-  workers only when it pays.
+- **TEAM-13** **Keep every agent busy, with work that fits it.** Folders
+  never share files, so workers in parallel can't collide.
+  - Every card has a kind, decided from its contract:
+    - `routine`: the contract spells everything out. Tables, wiring,
+      boilerplate, printing, moving code, docs.
+    - `reasoning`: something is left to figure out. Parsing edge cases,
+      timing, math, state machines, porting tricky old code.
+  - Each worker's `good_at` in `team/roster` is the human's call on its
+    model. A routine card goes to an agent good at routine first, because
+    it's quicker. If none is free, an agent good at reasoning may take it.
+    A reasoning card goes only to an agent good at reasoning.
+  - A routine card that fails QA twice goes to a reasoning agent next,
+    instead of a third try (TEAM-10).
+  - When an agent is free and a ready task fits it, send the card. Start
+    with the task that the most other tasks wait on.
+  - Tests come first (TEAM-5), so QA is usually the slowest step. When QA
+    is free, give it the tests that unblock the most workers.
+  - A harness new to the team gets one card alone first. The rest wait
+    until its report shows the harness works.
+  - Every run costs tokens: keep agents busy with tasks the game needs,
+    never with invented work.
 - **TEAM-14** **The board.** `game/PROGRESS.md` has one line per task. Only
   the manager edits it.
 - **TEAM-15** Inside its folder, the worker decides how to split the work
@@ -92,6 +109,7 @@ each folder's `CONTRACT.md`, `<system>.h` and `<system>_read.h`, the
   - a new card starts the worker or QA fresh
   - any other mail gets a poke
   - mail for the human gets one desktop notification
+  - a dated letter (`team/bin/mail --at`) goes out at its time
 
   The postman reads only the screens and the Subject and Task lines, and
   decides nothing.
@@ -104,11 +122,30 @@ each folder's `CONTRACT.md`, `<system>.h` and `<system>_read.h`, the
   on a prompt. Then nothing moves, and nobody knows. So the postman watches
   the screens, with the digits left out (a status bar clock doesn't count):
   - a busy agent whose screen is still for 30 seconds shows as `idle`
+  - a worker or QA that never read its card is held up by something in its
+    own pane: a question such as "Do you trust this folder?", a login, an
+    error. After 30 still seconds, the letter goes to the human, since only
+    the human can answer there. Nobody pokes it meanwhile: a poke ends with
+    Enter, and Enter could pick the wrong answer.
   - a worker or QA still for 3 minutes, with no report or problem sent,
     gets a `stopped` letter written for it, to the manager, with its last
     lines. The manager decides what to do.
   - the manager gets no letter: it talks with the human in its own pane.
     When it is idle and nobody else is busy, the panel says "your turn".
+- **TEAM-19** **A limit is not a failure.** A worker or QA can run out of
+  quota, or hit a rate limit, in the middle of a card. A restart only hits
+  the same limit, and not every harness goes on by itself after the reset
+  (Claude Code does).
+  - When a still screen looks like a limit, the postman writes a `limit`
+    letter to the manager after 30 seconds, quoting the lines. The agent
+    shows as `limited`, and nobody pokes it.
+  - The manager moves the card to another free agent that fits it
+    (TEAM-13), or waits for the reset. To wait, it leaves alone an agent
+    that goes on by itself, and writes any other one a letter dated for the
+    reset (`team/bin/mail --at`). The postman delivers it then, and the
+    agent goes on with its context.
+  - A limited agent gets no new card before its reset. If every agent that
+    fits a kind of work is limited, the manager tells the human.
 
 ## Why
 

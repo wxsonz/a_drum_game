@@ -31,3 +31,7 @@ A decision is `proposed` until the human accepts it.
 | R-020 | [Adopting existing projects](R-020-adopt-projects.md) | proposed |
 | R-021 | [Git holds only the code](R-021-only-code-in-git.md) | accepted |
 | R-022 | [A silent stop becomes mail](R-022-silent-stop-is-mail.md) | proposed |
+| R-023 | [Cards go to the worker whose model fits them](R-023-cards-fit-the-worker.md) | proposed |
+| R-024 | [Workers and QA never commit, and find the mail without TEAM_HOME](R-024-workers-never-commit.md) | accepted |
+| R-025 | [A limit is not a failure](R-025-limits.md) | proposed |
+| R-026 | [A card can set its agent's effort](R-026-effort-per-card.md) | accepted |

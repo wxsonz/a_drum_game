@@ -41,6 +41,7 @@ pane_of() { cat "$TEAM_HOME/run/$1.pane" 2>/dev/null || true; }
 #   waiting  no card yet (a worker or QA)
 #   running  busy: on a card, or (the manager) talking with the human
 #   idle     busy, but its screen has been still for TEAM_IDLE seconds
+#   limited  stopped on a quota or rate limit (TEAM-19)
 #   done     sent its report or problem
 state_of() { cat "$TEAM_HOME/run/$1.state" 2>/dev/null || echo none; }
 
@@ -127,20 +128,99 @@ start_pane() {
 	t set-option -p -t "$pane" allow-set-title off
 }
 
-# relayout [layout]: arrange the team window. The default keeps the panel
-# on top and the agents side by side below it.
+# relayout [layout]: arrange the team window. The default, manager-left,
+# puts the panel and the manager in the left column and the workers and QA
+# in a grid on the right; tmux's own layouts (main-horizontal, tiled,
+# main-vertical) also work.
 relayout() {
 	local layout
-	layout=${1:-$(cat "$TEAM_HOME/run/layout" 2>/dev/null || echo main-horizontal)}
+	layout=${1:-$(cat "$TEAM_HOME/run/layout" 2>/dev/null || echo manager-left)}
 	echo "$layout" > "$TEAM_HOME/run/layout"
+	if [ "$layout" = manager-left ]; then
+		layout_manager_left
+		return 0
+	fi
 	# the panel needs one line per agent plus 8 (title, header, log, keys)
 	t set-option -w -t "$SESSION:team" main-pane-height \
 		$(( $(roster_names | wc -l) + 9 ))
-	t set-option -w -t "$SESSION:team" main-pane-width 96
+	# a panel row is about 108 characters wide (with a task name)
+	t set-option -w -t "$SESSION:team" main-pane-width 112
 	t select-layout -t "$SESSION:team" "$layout" >/dev/null
+}
+
+# layout_manager_left: the panel on top of the manager in a left column as
+# wide as a panel row; every worker and QA (roster order) in a grid on the
+# right, 3 to a row on a wide window. Built with pane moves, so it needs no
+# layout string.
+layout_manager_left() {
+	local win="$SESSION:team" panel mgr ww wh lw ph cols rows n i j r w h
+	local agents=() row=()
+	panel=$(t list-panes -t "$win" -F '#{pane_id} #{pane_title}' \
+		| awk '$2 == "panel" { print $1; exit }')
+	mgr=$(pane_of "$(manager_name)")
+	pane_alive "$panel" && pane_alive "$mgr" || {
+		t select-layout -t "$win" main-horizontal >/dev/null
+		return 0
+	}
+	for who in $(roster_names); do
+		case $(roster_field "$who" 2) in
+			worker|qa) pane_alive "$(pane_of "$who")" \
+				&& agents+=("$(pane_of "$who")") ;;
+		esac
+	done
+	# pane order: panel, manager, then the agents in roster order
+	t swap-pane -d -s "$panel" -t "$win.0" 2>/dev/null
+	t swap-pane -d -s "$mgr" -t "$win.1" 2>/dev/null
+	for i in "${!agents[@]}"; do
+		t swap-pane -d -s "${agents[$i]}" -t "$win.$((i + 2))" 2>/dev/null
+	done
+	ww=$(t display-message -p -t "$win" '#{window_width}')
+	wh=$(t display-message -p -t "$win" '#{window_height}')
+	lw=$(( ww * 45 / 100 ))
+	[ "$lw" -gt 112 ] && lw=112
+	ph=$(( $(roster_names | wc -l) + 9 ))
+	# main-vertical: the panel alone on the left, everyone else stacked right
+	t set-option -w -t "$win" main-pane-width "$lw"
+	t select-layout -t "$win" main-vertical >/dev/null
+	t join-pane -v -d -s "$mgr" -t "$panel" 2>/dev/null
+	n=${#agents[@]}
+	[ "$n" -gt 0 ] || { t resize-pane -t "$panel" -y "$ph"; return 0; }
+	cols=3
+	[ $(( ww - lw )) -lt 120 ] && cols=2
+	[ "$n" -lt "$cols" ] && cols=$n
+	rows=$(( (n + cols - 1) / cols ))
+	# each row: its first pane stays in the right column, the rest join it
+	for (( r = 0; r < rows; r++ )); do
+		for (( j = 1; j < cols; j++ )); do
+			i=$(( r * cols + j ))
+			[ "$i" -lt "$n" ] || break
+			t join-pane -h -d -s "${agents[$i]}" -t "${agents[$((i - 1))]}" \
+				2>/dev/null
+		done
+	done
+	# even sizes: the panel's height, then the rows, then each row's panes
+	t resize-pane -t "$panel" -y "$ph"
+	t resize-pane -t "$panel" -x "$lw"
+	h=$(( (wh - rows + 1) / rows ))
+	for (( r = 0; r < rows - 1; r++ )); do
+		t resize-pane -t "${agents[$((r * cols))]}" -y "$h"
+	done
+	for (( r = 0; r < rows; r++ )); do
+		row=("${agents[@]:$((r * cols)):$cols}")
+		w=$(( (ww - lw - 1 - ${#row[@]} + 1) / ${#row[@]} ))
+		for (( j = 0; j < ${#row[@]} - 1; j++ )); do
+			t resize-pane -t "${row[$j]}" -x "$w"
+		done
+	done
+	return 0
 }
 
 # manager_name: the first agent in team/roster with the role manager
 manager_name() {
 	awk '$1 !~ /^#/ && $2 == "manager" { print $1; exit }' "$TEAM_HOME/roster"
+}
+
+# human_name: the first one in team/roster with the role human
+human_name() {
+	awk '$1 !~ /^#/ && $2 == "human" { print $1; exit }' "$TEAM_HOME/roster"
 }

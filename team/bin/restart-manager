@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# team/bin/restart-manager: restart the manager's Claude in its own pane
+# (after a Claude Code update), picking up the same conversation
+# (--continue). The manager may run it on itself: it is killed and comes
+# back in a few seconds.
+#   team/bin/restart-manager [name]
+source "$(dirname "$0")/lib.sh"
+
+who=${1:-manager}
+pane=$(pane_of "$who")
+[ -n "$pane" ] || die "no pane for '$who'"
+harness=$(roster_field "$who" 3)
+cmd="env $(envs "$who") TEAM_CONTINUE=1 '$TEAM_HOME/harness/$harness' manager \
+'$(roster_field "$who" 4)' '$(roster_field "$who" 5)'"
+echo running > "$TEAM_HOME/run/$who.state"
+t respawn-pane -k -t "$pane" -c "$REPO" "$cmd"

@@ -34,13 +34,28 @@ team/bin/status; team/bin/mail <to> <card|note> <task> < file; \
 team/bin/inbox ${TEAM_AGENT:-manager}. When a line says you have new mail, \
 read it with team/bin/inbox ${TEAM_AGENT:-manager}.")
 fi
-if [ "$model" != - ]; then
+# model may carry an effort: "sonnet:high", "sonnet:medium" (--effort)
+effort=
+case $model in
+	*:*) effort=${model#*:}; model=${model%%:*} ;;
+esac
+if [ "$model" != - ] && [ -n "$model" ]; then
 	args+=(--model "$model")
+fi
+if [ -n "$effort" ]; then
+	args+=(--effort "$effort")
+fi
+# a manager restarted in place (TEAM_CONTINUE=1) picks up its last conversation
+if [ "$role" = manager ] && [ "${TEAM_CONTINUE:-}" = 1 ]; then
+	args+=(--continue)
 fi
 if [ "$role" = worker ] || [ "$role" = qa ]; then
 	args+=(--settings "$blind" --permission-mode auto --add-dir "$TEAM_HOME")
 fi
+# "--" ends the options. --add-dir takes every word after it as a folder,
+# so without "--" the first message would become a folder and never be
+# sent (found 2026-11-04: QA sat idle until the postman's reminder).
 if [ -n "$first" ]; then
-	args+=("$first")
+	args+=(-- "$first")
 fi
 exec claude "${args[@]}"

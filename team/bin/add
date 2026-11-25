@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # team/bin/add: put one more agent on the team and give it a pane.
 #   team/bin/add                                    asks, with menus (gum)
-#   team/bin/add <name> <role> <harness> <model> <command>
+#   team/bin/add <name> <role> <harness> <model> <command> [good_at]
 source "$(dirname "$0")/lib.sh"
 
-if [ $# -eq 5 ]; then
+if [ $# -ge 5 ]; then
 	name=$1
 	role=$2
 	harness=$3
 	model=$4
 	cmd=$5
+	good=${6:--}
 else
 	command -v gum >/dev/null || die "add needs gum to ask, or all 5 fields"
 	role=$(gum choose --header "Role" worker qa manager) || exit 0
@@ -27,7 +28,7 @@ else
 					[ -d "$d" ] && basename "$d" | sed 's/^\.//'
 				done; } | gum choose --header "Command (a Claude account)") \
 				|| exit 0
-			model=$(printf '%s\n' - opus sonnet haiku \
+			model=$(printf '%s\n' - opus sonnet sonnet:medium sonnet:high haiku \
 				| gum choose --header "Model (- = the account's default)") \
 				|| exit 0
 			;;
@@ -42,6 +43,11 @@ else
 			model=-
 			;;
 	esac
+	good=-
+	if [ "$role" = worker ]; then
+		good=$(gum choose --header "Good at (TEAM-13)" routine reasoning any) \
+			|| exit 0
+	fi
 	n=1
 	while [ -n "$(roster_field "$role-$n" 1)" ]; do
 		n=$((n + 1))
@@ -51,14 +57,14 @@ fi
 
 [ -n "$name" ] || die "no name"
 [ -z "$(roster_field "$name" 1)" ] || die "'$name' is already on the team"
-case "$name$role$harness$model$cmd" in
+case "$name$role$harness$model$cmd$good" in
 	*[[:space:]]*) die "no spaces inside a field" ;;
 esac
 if [ "$harness" != none ] && [ ! -x "$TEAM_HOME/harness/$harness" ]; then
 	die "no launcher team/harness/$harness"
 fi
-printf '%-11s %-8s %-8s %-24s %s\n' "$name" "$role" "$harness" "$model" \
-	"$cmd" >> "$TEAM_HOME/roster"
+printf '%-11s %-8s %-8s %-24s %-9s %s\n' "$name" "$role" "$harness" "$model" \
+	"$cmd" "$good" >> "$TEAM_HOME/roster"
 echo "added $name"
 if t has-session -t "$SESSION" 2>/dev/null; then
 	"$TEAM_HOME/bin/sync" >/dev/null

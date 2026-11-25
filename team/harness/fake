@@ -8,22 +8,45 @@
 #   clock   as above, with a clock that ticks every second in the corner,
 #           like Hermes's status bar (tests that a clock doesn't hide a
 #           still screen)
+#   stuck   first asks a question and waits for an answer, like Claude's
+#           trust question in a new repo (tests that nobody pokes it and
+#           the human is told)
+#   limit   reads its card, then stops on a rate limit error. The next poke
+#           (the manager's dated "continue" letter) makes it finish (tests
+#           TEAM-19)
 #   fake <role> <model> <command> [first message]
 role=$1
 cmd=${3:--}
 first=${4:-}
+
+pending=
+
+# report <task> <to>: the fake's whole job
+report() {
+	printf 'TASK      %s\nRESULT    done (fake agent)\n' "$1" \
+		| "$TEAM_HOME/bin/mail" "$2" report "$1"
+}
 
 handle() {
 	local out task from
 	echo "> $1"
 	out=$("$TEAM_HOME/bin/inbox" "$TEAM_AGENT")
 	echo "$out"
-	if [ "$cmd" != silent ] \
-		&& printf '%s\n' "$out" | grep -q '^Subject: card'; then
+	if printf '%s\n' "$out" | grep -q '^Subject: card'; then
 		task=$(printf '%s\n' "$out" | sed -n 's/^Task: //p' | head -n 1)
 		from=$(printf '%s\n' "$out" | sed -n 's/^From: //p' | head -n 1)
-		printf 'TASK      %s\nRESULT    done (fake agent)\n' "$task" \
-			| "$TEAM_HOME/bin/mail" "$from" report "$task"
+		case $cmd in
+			silent) ;;
+			limit)
+				pending="$task $from"
+				echo "Error code: 429 - Rate limit reached for requests."
+				echo "Try again in 1 minute."
+				;;
+			*) report "$task" "$from" ;;
+		esac
+	elif [ -n "$pending" ]; then
+		report $pending
+		pending=
 	fi
 }
 
@@ -33,6 +56,11 @@ if [ "$cmd" = clock ]; then
 		printf '\0337\033[1;50Hclock %s\0338' "$(date +%s)"
 		sleep 1
 	done &
+fi
+if [ "$cmd" = stuck ]; then
+	echo "Do you trust this folder?   > No, exit     Yes, I trust it"
+	IFS= read -r answer
+	echo "answered: $answer"
 fi
 if [ -n "$first" ]; then
 	handle "$first"

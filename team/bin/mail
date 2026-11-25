@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # team/bin/mail: send one message; the body comes from stdin.
-#   team/bin/mail <to> <card|report|problem|note> [task] < body
-# Only the postman sends "stopped" (TEAM-18). Maildir delivery: write in
-# tmp/, then rename into new/, so the postman never sees half a message.
-# Sending a report or problem marks you done.
+#   team/bin/mail [--at WHEN] <to> <card|report|problem|note> [task] < body
+# --at holds the letter until WHEN, like Unix `at`: anything `date -d` reads
+# ("15:05", "+2 hours", "tomorrow 09:00"). A clock time already past means
+# tomorrow. The postman delivers it then (TEAM-19).
+# Only the postman sends "stopped" and "limit" (TEAM-18, TEAM-19).
+# Maildir delivery: write in tmp/, then rename into new/ (or later/), so the
+# postman never sees half a message. Sending a report or problem marks you
+# done.
 source "$(dirname "$0")/lib.sh"
 
-[ $# -ge 2 ] || die "usage: mail <to> <card|report|problem|note> [task] < body"
+usage="usage: mail [--at WHEN] <to> <card|report|problem|note> [task] < body"
+at=
+if [ "${1:-}" = --at ]; then
+	[ $# -ge 2 ] || die "$usage"
+	at=$2
+	shift 2
+fi
+[ $# -ge 2 ] || die "$usage"
 to=$1
 subject=$2
 task=${3:--}
@@ -14,7 +25,7 @@ from=${TEAM_AGENT:-}
 if [ -z "$from" ]; then
 	# Some harnesses run shell commands without our environment (seen: a
 	# Hermes profile). Inside a task's worktree, the sender is the busy
-	# agent on that task.
+	# agent on that task (R-024; found and fixed by the Taiko manager).
 	top=$(git rev-parse --show-toplevel 2>/dev/null || true)
 	case $(basename "$top") in
 		"$(basename "$REPO")@"*)
@@ -30,19 +41,38 @@ if [ -z "$from" ]; then
 fi
 from=${from:-human}
 case $subject in
-	card|report|problem|note|stopped) ;;
+	card|report|problem|note|stopped|limit) ;;
 	*) die "unknown subject '$subject' (card, report, problem, note)" ;;
 esac
 [ -n "$(roster_field "$to" 1)" ] || die "nobody called '$to' in team/roster"
+when=
+if [ -n "$at" ]; then
+	when=$(date -d "$at" +%s 2>/dev/null) || die "can't read the time '$at'"
+	if [ "$when" -lt $(( $(date +%s) - 60 )) ]; then
+		when=$((when + 86400))
+	fi
+fi
 
 box=$TEAM_HOME/mail/$to
 mkdir -p "$box/tmp" "$box/new" "$box/cur"
 id=$(date +%Y%m%d-%H%M%S)-$from-$$
 {
-	printf 'From: %s\nTo: %s\nTask: %s\nSubject: %s\nDate: %s\n\n' \
+	printf 'From: %s\nTo: %s\nTask: %s\nSubject: %s\nDate: %s\n' \
 		"$from" "$to" "$task" "$subject" "$(date -Iseconds)"
+	if [ -n "$when" ]; then
+		printf 'Deliver: %s\n' "$(date -d "@$when" -Iseconds)"
+	fi
+	printf '\n'
 	cat
 } > "$box/tmp/$id"
+
+# a dated letter waits in later/, named <delivery time>-<id>
+if [ -n "$when" ]; then
+	mkdir -p "$box/later"
+	mv "$box/tmp/$id" "$box/later/$when-$id"
+	echo "for $to at $(date -d "@$when" '+%a %H:%M'): $id"
+	exit 0
+fi
 mv "$box/tmp/$id" "$box/new/$id"
 
 if [ "$subject" = report ] || [ "$subject" = problem ]; then

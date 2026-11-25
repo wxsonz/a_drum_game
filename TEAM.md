@@ -60,6 +60,7 @@ refreshed every second, with the postman's last lines under it:
 | `waiting` | no card yet |
 | `running` | busy: on a card, or (the manager) talking with you |
 | `idle` | busy, but its screen has been still for 30 seconds |
+| `limited` | stopped on a quota or rate limit; nobody pokes it until its reset |
 | `done` | sent its report or problem |
 
 When the manager is idle and nobody else is busy, the top line says
@@ -90,6 +91,10 @@ so the agents stay in view. The menus need `gum`.
   `cur/`. This is the Maildir format from qmail. Messages are plain text
   files, so `ls`, `cat` and `grep` read them.
 - To send: `team/bin/mail <to> <card|report|problem|note> [task] < body`
+- To send later: `team/bin/mail --at 15:05 <to> note <task> < body`. The
+  letter waits in `team/mail/<to>/later/` until 15:05, then goes out like
+  any other, like Unix `at`. `--at` takes anything `date -d` reads, such as
+  "+2 hours" or "tomorrow 09:00".
 - To read: `team/bin/inbox <your name>` prints your unread mail and marks
   it read.
 - The **postman** (`team/bin/postman`, in the tmux window `postman`) checks
@@ -114,6 +119,13 @@ so the agents stay in view. The menus need `gum`.
     written for it, to the manager. The letter quotes its last lines and
     says what to do. The manager gets no such letter, because it talks with
     you in its own pane.
+  - **An agent that stops on a quota or rate limit** (TEAM-19). If its
+    still screen shows words like "rate limit", "quota" or "too many
+    requests", the manager gets a `limit` letter after 30 seconds instead.
+    The agent shows as `limited`, and isn't poked, because each poke would
+    try the provider again. The manager moves its card to another agent
+    that fits, or waits: Claude goes on by itself after the reset, and any
+    other agent gets a dated "continue" letter for the reset time.
   - **An agent that never read its card** is held up by something in its
     pane, such as a "trust this folder?" question. After 30 still seconds
     the letter goes to you, because only you can answer there. It isn't

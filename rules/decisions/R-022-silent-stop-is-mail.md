@@ -12,6 +12,9 @@
   a `stopped` letter written for it by the postman, to the manager. The
   letter quotes the agent's last lines and says what to do, so a manager
   that never read TEAM-18 still knows.
+- A worker or QA that never read its card is held up by something in its
+  own pane (a trust question, a login, an error). After 30 still seconds
+  the letter goes to the human, and nobody pokes it meanwhile.
 - The manager's own stops get no letter, because it talks with the human in
   its own pane. The panel says "your turn" when the manager is idle and
   nobody else is busy.
@@ -36,9 +39,18 @@ status bar clock changes every second. The old check before a poke ("the
 screen was still for 2 seconds") never passed for a Hermes agent, so it was
 never poked. Leaving the digits out fixes that too.
 
+The first real cards (the same day) added two lessons:
+- Claude asks "Do you trust this folder?" once per git repo and account,
+  and the answer it starts on is "No, exit". The postman's reminder poke
+  ends with Enter, so a poke into that question could close the agent. An
+  agent that hasn't read its card gets no poke; the human gets a letter.
+- The claude launcher put the first message right after `--add-dir`, which
+  takes every word after it as a folder. QA never got its first message
+  and waited for the reminder. Fixed with `--` before the message.
+
 ## Rules affected
 New: TEAM-18. Changed: TEAM-16, TEAM-7 (how a Claude worker starts blind),
 `rules/roles/manager.md`, `01_terms.md`, `TEAM.md`. Scripts:
 `team/bin/postman`, `lib.sh` (`screen_sig`, and `pane_alive`, which tmux 3.8
 fooled), `mail`, `fresh`, `restart`, `panel`, `mailview`,
-`team/harness/agy`, `team/harness/fake`.
+`team/harness/agy`, `team/harness/fake`, `team/harness/claude`.

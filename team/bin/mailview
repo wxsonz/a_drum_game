@@ -9,7 +9,8 @@ who=${1:-}
 box=$TEAM_HOME/mail/$who
 [ -d "$box" ] || die "no mailbox for '$who'"
 {
-	for f in $( { ls "$box/new" | sed 's#^#new/#'
+	for f in $( { ls "$box/later" | sed 's#^#later/#'
+		ls "$box/new" | sed 's#^#new/#'
 		ls "$box/cur" | sed 's#^#cur/#'; } 2>/dev/null | sort -t/ -k2 -r); do
 		echo "===== $f"
 		cat "$box/$f"

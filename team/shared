@@ -7,3 +7,5 @@ sounds/argon
 data/ratings.json
 engine/godot/godot-cpp
 engine/godot/bin
+library
+editor

@@ -7,6 +7,8 @@ lines (TEAM-12).
 ```
 TASK       <id, e.g. move-03>
 ROLE       worker | qa
+KIND       routine | reasoning          (TEAM-13: who gets the card)
+EFFORT     medium | high                (optional, R-026: this card's effort)
 FOLDER     core/<system>/
 GOAL       <one sentence>
 DO         worker:       build behaviours B4, B5 of CONTRACT.md

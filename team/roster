@@ -3,6 +3,7 @@
 # One agent per line, no spaces inside a field, "-" for an unused field.
 #   harness: which launcher in team/harness/ starts it
 #   model:   "-" means the command's own default model
+#            (claude: "sonnet:high" or "sonnet:medium" also sets the effort)
 #   command: what to run: a Hermes profile (fuka), a Claude account (claude-b)
 #   good_at: which cards a worker gets (TEAM-13): routine (quick, mechanical
 #            work), reasoning (work that needs thinking), or any
@@ -11,6 +12,9 @@ manager     manager  claude   opus                     claude    -
 worker-1    worker   hermes   -                        fuka      reasoning
 worker-2    worker   hermes   -                        fumika    reasoning
 worker-3    worker   agy      gemini-3.8-flash-medium  agy       routine
-qa-1        qa       claude   -                        claude-b  -
-qa-2        qa       claude   -                        claude-b  -
+worker-4    worker   claude   sonnet:high              claude-b  reasoning
+worker-5    worker   claude   sonnet:high              claude-b  reasoning
+qa-1        qa       claude   sonnet:medium            claude-b  -
+qa-2        qa       claude   sonnet:medium            claude-b  -
 human       human    none     -                        -         -
+qa-3        qa       agy      gemini-4-argon-high      agy       -

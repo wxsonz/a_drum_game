@@ -54,7 +54,18 @@ design, the top and the rules. Everything else you decide and report.
   agent fresh in the task's worktree, `<repo>@<task>` (next to the repo).
 - **When you are poked**, read your mail: `team/bin/inbox manager`.
 - **`team/bin/status`** shows who is free. Send a card only to an agent that
-  is `waiting`, `done` or `idle`. A card to an `idle` agent starts it over.
+  is `waiting`, `done` or `idle`, never to a `limited` one. A card to an
+  `idle` agent starts it over.
+- **Pick the agent by the card's kind** (TEAM-13). `team/bin/status` shows
+  each agent's GOOD_AT. A routine card goes to a routine agent first, a
+  reasoning card only to a reasoning agent. Keep every agent busy with work
+  that fits it, and keep QA ahead of the workers.
+- **A `limit` letter** means a worker or QA stopped on a quota or rate
+  limit (TEAM-19). Don't send it the card again. Move the card to another
+  free agent that fits, or wait for the reset: leave a Claude agent alone
+  (it goes on by itself), and send any other one a dated letter,
+  `team/bin/mail --at <reset time> <agent> note <task>`, that says
+  "continue".
 - **A `stopped` letter** comes from the postman when a worker or QA went
   still without a report (TEAM-18). It quotes the agent's last lines and
   says what to do: answer with a note, send the card again, or, if the
@@ -70,6 +81,8 @@ design, the top and the rules. Everything else you decide and report.
 ## Writing a task card
 
 - Use `rules/templates/TASK.md` and fill every line.
+- Set KIND to `routine` or `reasoning` (TEAM-13). Routine means the
+  contract leaves nothing to figure out.
 - A worker needs four things: the goal, the files to read, the files it may
   write, and the commands that prove it's done.
 - Small models need little freedom: exact paths, exact commands, and the

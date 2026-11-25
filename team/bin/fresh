@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # team/bin/fresh: restart one agent with an empty context, inside its task's
 # git worktree (TEAM-7). The first thing the new session reads is the poke.
-#   team/bin/fresh <name> <task>
+#   team/bin/fresh <name> <task> [card file]
+# A card line "EFFORT medium|high" sets the effort of this session, over
+# the roster's (Claude only: the model field becomes "<model>:<effort>").
 source "$(dirname "$0")/lib.sh"
 
 who=$1
 task=$2
+card=${3:-}
 case $task in
 	''|-|*/*|*..*|-*) die "bad task name '$task'" ;;
 esac
@@ -32,6 +35,26 @@ role=$(roster_field "$who" 2)
 harness=$(roster_field "$who" 3)
 model=$(roster_field "$who" 4)
 command=$(roster_field "$who" 5)
+effort=
+if [ -n "$card" ] && [ -f "$card" ]; then
+	effort=$(sed -n 's/^EFFORT[[:space:]]*\([a-z]*\).*/\1/p' "$card" | head -n 1)
+fi
+case $effort in
+	low|medium|high|xhigh|max)
+		if [ "$harness" = claude ]; then
+			model="${model%%:*}:$effort"
+		fi
+		# agy names carry their effort ("gemini-4-argon-high"): swap the
+		# suffix (agy has low, medium, high; xhigh and max mean high)
+		if [ "$harness" = agy ]; then
+			case $model in
+				*-low|*-medium|*-high)
+					e=$effort
+					case $e in xhigh|max) e=high ;; esac
+					model="${model%-*}-$e" ;;
+			esac
+		fi ;;
+esac
 # a memory cap per agent (the harness and everything it runs): a runaway
 # test kills only that agent, never the desktop. TEAM_MEMMAX=0 turns it off.
 cap=
@@ -42,5 +65,5 @@ if [ "$mem" != 0 ] && command -v systemd-run >/dev/null \
 fi
 t respawn-pane -k -t "$pane" -c "$wt" \
 	"$cap env $(envs "$who") TEAM_TASK='$task' '$TEAM_HOME/harness/$harness' \
-	'$role' '$model' '$command' '$(poke_line "$who")'"
+	'$role' '$model' '$command' '$(poke_line "$who") Your folder for this task is $wt: work and run everything there, never in $REPO.'"
 echo running > "$TEAM_HOME/run/$who.state"

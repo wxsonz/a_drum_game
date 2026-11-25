@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""team/bin/brief: the human's briefing. What needs you, what is going on,
+what has happened. The manager adds entries as work lands; you read them.
+
+  team/bin/brief                 the briefing in the terminal
+  team/bin/brief open            write the page and open it in the browser
+  team/bin/brief html            write the page only (team/brief/index.html)
+  team/bin/brief ok <id> [note]  mark a review item done (your note is kept)
+  team/bin/brief add <kind> <title> [--img PATH]... [--task T]  < body
+        kind: review    something only you can judge (pictures, a choice)
+              decision  a choice the manager made for you: check it later
+              done      merged work
+              problem   something broken or stuck
+              note      anything else worth knowing
+
+Entries live in team/brief/entries/ (one file each, newest last).
+"""
+import html, os, re, subprocess, sys, time, webbrowser
+from pathlib import Path
+
+HOME = Path(os.environ.get("TEAM_HOME") or Path(__file__).resolve().parent.parent)
+ROOT = HOME.parent
+BOX = HOME / "brief" / "entries"
+PAGE = HOME / "brief" / "index.html"
+KINDS = ["review", "decision", "problem", "done", "note"]
+LABEL = {"review": "NEEDS YOU", "decision": "DECIDED FOR YOU", "problem": "PROBLEM",
+         "done": "DONE", "note": "NOTE"}
+
+
+def entries():
+    out = []
+    if BOX.is_dir():
+        for f in sorted(BOX.glob("*.md")):
+            head, _, body = f.read_text(encoding="utf-8").partition("\n\n")
+            e = {"id": f.stem, "body": body.strip(), "img": [], "file": f}
+            for line in head.splitlines():
+                k, _, v = line.partition(":")
+                v = v.strip()
+                if k == "img":
+                    e["img"].append(v)
+                else:
+                    e[k] = v
+            out.append(e)
+    return out
+
+
+def write(e):
+    lines = [f"{k}: {e[k]}" for k in ("time", "kind", "title", "task", "state", "answer") if e.get(k)]
+    lines += [f"img: {p}" for p in e["img"]]
+    e["file"].write_text("\n".join(lines) + "\n\n" + e["body"] + "\n", encoding="utf-8")
+
+
+def add(argv):
+    if len(argv) < 2 or argv[0] not in KINDS:
+        sys.exit("brief add <" + "|".join(KINDS) + "> <title> [--img PATH]... [--task T] < body")
+    kind, title, rest = argv[0], argv[1], argv[2:]
+    imgs, task = [], ""
+    while rest:
+        flag = rest.pop(0)
+        if flag == "--img" and rest:
+            p = Path(rest.pop(0))
+            imgs.append(str(p if p.is_absolute() else (ROOT / p).resolve()))
+        elif flag == "--task" and rest:
+            task = rest.pop(0)
+    body = "" if sys.stdin.isatty() else sys.stdin.read()
+    BOX.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    n = len(list(BOX.glob(stamp + "*")))
+    f = BOX / f"{stamp}-{n}.md"
+    e = {"file": f, "time": time.strftime("%Y-%m-%d %H:%M"), "kind": kind, "title": title,
+         "task": task, "state": "open" if kind in ("review", "decision", "problem") else "",
+         "img": imgs, "body": body.strip()}
+    write(e)
+    print("added", f.stem)
+    render()
+
+
+def ok(argv):
+    if not argv:
+        sys.exit("brief ok <id> [note]")
+    for e in entries():
+        if e["id"] == argv[0] or e["id"].startswith(argv[0]):
+            e["state"] = "closed"
+            if len(argv) > 1:
+                e["answer"] = " ".join(argv[1:])
+            write(e)
+            print("closed", e["id"], "-", e.get("title", ""))
+            render()
+            return
+    sys.exit("no entry " + argv[0])
+
+
+def status_lines():
+    try:
+        out = subprocess.run([str(HOME / "bin" / "status")], capture_output=True, text=True,
+                             timeout=20).stdout
+    except Exception as exc:  # the briefing still works without it
+        return [f"(status unavailable: {exc})"]
+    keep = []
+    for line in out.splitlines()[1:]:
+        f = line.split()
+        if len(f) >= 6 and f[3] in ("running", "idle", "waiting", "limited", "done"):
+            if f[1] != "human":
+                keep.append((f[0], f[3], f[5]))
+    return keep
+
+
+def board_running():
+    try:
+        text = (ROOT / "game" / "PROGRESS.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(r"Running \(worktrees[^\n]*\n(.*?)(?=\nNext, in order:|\n## )", text, re.S)
+    return m.group(1).strip() if m else ""
+
+
+def recent_commits(n=15):
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), "log", "--since=24 hours ago",
+                              "--format=%ad  %s", "--date=format:%m-%d %H:%M", "-n", str(n)],
+                             capture_output=True, text=True, timeout=20).stdout
+        return [l for l in out.splitlines() if not l.split("  ", 1)[-1].startswith("Merge branch")]
+    except Exception:
+        return []
+
+
+def terminal():
+    es = entries()
+    open_ = [e for e in es if e.get("state") == "open"]
+    B, D, R = "\033[1m", "\033[2m", "\033[0m"
+    print(f"{B}BRIEFING{R}  {time.strftime('%Y-%m-%d %H:%M')}   page: team/bin/brief open\n")
+    print(f"{B}FOR YOU ({len(open_)}){R}")
+    if not open_:
+        print("  nothing waits for you")
+    for e in open_:
+        print(f"  [{e['id']}] {LABEL[e['kind']]}: {e.get('title','')}")
+        for line in e["body"].splitlines()[:6]:
+            print(f"      {line}")
+        for p in e["img"]:
+            print(f"      {D}picture: {p}{R}")
+        print(f"      {D}done with it: team/bin/brief ok {e['id']} [your note]{R}")
+    print(f"\n{B}GOING ON NOW{R}")
+    for name, state, task in status_lines():
+        if state in ("running", "idle", "waiting", "limited"):
+            print(f"  {name:9} {state:8} {task}")
+    run = board_running()
+    if run:
+        print(D + "\n".join("  " + l for l in run.splitlines()) + R)
+    print(f"\n{B}HAPPENED (newest first){R}")
+    for e in reversed([e for e in es if e.get("state") != "open"][-12:]):
+        mark = " (reviewed)" if e.get("state") == "closed" else ""
+        print(f"  {e.get('time','')}  {LABEL[e['kind']]}: {e.get('title','')}{mark}")
+    commits = recent_commits()
+    if commits:
+        print(f"\n{B}COMMITS, LAST 24 H{R}")
+        for c in commits:
+            print(f"  {D}{c}{R}")
+
+
+CSS = """
+body{background:#141414;color:#e8e8e8;font:15px/1.45 system-ui,sans-serif;margin:0}
+main{max-width:1180px;margin:0 auto;padding:28px 24px 80px}
+h1{font-size:44px;margin:0 0 4px;letter-spacing:.02em}
+h2{font-size:13px;letter-spacing:.18em;color:#aaa;margin:36px 0 12px;border-bottom:1px solid #333;padding-bottom:6px}
+.sub{color:#888;font-size:13px}
+.card{background:#1d1d1d;border:1px solid #2c2c2c;margin:0 0 14px;padding:14px 16px}
+.card.review,.card.problem{border-left:4px solid #ff6a3d}
+.card.decision{border-left:4px solid #e5b84b}
+.tag{font-size:11px;letter-spacing:.14em;font-weight:700;margin-right:8px}
+.review .tag,.problem .tag{color:#ff6a3d}.decision .tag{color:#e5b84b}.done .tag{color:#6fcf8f}.note .tag{color:#8ab4f8}
+.title{font-size:17px;font-weight:600}
+.meta{color:#888;font-size:12px;margin-top:2px}
+pre{white-space:pre-wrap;font:13px/1.45 ui-monospace,monospace;color:#cfcfcf;margin:10px 0 0}
+.imgs{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
+.imgs a{display:block;width:372px}.imgs img{width:100%;border:1px solid #333;display:block}
+.imgs span{font-size:11px;color:#888;word-break:break-all}
+.how{font:12px ui-monospace,monospace;color:#888;margin-top:10px}
+table{border-collapse:collapse;width:100%}td{padding:4px 10px 4px 0;border-bottom:1px solid #262626;font-size:14px}
+.state-running{color:#6fcf8f}.state-idle,.state-waiting{color:#e5b84b}.state-limited{color:#ff6a3d}
+.small{font-size:13px;color:#bbb}
+"""
+
+
+def card(e, full=True):
+    k = e["kind"]
+    out = [f'<div class="card {k}"><span class="tag">{LABEL[k]}</span>'
+           f'<span class="title">{html.escape(e.get("title",""))}</span>'
+           f'<div class="meta">{html.escape(e.get("time",""))}'
+           + (f' · {html.escape(e["task"])}' if e.get("task") else "")
+           + (" · reviewed" if e.get("state") == "closed" else "") + "</div>"]
+    if full and e["body"]:
+        out.append(f"<pre>{html.escape(e['body'])}</pre>")
+    if full and e["img"]:
+        out.append('<div class="imgs">')
+        for p in e["img"]:
+            uri = Path(p).as_uri() if Path(p).is_absolute() else html.escape(p)
+            out.append(f'<a href="{uri}" target="_blank"><img src="{uri}" loading="lazy">'
+                       f"<span>{html.escape(Path(p).name)}</span></a>")
+        out.append("</div>")
+    if e.get("answer"):
+        out.append(f'<div class="how">your note: {html.escape(e["answer"])}</div>')
+    if e.get("state") == "open":
+        out.append(f'<div class="how">done with it: team/bin/brief ok {e["id"]} [your note]</div>')
+    out.append("</div>")
+    return "".join(out)
+
+
+def render():
+    es = entries()
+    open_ = [e for e in es if e.get("state") == "open"]
+    rest = [e for e in reversed(es) if e.get("state") != "open"]
+    p = ["<!doctype html><meta charset=utf-8><title>Briefing</title>",
+         f"<style>{CSS}</style><main><h1>Briefing</h1>",
+         f'<div class="sub">written {time.strftime("%Y-%m-%d %H:%M")} · '
+         "refresh after <code>team/bin/brief html</code></div>",
+         f"<h2>FOR YOU · {len(open_)}</h2>"]
+    p += [card(e) for e in open_] or ['<div class="small">Nothing waits for you.</div>']
+    p.append("<h2>GOING ON NOW</h2><table>")
+    for name, state, task in status_lines():
+        if state in ("running", "idle", "waiting", "limited"):
+            p.append(f'<tr><td>{name}</td><td class="state-{state}">{state}</td>'
+                     f"<td>{html.escape(task)}</td></tr>")
+    p.append("</table>")
+    run = board_running()
+    if run:
+        p.append(f'<pre class="small">{html.escape(run)}</pre>')
+    p.append("<h2>HAPPENED · NEWEST FIRST</h2>")
+    p += [card(e) for e in rest[:40]]
+    commits = recent_commits(30)
+    if commits:
+        p.append("<h2>COMMITS · LAST 24 H</h2><pre>" + html.escape("\n".join(commits)) + "</pre>")
+    p.append("</main>")
+    PAGE.parent.mkdir(parents=True, exist_ok=True)
+    PAGE.write_text("\n".join(p), encoding="utf-8")
+    return PAGE
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        terminal()
+    elif a[0] == "add":
+        add(a[1:])
+    elif a[0] == "ok":
+        ok(a[1:])
+    elif a[0] == "html":
+        print(render())
+    elif a[0] == "open":
+        page = render()
+        print(page)
+        webbrowser.open(page.as_uri())
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

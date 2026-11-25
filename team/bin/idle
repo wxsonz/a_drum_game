@@ -1,4 +1,119 @@
 #!/usr/bin/env bash
-# team/bin/idle: what an agent's pane shows until its first card arrives.
-echo "$1: waiting for a card"
-exec sleep infinity
+# team/bin/idle: what an agent's pane shows while it has no session: before
+# its first card, or once the postman cleared it after its last one. A
+# little sleeper with z's drifting up, its last task, and what wakes it.
+#   team/bin/idle <name>
+source "$(dirname "$0")/lib.sh"
+set +e
+
+who=$1
+tput civis 2>/dev/null  # no cursor
+trap 'tput cnorm 2>/dev/null' EXIT
+trap 'last_size=' WINCH  # resized: the next frame wipes and redraws
+
+# the z's: each one is born just above the face at a random spot, drifts
+# up and sideways (its own random drift), grows z -> Z, and fades out at
+# the top. A few at a time, so the pane looks like breathing, not a loop.
+zx=() zy=() zd=() za=()   # column offset, rows risen, drift per step, age
+
+# sleeping faces: one is picked at random when the pane starts, and another
+# now and then while it sleeps
+faces=(
+	"(-_-)" "(=_=)" "(-.-)" "(_ _)" "(-ω-)" "(˘ω˘)" "(ᴗ_ᴗ)" "(ᴗ˳ᴗ)"
+	"( ˘ᵕ˘ )" "(っ˘ω˘ς)" "(｡-ω-)" "(︶｡︶✽)" "(－_－)" "(∪｡∪)｡｡｡"
+	"(¦3[▓▓]" "(￣o￣)" "(ᵕ—ᴗ—)" "(-_-)ゞ" "(¯﹃¯)"
+)
+face=${faces[RANDOM % ${#faces[@]}]}
+
+spawn() {
+	zx+=($(( RANDOM % 7 - 3 )))
+	zy+=(0)
+	zd+=($(( RANDOM % 3 - 1 )))
+	za+=(0)
+}
+
+step() {
+	local i nx=() ny=() nd=() na=()
+	for i in "${!zx[@]}"; do
+		# rise one row; drift sideways now and then
+		if [ $(( RANDOM % 2 )) -eq 0 ]; then
+			zx[i]=$(( zx[i] + zd[i] ))
+		fi
+		zy[i]=$(( zy[i] + 1 ))
+		za[i]=$(( za[i] + 1 ))
+		if [ "${zy[i]}" -le 5 ]; then
+			nx+=("${zx[i]}") ny+=("${zy[i]}") nd+=("${zd[i]}") na+=("${za[i]}")
+		fi
+	done
+	zx=("${nx[@]}") zy=("${ny[@]}") zd=("${nd[@]}") za=("${na[@]}")
+	if [ "${#zx[@]}" -lt 3 ] && [ $(( RANDOM % 3 )) -ne 0 ]; then
+		spawn
+	fi
+}
+
+# at <row> <text> [style]: one line centred in the pane
+at() {
+	local w col
+	w=$(tput cols 2>/dev/null || echo 40)
+	col=$(( (w - $(printf '%s' "$2" | wc -L)) / 2 + 1 ))
+	[ "$col" -lt 1 ] && col=1
+	printf '\033[%d;1H\033[K\033[%d;%dH%s%s\033[0m' "$1" "$1" "$col" "${3:-}" "$2"
+}
+
+draw() {
+	local f=$1 h top task r n line
+	h=$(tput lines 2>/dev/null || echo 20)
+	task=$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null || true)
+	top=$(( h / 2 - 4 ))
+	[ "$top" -lt 6 ] && top=6
+	# a new pane size (a re-layout, a zoom) moves every line: wipe it all
+	# first, or the old drawing stays beside the new one
+	local size
+	size="$(tput cols 2>/dev/null)x$h"
+	if [ "$f" -eq 0 ] || [ "$size" != "${last_size:-}" ]; then
+		printf '\033[H\033[2J'
+		last_size=$size
+	fi
+	# five rows above the face; each z at its column, small low, big high
+	local rows=() w c i g
+	w=$(tput cols 2>/dev/null || echo 40)
+	c=$(( w / 2 + 2 ))   # a little right of the face's centre
+	for (( r = 1; r <= 5; r++ )); do rows[r]=""; done
+	for i in "${!zx[@]}"; do
+		r=${zy[i]}
+		g=z
+		[ "$r" -ge 3 ] && g=Z
+		rows[r]+="$(( c + zx[i] + r / 2 )):$g "
+	done
+	for (( r = 1; r <= 5; r++ )); do
+		printf '\033[%d;1H\033[K' $(( top + 4 - r ))
+		for i in ${rows[r]}; do
+			# fainter as they rise
+			if [ "$r" -ge 4 ]; then
+				printf '\033[%d;%dH\033[2;37m%s\033[0m' $(( top + 4 - r )) "${i%%:*}" "${i#*:}"
+			else
+				printf '\033[%d;%dH\033[37m%s\033[0m' $(( top + 4 - r )) "${i%%:*}" "${i#*:}"
+			fi
+		done
+	done
+	at $(( top + 4 )) "$face"
+	at $(( top + 6 )) "$who" $'\033[1m'
+	if [ -n "$task" ]; then
+		at $(( top + 7 )) "last card: $task" $'\033[2m'
+		at $(( top + 8 )) "sleeping until the next one" $'\033[2m'
+	else
+		at $(( top + 7 )) "waiting for a first card" $'\033[2m'
+	fi
+}
+
+f=0
+while true; do
+	step
+	# a new face every ~2 minutes (each pane on its own clock)
+	if [ $(( RANDOM % 130 )) -eq 0 ]; then
+		face=${faces[RANDOM % ${#faces[@]}]}
+	fi
+	draw "$f"
+	f=$(( f + 1 ))
+	sleep 0.9
+done

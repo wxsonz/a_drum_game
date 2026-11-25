@@ -5,8 +5,11 @@
 #      ticking clock doesn't count as a change)
 #   2. stall: a busy agent whose screen stays still shows as idle. A worker
 #      or QA that stays still for TEAM_STALL seconds without a report gets a
-#      "stopped" letter written for it, to the manager (TEAM-18)
-#   3. deliver its unread mail:
+#      "stopped" letter written for it, to the manager (TEAM-18). If its
+#      screen shows a quota or rate limit, the manager gets a "limit" letter
+#      at once, and the agent shows as limited (TEAM-19).
+#   3. release dated letters (mail --at) whose time has come
+#   4. deliver its unread mail:
 #      - a new card for a worker or QA restarts it fresh in the task's
 #        worktree, but only once it is done with its last card (TEAM-7)
 #      - any other mail: the agent is poked once its screen is still
@@ -18,6 +21,7 @@ source "$(dirname "$0")/lib.sh"
 REPOKE=${TEAM_REPOKE:-120}
 IDLE=${TEAM_IDLE:-30}
 STALL=${TEAM_STALL:-180}
+CLEAR=${TEAM_CLEAR:-120}
 # per agent: its last screen and pane size, when the screen last changed,
 # whether a stopped letter went out, the newest letter seen, the last poke
 declare -A sig size still told seen poked
@@ -50,32 +54,79 @@ watch() {
 	pane_alive "$pane" || return 0
 	z=$(t display-message -p -t "$pane" '#{pane_width}x#{pane_height}')
 	s=$(screen_sig "$pane")
-	if [ -z "${still[$who]:-}" ] \
-		|| { [ "$z" = "${size[$who]:-}" ] && [ "$s" != "${sig[$who]:-}" ]; }; then
+	if [ -z "${still[$who]:-}" ]; then
+		# first look since the postman (re)started: nothing has changed yet,
+		# so only remember the screen; a limited agent stays limited
+		still[$who]=$(date +%s)
+		[ "$(state_of "$who")" = limited ] && told[$who]=1
+	elif [ "$z" = "${size[$who]:-}" ] && [ "$s" != "${sig[$who]:-}" ]; then
 		still[$who]=$(date +%s)
 		told[$who]=
-		if [ "$(state_of "$who")" = idle ]; then
-			echo running > "$TEAM_HOME/run/$who.state"
-		fi
+		case $(state_of "$who") in
+			idle) echo running > "$TEAM_HOME/run/$who.state" ;;
+			# a limited agent's screen still changes now and then (a
+			# countdown, a redraw): it is back only once the limit text is gone
+			limited) looks_limited "$who" \
+				|| echo running > "$TEAM_HOME/run/$who.state" ;;
+		esac
 	fi
 	size[$who]=$z
 	sig[$who]=$s
+	# the manager talks with the human, so a still screen isn't the whole
+	# story: it is busy exactly while its harness offers to interrupt it
+	# (Claude: "esc to interrupt", Hermes: "Ctrl+C to interrupt")
+	if [ "$who" = "$(manager_name)" ]; then
+		if screen_tail "$pane" 4 | grep -qiE '(esc|ctrl\+c) to interrupt'; then
+			[ "$(state_of "$who")" = running ] \
+				|| echo running > "$TEAM_HOME/run/$who.state"
+		else
+			[ "$(state_of "$who")" = idle ] \
+				|| echo idle > "$TEAM_HOME/run/$who.state"
+		fi
+	fi
 }
 
-# stopped_letter <name> <task>: the letter the postman writes for an agent
-# that went still without a report. It says what to do, so the manager
-# needs no rule to read it.
-stopped_letter() {
-	local who=$1 task=$2 lines
-	lines=$(screen_tail "$(pane_of "$who")" 15 2>/dev/null | sed 's/^/    /')
-	if [ -z "$lines" ]; then
-		lines="    (its pane is closed: its program exited)"
-	fi
-	cat <<EOF
-$who is on $task, but its screen hasn't changed for $STALL seconds and it
-sent no report or problem. Its last lines:
+# card_unread <name>: true while the agent's current card is still unread,
+# that is, it was started but never got as far as reading its mail
+card_unread() {
+	local card
+	card=$(cat "$TEAM_HOME/run/$1.card" 2>/dev/null || true)
+	[ -n "$card" ] && [ -e "$TEAM_HOME/mail/$1/new/$card" ]
+}
 
-$lines
+# last_lines <name>: the agent's last screen lines, indented for a letter
+last_lines() {
+	local lines
+	lines=$(screen_tail "$(pane_of "$1")" 15 2>/dev/null | sed 's/^/    /')
+	echo "${lines:-    (its pane is closed: its program exited)}"
+}
+
+# stuck_letter <name> <task>: for the human, about an agent that never
+# read its card. Something in its pane holds it up before it starts.
+stuck_letter() {
+	cat <<EOF
+$1 was started on $2, but its screen hasn't changed for $IDLE seconds and
+it hasn't read its card. Something in its pane is waiting for you: a
+question such as "Do you trust this folder?", a login, or an error. Its
+last lines:
+
+$(last_lines "$1")
+
+Answer it in its pane: in the panel, pick $1 and press g. The postman
+doesn't poke $1 meanwhile, because a poke ends with Enter, and Enter could
+pick the wrong answer (Claude's trust question starts on "No, exit").
+EOF
+}
+
+# stopped_letter <name> <task>: for the manager, about an agent that went
+# still without a report. It says what to do, so the manager needs no rule
+# to read it.
+stopped_letter() {
+	cat <<EOF
+$1 is on $2, but its screen hasn't changed for $STALL seconds and it sent
+no report or problem. Its last lines:
+
+$(last_lines "$1")
 
 What it can mean, and what to do:
 - it finished but didn't report: send it a note asking for its report
@@ -84,14 +135,64 @@ What it can mean, and what to do:
   human can answer there, so mail the human
 - it is still running a long command: wait
 - it is lost: send its card again, and it starts over with an empty context
-This letter comes once each time $who goes still.
+This letter comes once each time $1 goes still.
 EOF
 }
 
-# stall <name>: a busy agent still for IDLE seconds shows as idle. A worker
-# or QA still for STALL seconds, with no report or problem sent, gets a
-# stopped letter to the manager. The manager itself only shows as idle: it
-# talks with the human in its own pane.
+# looks_limited <name>: true when the agent's last lines look like a quota
+# or rate limit message. Providers word it differently, and GLM's may be in
+# Chinese, so this only guesses; the letter quotes the lines anyway.
+looks_limited() {
+	screen_tail "$(pane_of "$1")" 20 2>/dev/null | grep -qiE \
+		'rate.?limit|quota|usage limit|hit your .*limit|limit (reached|exceeded)|too many requests|resource.?exhausted|insufficient (balance|credit|funds)|out of credits|速率|限流|余额不足|额度'
+}
+
+# limit_letter <name> <task>: for the manager, about an agent that stopped
+# on a quota or rate limit
+limit_letter() {
+	cat <<EOF
+$1 is on $2 and has stopped. Its last lines look like a quota or rate
+limit:
+
+$(last_lines "$1")
+
+A restart only hits the same limit, so don't send the card to $1 again.
+The postman won't poke it either. Instead:
+- If its lines say it continues by itself when the limit resets (Claude
+  Code does), leave it alone.
+- If the work can't wait, send the card to another free agent that fits it
+  (TEAM-13). It starts in the same worktree, with $1's unfinished work in
+  it, so say that on the card.
+- Otherwise wait. Write $1 a letter dated for the reset, so it goes on
+  with its context:
+      echo "Your limit should be reset: continue your card." |
+          team/bin/mail --at 15:05 $1 note $2
+  Use the reset time from its lines, or try again in an hour.
+Send no new card to $1 before the reset. If every agent that fits a kind
+of work is limited, tell the human.
+EOF
+}
+
+# send_letter <to> <name> <task> <letter function> <what happened> [subject]
+send_letter() {
+	if "$4" "$2" "$3" | TEAM_AGENT=postman \
+		"$TEAM_HOME/bin/mail" "$1" "${6:-stopped}" "$3" >/dev/null; then
+		log "$5: wrote to $1"
+	else
+		log "could not write to $1 about $2"
+	fi
+}
+
+# stall <name>: a busy agent still for IDLE seconds shows as idle. Then, for
+# a worker or QA (once each time it goes still):
+#   1. it never read its card: a letter to the human, after IDLE seconds.
+#      Only the human can answer a question in its pane.
+#   2. its screen shows a quota or rate limit: a limit letter to the
+#      manager, after IDLE seconds. It shows as limited (TEAM-19).
+#   3. it read its card but sent no report or problem: a letter to the
+#      manager, after STALL seconds. The manager decides.
+# The manager itself only shows as idle: it talks with the human in its
+# own pane.
 stall() {
 	local who=$1 state quiet task mgr
 	state=$(state_of "$who")
@@ -102,18 +203,80 @@ stall() {
 		echo idle > "$TEAM_HOME/run/$who.state"
 	fi
 	mgr=$(manager_name)
-	if [ -z "$mgr" ] || [ "$who" = "$mgr" ] || [ "$quiet" -lt "$STALL" ] \
-		|| [ -n "${told[$who]:-}" ]; then
+	if [ "$who" = "$mgr" ] || [ -n "${told[$who]:-}" ]; then
 		return 0
 	fi
-	told[$who]=1
 	task=$(cat "$TEAM_HOME/run/$who.task" 2>/dev/null || echo -)
-	if stopped_letter "$who" "$task" | TEAM_AGENT=postman \
-		"$TEAM_HOME/bin/mail" "$mgr" stopped "$task" >/dev/null; then
-		log "$who went still on $task with no report: wrote to $mgr"
-	else
-		log "could not write to $mgr about $who"
+
+	# 1. stuck before it started
+	if card_unread "$who"; then
+		if [ "$quiet" -ge "$IDLE" ] && [ -n "$(human_name)" ]; then
+			told[$who]=1
+			send_letter "$(human_name)" "$who" "$task" stuck_letter \
+				"$who hasn't read its card for $task"
+		fi
+		return 0
 	fi
+
+	# 2. stopped on a limit
+	if [ -n "$mgr" ] && [ "$quiet" -ge "$IDLE" ] && looks_limited "$who"; then
+		told[$who]=1
+		echo limited > "$TEAM_HOME/run/$who.state"
+		send_letter "$mgr" "$who" "$task" limit_letter \
+			"$who looks limited on $task" limit
+		return 0
+	fi
+
+	# 3. still without a report
+	if [ -n "$mgr" ] && [ "$quiet" -ge "$STALL" ]; then
+		told[$who]=1
+		send_letter "$mgr" "$who" "$task" stopped_letter \
+			"$who went still on $task with no report"
+	fi
+}
+
+# clear <name>: a worker or QA done with its card for CLEAR seconds, with
+# no unread mail: its harness is stopped and its pane
+# shows a sleeper (team/bin/idle), state "sleeping", so a finished (or hung) session holds no
+# memory or quota. A note that comes later restarts its last card fresh,
+# with the note beside it (see deliver).
+clear() {
+	local who=$1 role pane
+	role=$(roster_field "$who" 2)
+	[ "$role" = worker ] || [ "$role" = qa ] || return 0
+	[ "$(state_of "$who")" = done ] || return 0
+	# done for CLEAR seconds, by the state file's time: a hung harness may
+	# keep animating a spinner, so its screen never goes still
+	[ $(( $(date +%s) - $(stat -c %Y "$TEAM_HOME/run/$who.state") )) \
+		-ge "$CLEAR" ] || return 0
+	[ -z "$(ls "$TEAM_HOME/mail/$who/new" 2>/dev/null)" ] || return 0
+	pane=$(pane_of "$who")
+	pane_alive "$pane" || return 0
+	t respawn-pane -k -t "$pane" -c "$REPO" \
+		"env $(envs "$who") '$TEAM_HOME/bin/idle' '$who'"
+	touch "$TEAM_HOME/run/$who.cleared"
+	echo sleeping > "$TEAM_HOME/run/$who.state"
+	log "$who done for $((CLEAR / 60)) min: cleared"
+}
+
+# release <name>: dated letters (mail --at) wait in later/, named
+# <delivery time>-<id>. When the time comes, they move to new/ and go out
+# like any other letter. A limited agent then counts as idle again, so the
+# letter (the manager's "continue") gets its poke.
+release() {
+	local who=$1 f name now
+	now=$(date +%s)
+	for f in "$TEAM_HOME/mail/$who/later/"*; do
+		[ -e "$f" ] || continue
+		name=${f##*/}
+		if [ "${name%%-*}" -le "$now" ]; then
+			mv "$f" "$TEAM_HOME/mail/$who/new/${name#*-}"
+			log "dated letter for $who: delivered"
+			if [ "$(state_of "$who")" = limited ]; then
+				echo idle > "$TEAM_HOME/run/$who.state"
+			fi
+		fi
+	done
 }
 
 deliver() {
@@ -146,11 +309,18 @@ deliver() {
 	# a. a card nobody started yet: fresh session in the task's worktree
 	if [ "$subject" = card ] && [ "$role" != manager ] \
 		&& [ "$(cat "$TEAM_HOME/run/$who.card" 2>/dev/null)" != "$first" ]; then
-		if [ "$(state_of "$who")" = running ]; then
-			return 0
-		fi
+		# a running agent finishes its card first; a cleared one has no
+		# session at all, whatever its state says
+		# a running agent finishes its card first, and a limited one waits
+		# out its limit with its context (it continues by itself); a
+		# cleared one has no session at all, whatever its state says
+		case $(state_of "$who") in
+			running|limited)
+				[ -e "$TEAM_HOME/run/$who.cleared" ] || return 0 ;;
+		esac
 		log "card $task for $who: fresh start"
-		if "$TEAM_HOME/bin/fresh" "$who" "$task"; then
+		rm -f "$TEAM_HOME/run/$who.cleared"
+		if "$TEAM_HOME/bin/fresh" "$who" "$task" "$box/$first"; then
 			echo "$first" > "$TEAM_HOME/run/$who.card"
 			echo "$task" > "$TEAM_HOME/run/$who.task"
 		else
@@ -162,9 +332,41 @@ deliver() {
 	fi
 
 	# b. other mail: a poke, once the screen is still. Never an agent that
-	#    has no harness running yet. The manager waits until it is idle,
+	#    has no harness running yet, nor one that hasn't read its card:
+	#    something in its pane holds it up, and a poke's Enter could answer
+	#    that (stall tells the human instead). Nor a limited one: each poke
+	#    would try the provider again. The manager waits until it is idle,
 	#    so a poke doesn't land in the middle of what the human is typing.
-	if [ "$(state_of "$who")" = waiting ]; then
+	case $(state_of "$who") in
+		waiting|limited) return 0 ;;
+	esac
+	# cleared: no harness to poke. Its last card goes back to new/ and it
+	# starts fresh on it next second, reading the note beside it.
+	if [ -e "$TEAM_HOME/run/$who.cleared" ]; then
+		local card f
+		# the card the mail is about: the newest card with the mail's Task,
+		# else its last card
+		card=
+		for f in $(ls -r "$TEAM_HOME/mail/$who/cur" 2>/dev/null); do
+			if [ "$(header "$TEAM_HOME/mail/$who/cur/$f" Subject)" = card ] \
+				&& [ "$(header "$TEAM_HOME/mail/$who/cur/$f" Task)" = "$task" ]; then
+				card=$f
+				break
+			fi
+		done
+		[ -n "$card" ] || card=$(cat "$TEAM_HOME/run/$who.card" 2>/dev/null || true)
+		if [ -n "$card" ] && [ -f "$TEAM_HOME/mail/$who/cur/$card" ]; then
+			mv "$TEAM_HOME/mail/$who/cur/$card" "$box/$card"
+			rm -f "$TEAM_HOME/run/$who.card"
+			# sleeping, not idle: the sleeper's z's change the screen, and
+			# watch() would turn an idle agent into a running one, which
+			# holds the card back forever
+			echo sleeping > "$TEAM_HOME/run/$who.state"
+			log "mail for cleared $who: its card $task again, with the mail"
+		fi
+		return 0
+	fi
+	if card_unread "$who"; then
 		return 0
 	fi
 	need=2
@@ -176,16 +378,31 @@ deliver() {
 	fi
 	log "poke $who"
 	"$TEAM_HOME/bin/poke" "$who" || log "could not poke $who"
+	# a note after its report puts a worker or QA back to work: it shows as
+	# running until its next report (or idle, once its screen goes still)
+	if [ "$role" != manager ] && [ "$(state_of "$who")" = done ]; then
+		echo running > "$TEAM_HOME/run/$who.state"
+	fi
 	seen[$who]=$newest
 	poked[$who]=$now
 }
 
+# reload: when this script or lib.sh changes, the postman starts its new
+# self in place (exec), so nobody has to touch its window
+stamp() { stat -c %Y "$TEAM_HOME/bin/postman" "$TEAM_HOME/bin/lib.sh" 2>/dev/null; }
+born=$(stamp)
 log "postman up"
 while true; do
+	if [ "$(stamp)" != "$born" ]; then
+		log "postman reloads (its script changed)"
+		exec "$TEAM_HOME/bin/postman"
+	fi
 	for who in $(roster_names); do
 		watch "$who"
 		stall "$who"
+		release "$who"
 		deliver "$who"
+		clear "$who"
 	done
 	sleep 1
 done
