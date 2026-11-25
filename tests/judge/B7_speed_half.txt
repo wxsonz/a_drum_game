@@ -1,0 +1,30 @@
+# B7: at 0.5x 0.07 s of song is 140 ms late, the next note 60 ms ahead: OK
+chart tests/judge/pass_on.tja
+set run.phase 1
+set run.speed 0.5
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s 0.07
+set input.hits[0].color 1
+set input.hits[0].hand 2
+set input.hits_count 1
+run judge_update 1
+expect judge.judged_count 2
+expect judge.judged[0].note 0
+expect judge.judged[0].grade 3
+expect judge.judged[0].pressed 0
+expect judge.judged[0].color 0
+expect judge.judged[0].dt_s 0
+expect judge.judged[1].note 1
+expect judge.judged[1].grade 2
+expect judge.judged[1].pressed 1
+expect judge.judged[1].color 1
+expect judge.judged[1].hand 2
+expect judge.grade[0] 3
+expect judge.grade[1] 2
+expect judge.cursor 2

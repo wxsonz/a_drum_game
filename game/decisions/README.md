@@ -14,3 +14,4 @@ rules. One file per decision, `G-NNN-short-name.md`, in the same format as
 | G-006 | Our own chart format `.tkc` (game/CHART_FORMAT.md), one file per difficulty; the core reads it | accepted |
 | G-007 | Speed curves (eased `scroll`, per-note speed); maker timing strip + live preview | accepted |
 | G-008 | A key is judged by when it was pressed: the bridge's key thread (`TaikoKeys`) | accepted |
+| G-009 | A press too late for a note goes to the next one | accepted |

@@ -1,0 +1,8 @@
+// tests/judge/pass_on.tja: 150 BPM, 16ths are 0.1 s: don don ka big-don, don at 0.7
+BPM:150
+OFFSET:0
+COURSE:Oni
+LEVEL:5
+#START
+1123000100000000,
+#END

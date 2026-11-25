@@ -1,0 +1,19 @@
+# B7: an early press never looks at the next note: a ghost
+chart tests/judge/pass_on.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set input.hits[0].audio_s -0.2
+set input.hits[0].color 1
+set input.hits[0].hand 2
+set input.hits_count 1
+run judge_update 1
+expect judge.judged_count 0
+expect judge.ghost[0] 1
+expect judge.cursor 0

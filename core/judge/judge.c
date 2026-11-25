@@ -44,11 +44,15 @@ static bool					judge_drum(t_judge *judge, uint32_t note,
 								uint32_t hits, uint8_t popped);
 static bool					judge_roll(t_judge *judge, const t_state *state,
 								double t, uint8_t color);
+static uint32_t				judge_pass_on(const t_judge *judge,
+								const t_state *state, const t_judge_key *key,
+								const t_judge_win *win);
 static void					judge_key(t_judge *judge, const t_state *state,
 								const t_judge_key *key,
 								const t_judge_win *win);
 static void					judge_hits(t_judge *judge, const t_state *state,
 								const t_judge_win *win);
+static bool					judge_miss(t_judge *judge, const t_state *state);
 static void					judge_misses(t_judge *judge, const t_state *state,
 								const t_judge_win *win);
 
@@ -209,6 +213,29 @@ static bool	judge_roll(t_judge *judge, const t_state *state, double t,
 	return (false);
 }
 
+/* the route position after the cursor's that takes this press instead: the
+   cursor's note is past its OK window, and the next hit note has the key's
+   colour and holds the press in its OK window. The cursor itself when there
+   is none */
+static uint32_t	judge_pass_on(const t_judge *judge, const t_state *state,
+	const t_judge_key *key, const t_judge_win *win)
+{
+	const t_chart_note	*note;
+	uint32_t			next;
+
+	note = judge_note(state, judge->cursor);
+	if ((key->t_s - note->t_s) / state->run.speed <= win->ok)
+		return (judge->cursor);
+	next = judge_advance(state, judge->cursor + 1);
+	note = judge_note(state, next);
+	if (note == NULL || !chart_is_hit(note->kind)
+		|| key->color != chart_kind_color(note->kind))
+		return (judge->cursor);
+	if (fabs((key->t_s - note->t_s) / state->run.speed) > win->ok)
+		return (judge->cursor);
+	return (next);
+}
+
 /* one press: a roll hit, a ghost, or a graded hit note */
 static void	judge_key(t_judge *judge, const t_state *state,
 	const t_judge_key *key, const t_judge_win *win)
@@ -226,15 +253,22 @@ static void	judge_key(t_judge *judge, const t_state *state,
 	note = judge_note(state, pos);
 	if (note == NULL || !chart_is_hit(note->kind))
 		return ;
+	/* 3. too late for this note, in time for the next: this one is missed */
+	if (judge_pass_on(judge, state, key, win) != pos
+		&& judge_miss(judge, state))
+	{
+		pos = judge->cursor;
+		note = judge_note(state, pos);
+	}
 	press.note = state->route.order[pos];
 	dt = (key->t_s - note->t_s) / state->run.speed;
-	/* 3. too early for any grade: a ghost on that note, nothing else */
+	/* 4. too early for any grade: a ghost on that note, nothing else */
 	if (dt < -win->bad)
 	{
 		judge->ghost[press.note] += 1;
 		return ;
 	}
-	/* 4. grade it and take the note */
+	/* 5. grade it and take the note */
 	if (key->color != chart_kind_color(note->kind))
 		press.grade = JUDGE_BAD;
 	else if (fabs(dt) <= win->good)
@@ -281,34 +315,41 @@ static void	judge_hits(t_judge *judge, const t_state *state,
 	}
 }
 
+/* the cursor's note is missed: BAD with no press, and the cursor moves on.
+   false when the queue is full: nothing changes */
+static bool	judge_miss(t_judge *judge, const t_state *state)
+{
+	t_judge_press	press;
+
+	if (judge->judged_count >= JUDGE_JUDGED_CAP)
+		return (false);
+	press.note = state->route.order[judge->cursor];
+	press.grade = JUDGE_BAD;
+	press.pressed = 0;
+	press.color = INPUT_COLOR_NONE;
+	press.hand = INPUT_HAND_NONE;
+	press.dt_s = 0.0;
+	judge->grade[press.note] = JUDGE_BAD;
+	judge_push(judge, &press);
+	judge->cursor = judge_advance(state, judge->cursor + 1);
+	return (true);
+}
+
 /* every note the clock has gone past by more than the bad window; a full
    queue stops it, and the rest wait for the next tick */
 static void	judge_misses(t_judge *judge, const t_state *state,
 	const t_judge_win *win)
 {
-	t_judge_press		press;
 	const t_chart_note	*note;
-	uint32_t			pos;
 
-	pos = judge->cursor;
-	while (pos < state->route.count)
+	while (judge->cursor < state->route.count)
 	{
-		note = judge_note(state, pos);
+		note = judge_note(state, judge->cursor);
 		if (note == NULL || !chart_is_hit(note->kind))
 			break ;
 		if ((state->run.now_s - note->t_s) / state->run.speed <= win->bad)
 			break ;
-		if (judge->judged_count >= JUDGE_JUDGED_CAP)
+		if (!judge_miss(judge, state))
 			break ;
-		press.note = state->route.order[pos];
-		press.grade = JUDGE_BAD;
-		press.pressed = 0;
-		press.color = INPUT_COLOR_NONE;
-		press.hand = INPUT_HAND_NONE;
-		press.dt_s = 0.0;
-		judge->grade[press.note] = JUDGE_BAD;
-		judge_push(judge, &press);
-		pos = judge_advance(state, pos + 1);
 	}
-	judge->cursor = pos;
 }

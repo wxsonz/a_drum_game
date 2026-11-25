@@ -1,0 +1,25 @@
+# B7: a ka 80 ms after a don, the next note a ka: the don is missed, the ka GOOD
+chart tests/judge/pass_on.tja
+set run.phase 1
+set run.speed 1
+set route.order[1] 1
+set route.order[2] 2
+set route.order[3] 3
+set route.order[4] 4
+set route.count 5
+set route.version 1
+set judge.route_seen 1
+set judge.cursor 1
+set judge.grade[0] 1
+set input.hits[0].audio_s 0.18
+set input.hits[0].color 2
+set input.hits[0].hand 2
+set input.hits_count 1
+run judge_update 1
+expect judge.judged_count 2
+expect judge.judged[0].note 1
+expect judge.judged[0].pressed 0
+expect judge.judged[1].note 2
+expect judge.judged[1].grade 1
+expect judge.judged[1].color 2
+expect judge.cursor 3

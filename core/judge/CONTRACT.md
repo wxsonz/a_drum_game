@@ -43,6 +43,12 @@ Read functions: `chart/chart_read.h`, `data_judge`.
   |dt| <= good; OK if |dt| <= ok; else BAD. Set `grade`, `dt_s`,
   `key_color`, `key_hand` of the note, push {note, grade, pressed 1,
   color, hand, dt}, and advance.
+- **B7** Before B4 grades, with a hit note at `cursor`: when dt > ok and
+  the next hit note in route order with grade NONE has the key's colour
+  and |t - its t_s| / speed <= ok, the note at `cursor` is missed (grade
+  BAD, push {note, BAD, pressed 0}, advance) and the press is graded on
+  that next note instead. At most one note is passed over. With `judged`
+  full the press stays on the note at `cursor` (G-009).
 - **B5** Misses, when phase is PLAYING, or `ended_now` and not `forfeit`:
   while the note at `cursor` has (now_s - t_s) / speed > bad: grade BAD,
   push {note, BAD, pressed 0}, advance.
