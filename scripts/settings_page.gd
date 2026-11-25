@@ -132,6 +132,8 @@ func _build() -> void:
 		{"name": "Timing", "rows": [
 			_slider("Offset", "Positive: you hit late, so notes are judged later", -300, 300, 1,
 				func(): return float(Settings.get_v("offset_ms")), func(v): Settings.set_v("offset_ms", int(v)), func(v): return "%+d ms" % v),
+			_slider("Audio delay", "The sound system's delay: the notes wait for it, so they meet the music", 0, 300, 1,
+				func(): return float(Settings.get_v("audio_delay_ms")), func(v): Settings.set_v("audio_delay_ms", int(v)), func(v): return "%d ms" % v),
 			_slider("Scroll speed", "How quickly notes travel to the judge mark", 0.5, 4.0, 0.1,
 				func(): return float(Settings.get_v("scroll")), func(v): Settings.set_v("scroll", v), func(v): return "%.1f×" % v),
 			{"t": "preview", "label": "Preview", "hint": "The notes at the scroll speed you set"},

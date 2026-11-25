@@ -1170,7 +1170,7 @@ func stats_lines() -> Array:
 	if not visible or not run:
 		return []
 	return [
-		"audio buffer %.1f ms (driver reports %.1f)" % [SongClock.latency() * 1000.0, AudioServer.get_output_latency() * 1000.0],
+		"sound delay %.1f ms (driver reports %.1f)" % [SongClock.latency() * 1000.0, AudioServer.get_output_latency() * 1000.0],
 		"clock vs mixer %+.1f ms (slew %+.1f, glitches %d)" % [clock.err_ms, clock.drift_ms, clock.rejected],
 		"offset %d ms" % int(Settings.get_v("offset_ms")),
 	]

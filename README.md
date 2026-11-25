@@ -123,13 +123,18 @@ Search and review can run at the same time; review state is `covers/review.json`
   Wayland, or with `--no-key-thread`, it is the moment the key reaches `_input`.
 - `SongClock` turns that time into "what you were hearing": a smooth clock on the same
   microsecond timer, kept in line with the mixer (playback position + time since last mix −
-  the audio buffer). It lines up once during the lead-in, then only ever runs up to 0.5%
+  the sound delay). It lines up once during the lead-in, then only ever runs up to 0.5%
   faster/slower to stay in line (the line-up itself eases in at up to 10%); single bad
   mixer readings are ignored. (Following the
   mixer directly made the notes stutter, and Godot's reported output latency for
   PulseAudio/PipeWire swung 0–670 ms, so the buffer size is used instead.) Measured: no
   steps after the lead-in, clock within ±5 ms of the mixer.
-- Audio buffer: 10 ms setting (`audio/driver/output_latency`) → 512 frames ≈ 11 ms.
+- Audio: 48 kHz (the sound card's own rate) and a 5 ms buffer setting
+  (`audio/driver/output_latency`) → 256 frames ≈ 5 ms. Smaller gains nothing. Sound then still goes
+  through the driver's queue, PipeWire and the sound card: the Audio delay setting (F4, 32 ms, as
+  measured on the laptop output). `SongClock` adds both, so the notes meet the music as heard;
+  before, they ran 55 ms ahead of it. Other outputs (Bluetooth) need their own value. A drum sound
+  is heard ~33 ms after its key (was ~54).
 - Calibrate measures what's left (your own feel, the sound hardware). Results show your
   average early/late in ms and the spread, so you can see your timing directly.
 - F3 shows fps, the audio buffer, and the clock-vs-mixer difference while playing.

@@ -42,7 +42,7 @@ func begin(fields: Dictionary) -> void:
 	info["frame cap"] = "%d fps" % Engine.max_fps if Engine.max_fps else "none"
 	info["screen"] = "%s at %.0f Hz, scale %.2f" % [DisplayServer.screen_get_size(), DisplayServer.screen_get_refresh_rate(), DisplayServer.screen_get_scale()]
 	info["window"] = "%s%s" % [DisplayServer.window_get_size(), {DisplayServer.WINDOW_MODE_FULLSCREEN: " fullscreen", DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN: " exclusive fullscreen"}.get(DisplayServer.window_get_mode(), " windowed")]
-	info["audio"] = "%s, %d Hz, buffer %.1f ms, driver reports %.1f ms" % [AudioServer.get_driver_name(), AudioServer.get_mix_rate(),
+	info["audio"] = "%s, %d Hz, sound delay %.1f ms, driver reports %.1f ms" % [AudioServer.get_driver_name(), AudioServer.get_mix_rate(),
 		SongClock.latency() * 1000.0, AudioServer.get_output_latency() * 1000.0]
 	info["cpu"] = "%s, %d threads" % [OS.get_processor_name(), OS.get_processor_count()]
 

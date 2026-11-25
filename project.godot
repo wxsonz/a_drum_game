@@ -13,7 +13,8 @@ boot_splash/bg_color=Color(0.0705882, 0.0705882, 0.0705882, 1)
 
 [audio]
 
-driver/output_latency=10
+driver/output_latency=5
+driver/mix_rate=48000
 
 [autoload]
 

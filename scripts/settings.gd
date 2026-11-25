@@ -4,6 +4,7 @@ extends Node
 
 const FILE := "user://settings.cfg"
 const DEFAULTS := {
+	"audio_delay_ms": 32,  # how much later than the output buffer sound is heard (SongClock.latency); measured on the laptop output
 	"offset_ms": 0, "scroll": 1.0, "hands": true, "swipe_ms": 300,
 	"layout": "kddk", "keys": [KEY_D, KEY_F, KEY_J, KEY_K],  # the colour of each drum key, left to right, and the four keys
 	"vol_master": 80, "vol_song": 80, "vol_drum": 80,
