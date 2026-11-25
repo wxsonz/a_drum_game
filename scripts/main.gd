@@ -43,10 +43,13 @@ var notice: Button
 var maker: MakerScreen  ## the chart maker (scripts/maker/maker_screen.gd)
 var stats: Stats
 var _test := {}  ## a test play from the maker is running: {bar, autoplay, history, noreport}
+var _quitting := false
+const QUIT_WAIT := 0.15  ## s between stopping the sound and quitting (a few mixes)
 const TEST_RUNS := "user://testplay"  ## where a test play's record goes (and is deleted from)
 
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false  # see _notification
 	Input.use_accumulated_input = false  # every key event on its own, as it arrives
 	# Input is read once per loop, so the loop runs fast with vsync off. On native Wayland
 	# (the project's display driver) the compositor still shows only whole frames, the newest
@@ -393,6 +396,18 @@ func _read_saved(dir: String) -> void:
 func _took_saved(dir: String, charts: Array) -> void:
 	if not _entry_by_dir(dir).is_empty():  # the song may be gone by now
 		browser.set_tkc({dir: charts})
+
+
+## The window's close: the sound stops first and the mixer gets a moment to let go of it. Quitting
+## while a song played left its stream behind ("ObjectDB instances were leaked at exit").
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_CLOSE_REQUEST or _quitting:
+		return
+	_quitting = true
+	for p in get_tree().root.find_children("*", "AudioStreamPlayer", true, false):
+		p.stop()
+	await get_tree().create_timer(QUIT_WAIT).timeout
+	get_tree().quit()
 
 
 func _exit_tree() -> void:
