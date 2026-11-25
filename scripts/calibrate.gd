@@ -51,7 +51,7 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	var usec := Time.get_ticks_usec()
+	var usec := Settings.pressed_usec(int(event.physical_keycode))
 	get_viewport().set_input_as_handled()
 	if Settings.keymap().has(int(event.physical_keycode)):  # any drum key
 		if state == "tapping":

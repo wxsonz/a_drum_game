@@ -117,9 +117,10 @@ python3 tools/covers.py status
 Search and review can run at the same time; review state is `covers/review.json`.
 
 ## Timing (why this is a game now)
-- Each key press is timed the moment it reaches the game (`Time.get_ticks_usec()` in
-  `_input`, with accumulated input off). The game runs uncapped with vsync off so that
-  moment is never far behind the press: measured median 0.8 ms, 95% within 2.3 ms.
+- Each key press is timed by when it went down, not by when Godot hands it over (once per loop,
+  so after the frame being drawn: median 0.9 ms late, up to 5-8 ms). A thread in the bridge
+  (`TaikoKeys`, G-008) listens on Godot's Wayland connection: measured within ±0.5 ms. Off
+  Wayland, or with `--no-key-thread`, it is the moment the key reaches `_input`.
 - `SongClock` turns that time into "what you were hearing": a smooth clock on the same
   microsecond timer, kept in line with the mixer (playback position + time since last mix −
   the audio buffer). It lines up once during the lead-in, then only ever runs up to 0.5%
@@ -271,7 +272,7 @@ Next: LAN multiplayer.
 - `scripts/palette.gd` colour themes (autoload `Palette`) · `scripts/library.gd` entries for new songs
 - `scripts/browser.gd` song browser · `scripts/main.gd` screens and settings panel · `scripts/settings.gd` settings, audio buses
 - Test options (after `--`): `--mute` (real audio driver, silent), `--autoplay`,
-  `--skin VALUE`, `--theme NAME`, `--fps N`, `--timing-log`, `--clock-log` (skin and
+  `--skin VALUE`, `--theme NAME`, `--fps N`, `--timing-log`, `--clock-log`, `--no-key-thread` (skin and
   theme from the command line apply to that run only).
 - `tools/vtest.sh ARGS` runs the game on the headless test desktop (wayland-2), never on
   the real screen.

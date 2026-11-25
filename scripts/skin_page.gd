@@ -256,7 +256,7 @@ func _current_value(part: String) -> String:
 func _input(event: InputEvent) -> void:
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	if _spl != null and _open == "" and _spl.preview_key(int(event.physical_keycode), Time.get_ticks_usec()):
+	if _spl != null and _open == "" and _spl.preview_key(int(event.physical_keycode), Settings.pressed_usec(int(event.physical_keycode))):
 		get_viewport().set_input_as_handled()  # a drum key: the song lane's (a hit when you play it, a sound on autoplay)
 		return
 	match event.physical_keycode:

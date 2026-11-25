@@ -1,7 +1,7 @@
 # G-001 Song time comes from the engine's clock
 
 - Date: 2026-11-04
-- Status: proposed (the human chose this option)
+- Status: proposed (the human chose this option); the key stamp changed by G-008
 
 ## Decision
 The engine side owns the song clock (`scripts/song_clock.gd`: the audio

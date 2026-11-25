@@ -1,12 +1,13 @@
 # CONTRACT: engine/godot/ (the bridge)
 
 ## Job
-Two GDExtension classes. `TaikoCore` wraps the five calls: it copies
+Three GDExtension classes. `TaikoCore` wraps the five calls: it copies
 commands into the core and the view out into Godot types, and writes the
 replay log. No game rules, no math (ENGINE-10). `TaikoAudio` decodes a
 whole song to PCM for the chart maker's TIMING mode (card audio-decode,
 human OK 2026-11-06): a waveform zoomable to single samples and hit
-onsets, without ffmpeg.
+onsets, without ffmpeg. `TaikoKeys` knows when each key was really
+pressed (G-008).
 
 ## Files
 `engine/godot/bridge/*.cpp|.h` (plain, C-like C++),
@@ -108,6 +109,24 @@ One song alive per instance; `open` frees the previous one.
   ≈ 96 MB for a 3-minute 44.1 kHz song; onsets 8 bytes each; flux 4 bytes
   per 10 ms frame (≈ 72 KB for 3 minutes). One song alive at a time per
   instance.
+
+## TaikoKeys (RefCounted). When a key went down (G-008).
+- **K1** `start(display_handle: int) -> bool`: listens to the keyboard on
+  Godot's `wl_display` (`DisplayServer.window_get_native_handle(
+  DISPLAY_HANDLE)`; only under Wayland), on its own queue and thread.
+  False when there is nothing to listen to. Only focused keys arrive, as
+  for Godot itself; no permission is needed.
+- **K2** A press is stamped with the compositor's time (CLOCK_MONOTONIC in
+  whole ms) plus 0.5 ms, never after it arrived here. A stamp in the future
+  or 100 ms old is another clock: then the arrival is the moment.
+- **K3** `age(physical_keycode: int) -> int`: how many usec ago the oldest
+  press of that key nobody asked for went down, and takes it. 0 when none
+  is known (a key not in the table, or Godot was first: the press still on
+  its way is then dropped, never taken for the next one). Ask once per
+  press. Presses not asked for within 60 ms are dropped.
+- **K4** At most 64 presses wait; when full, the oldest is dropped.
+- **K5** `stop()`: ends the thread; call it before Godot closes the
+  connection (`Settings._exit_tree`).
 
 ## Done when
 - `make -C engine/godot`, and `godot --headless --path . --script

@@ -668,8 +668,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if not visible or not event is InputEventKey or not event.pressed or event.echo:
 		return
-	var usec := Time.get_ticks_usec()  # first thing: when the key reached us
 	var code: Key = event.physical_keycode
+	var usec := Settings.pressed_usec(int(code))  # when the key was pressed, not when it reached us
 	if _keymap.has(int(code)):
 		var key: Array = _keymap[int(code)]
 		if not _snd(key[0]):

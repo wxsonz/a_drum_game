@@ -17,7 +17,7 @@
 | UI: browser, run page, diagnose, settings, skins | engine | `CMD_START`, `CMD_STOP` | G-002: their analysis stays GDScript for now |
 | camera | none | - | a fixed 1280×720 screen |
 | particles, screen effects | engine | - | visual only (ENGINE-8) |
-| input mapping (key → colour + hand) | engine | `CMD_HIT color hand audio_s` | |
+| input mapping (key → colour + hand), and when a key was pressed | engine | `CMD_HIT color hand audio_s` (`audio_s`: of the press) | the key thread in the bridge (G-008) |
 | pause, game speed | none / core | practice speed is a run option in `CMD_START` | there is no pause; the engine plays the audio at that speed |
 | save / load | engine | - | writes `history.jsonl` and `user://notes/` from `view.result` |
 | library scan, catalog, covers, ratings | engine | - | G-002 |

@@ -33,8 +33,9 @@ var catalog_path := root.path_join("taiko_sim/catalog.json")
 var render_due := true
 var render_hz := 240.0
 var unlimited := false  ## draw on every loop (the "max out" mode)
+var _keys: TaikoKeys  ## reads the keyboard on its own thread (Wayland); null elsewhere
 var _last_render := 0.0  ## usec, fractional: a whole-usec period (4166 for 4166.7) drifted 0.16 ms a second against the screen
-## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N
+## command line after `--`: --song ID --course NAME --timing-log --clock-log --fps N --mute --autoplay --calibrate --theme NAME --windowed --render-hz N --no-key-thread
 var args := {}
 
 
@@ -69,6 +70,10 @@ func _ready() -> void:
 	for i in a.size():
 		if a[i].begins_with("--"):
 			args[a[i].substr(2)] = a[i + 1] if i + 1 < a.size() and not a[i + 1].begins_with("--") else true
+	if DisplayServer.get_name() == "Wayland" and not args.has("no-key-thread"):
+		_keys = TaikoKeys.new()
+		if not _keys.start(DisplayServer.window_get_native_handle(DisplayServer.DISPLAY_HANDLE)):
+			_keys = null
 	apply_volume()
 	apply_pacing()
 	process_priority = -1000  # pace before any screen decides whether to redraw
@@ -101,6 +106,19 @@ func apply_pacing() -> void:
 		var per_frame := maxi(2, roundi(1000.0 / render_hz))
 		loop = 1000 if unlimited else roundi(render_hz) * per_frame
 	Engine.max_fps = int(args.get("fps", loop))
+
+
+## When a key event that just arrived was really pressed, in Time.get_ticks_usec() terms: Godot
+## hands keys over once a loop, after the frame being drawn, so "now" is up to a frame late. Ask
+## once per press, with the physical key; without the key thread it is simply now.
+func pressed_usec(code: int) -> int:
+	var now := Time.get_ticks_usec()
+	return now - _keys.age(code) if _keys else now
+
+
+func _exit_tree() -> void:
+	if _keys:
+		_keys.stop()  # before Godot closes the Wayland connection it listens on
 
 
 ## what each drum key plays, left to right: "kddk" (--layout NAME: this run only)

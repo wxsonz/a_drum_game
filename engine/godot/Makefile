@@ -39,7 +39,7 @@ THIRD_OBJ := $(BIN)/obj/decoders.o
 
 CPPFLAGS := -I $(CORE_DIR) -I $(BIN) \
             -isystem $(GODOT_CPP)/include -isystem $(GEN_INC)
-LDLIBS   := -lm -ldl -pthread
+LDLIBS   := -lm -ldl -pthread -lwayland-client
 
 .PHONY: all bridge clean FORCE
 

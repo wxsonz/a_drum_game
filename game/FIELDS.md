@@ -154,7 +154,7 @@ Indexes in `group` and in the `chart_*` read functions are course-local.
 | `input.cmds_count` | `uint32_t` | items | input | |
 | `input.cmds_dropped` | `uint32_t` | items | tools | never reset |
 | `input.hits[INPUT_HIT_CAP]` | queue of `t_input_hit` | - | judge | this tick's key hits; full: drop, `hits_dropped`++ |
-| `input.hits[i].audio_s` | `double` | audio s | judge | when the key reached the game |
+| `input.hits[i].audio_s` | `double` | audio s | judge | when the key was pressed (G-008) |
 | `input.hits[i].color` | `uint8_t` | e_input_color | judge | |
 | `input.hits[i].hand` | `uint8_t` | e_input_hand | judge | |
 | `input.hits_count` | `uint32_t` | items | judge | |
