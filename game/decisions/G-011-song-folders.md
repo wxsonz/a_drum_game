@@ -35,4 +35,4 @@ is gone. `meta.json` fields set to null now fall back like missing ones
 Given up: two song folders with the same name can't both be listed.
 
 ## Rules affected
-None. `README.md` (Songs).
+None. `docs/GUIDE.md` (Songs).
