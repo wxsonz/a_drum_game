@@ -1538,7 +1538,7 @@ func _draw_chrome() -> void:
 	var s = _selected()
 	var c = _course_of(s) if s else null
 	UI.fill(_ch, UI.slab_pts(40.0, BRAND_Y - 8.0, 60.0, BRAND_Y - 4.0, 6.0), paper)
-	UI.text(_ch, "TAIKO PRACTICE", Vector2(70.0, BRAND_Y), UI.LABEL, Color(paper, 0.85), UI.CAPS)
+	UI.text(_ch, "A DRUM GAME", Vector2(70.0, BRAND_Y), UI.LABEL, Color(paper, 0.85), UI.CAPS)
 	_draw_search_box()
 	_draw_filters(level_color(c.lv) if c else grey)
 	UI.text(_ch, "%s %s" % [UI.grouped(shown.size()), "SONG" if shown.size() == 1 else "SONGS"], Vector2(40.0, COUNT_Y), UI.LABEL, grey, UI.CAPS)

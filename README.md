@@ -1,6 +1,6 @@
-# taiko_game
+# A Drum Game
 
-The practice player as a Godot 4 game (replacing the web player in `../taiko_sim`, which
+A drum rhythm practice game (Godot 4): the practice player (replacing the web player in `../taiko_sim`, which
 keeps working until this catches up).
 
 ## Songs
@@ -21,7 +21,8 @@ only new or changed songs. Your runs are kept by song folder name, so moving a f
 ./play.sh --song 71 --course Oni --from 40 --to 55 --speed 0.8
 ```
 Needs Godot 4.7 (`godot` on PATH). Settings are saved in
-`~/.local/share/godot/app_userdata/Taiko Practice/settings.cfg`.
+`~/.local/share/a_drum_game/settings.cfg` (the first start copies them over from
+`~/.local/share/godot/app_userdata/Taiko Practice/`, the game's old name; that folder is left as it was).
 
 ## Keys
 - Browser: D K / ↑↓ move (hold to scroll), PgUp PgDn jump, F J / Enter play, ←→ course,
@@ -157,7 +158,7 @@ Search and review can run at the same time; review state is `covers/review.json`
 
 ## The run page (results and progress, one page)
 Every finished run is saved (also ones left early with Esc, once 10 notes were judged) to
-`~/.local/share/godot/app_userdata/Taiko Practice/history.jsonl`, one JSON line per run: song,
+`~/.local/share/a_drum_game/history.jsonl`, one JSON line per run: song,
 course, speed and measure range, GOOD/OK/BAD, score, gauge, longest combo, alternation slips, hit
 timing (mean, spread and a histogram), the counts per measure and the branches taken. Plain text,
 so it can be read or backed up as is.

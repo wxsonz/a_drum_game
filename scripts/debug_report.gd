@@ -132,7 +132,7 @@ static func _pct(a: Array, p: float) -> float:
 
 func _summary(result: String) -> String:
 	var out := PackedStringArray()
-	out.append("Taiko Practice debug report")
+	out.append("A Drum Game debug report")
 	out.append("=".repeat(60))
 	for k in info:
 		if not k.begins_with("_"):

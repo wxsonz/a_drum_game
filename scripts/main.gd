@@ -68,7 +68,7 @@ func _ready() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	# the loop rate (default 1000 Hz) is set in Settings.apply_pacing
 	_apply_fullscreen()
-	get_window().title = "Taiko Practice"
+	get_window().title = "A Drum Game"
 	NoteLog.song_path = Settings.song_path  # where a report's song is, whichever folder holds it
 	songs_cat = Catalog.new()
 	var opened := songs_cat.open()  # the cached songs still as they are on disk; the rest is built below

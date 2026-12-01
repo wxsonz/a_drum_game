@@ -1,4 +1,4 @@
-# GAME.md: Taiko Practice
+# GAME.md: A Drum Game
 
 > The first thing a reader (human or LLM) learns about the game. Being
 > converted from a GDScript-only Godot project: see `game/MIGRATION.md`.

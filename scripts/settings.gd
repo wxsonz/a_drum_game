@@ -1,5 +1,5 @@
 extends Node
-## Player settings (user://settings.cfg) and the audio buses. Song and Drum each have a
+## Player settings (user://settings.cfg, ~/.local/share/a_drum_game/) and the audio buses. Song and Drum each have a
 ## volume; both feed Master. Slider % -> gain on a squared curve, as in the web player.
 
 const FILE := "user://settings.cfg"
@@ -55,6 +55,7 @@ static func default_library() -> String:
 
 
 func _ready() -> void:
+	_move_old_data()
 	var cfg := ConfigFile.new()
 	cfg.load(FILE)
 	for k in DEFAULTS:
@@ -168,6 +169,34 @@ func keys_text() -> String:
 	for k in get_v("keys"):
 		parts.append(OS.get_keycode_string(int(k)))
 	return " ".join(parts)
+
+
+## The game was "Taiko Practice", its data in godot/app_userdata/Taiko Practice. The first start
+## under the new name copies it over (settings, runs, notes, known songs); the old folder stays
+## as it was. Engine output (logs, shader caches) isn't copied.
+const OLD_DATA := "godot/app_userdata/Taiko Practice"
+const NOT_COPIED := ["logs", "shader_cache", "vulkan", "objectdb_snapshots"]
+
+
+func _move_old_data() -> void:
+	var old := OS.get_data_dir().path_join(OLD_DATA)
+	var here := ProjectSettings.globalize_path("user://")
+	if FileAccess.file_exists(FILE) or not FileAccess.file_exists(old.path_join("settings.cfg")) or old.simplify_path() == here.simplify_path():
+		return
+	var n := _copy_tree(old, here)
+	print("settings: copied %d files from %s" % [n, old])
+
+
+static func _copy_tree(from: String, to: String) -> int:
+	DirAccess.make_dir_recursive_absolute(to)
+	var n := 0
+	for f in DirAccess.get_files_at(from):
+		if DirAccess.copy_absolute(from.path_join(f), to.path_join(f)) == OK:
+			n += 1
+	for d in DirAccess.get_directories_at(from):
+		if d not in NOT_COPIED:
+			n += _copy_tree(from.path_join(d), to.path_join(d))
+	return n
 
 
 # ---------- song folders (G-011) ----------
