@@ -524,7 +524,7 @@ func _listen() -> void:
 	_scale = 1.0
 	_audio.pitch_scale = sp
 	if Settings.get_v("keep_pitch") and not is_equal_approx(sp, 1.0) and str(entry.get("audio", "")) != "":
-		var w: AudioStreamWAV = await Stretch.make(Settings.library.path_join(str(entry.audio)), sp)
+		var w: AudioStreamWAV = await Stretch.make(Settings.song_path(str(entry.audio)), sp)
 		if w != null:  # TEMPO: the stretched song at 1x (clean); its position times sp is the song's
 			_audio.stream = w
 			_scale = sp

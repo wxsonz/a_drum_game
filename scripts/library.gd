@@ -1,9 +1,8 @@
 class_name Library
 extends RefCounted
-## Builds song-browser entries straight from a song folder in taiko_library, for songs the
-## catalog (taiko_sim/catalog.json, made by tools/catalog.js) doesn't have yet: added while
-## the game runs, or since the catalog was last built. Same fields and numbers as
-## catalog.js's courseStats (a port), so new songs sort and filter like the rest.
+## Builds song-browser entries straight from a song folder (Settings.song_folders, G-011): the
+## game's own catalog (catalog.gd) is made of these. Ported from taiko_sim/tools/catalog.js;
+## the same fields and numbers as its courseStats, so every song sorts and filters alike.
 ##
 ## A folder's .tkc charts (game/CHART_FORMAT.md) are read here too: a file is a chart when its
 ## first line is exactly `taiko-chart 1`, whatever its name, and the engine side reads its
@@ -38,7 +37,7 @@ static var _lock := Mutex.new()
 
 ## {} when the folder holds no playable chart.
 static func entry_for(dir: String) -> Dictionary:
-	var path := Settings.library.path_join(dir)
+	var path := Settings.song_path(dir)
 	var tja := ""
 	var audio := ""
 	for f in DirAccess.get_files_at(path):
@@ -83,12 +82,18 @@ static func entry_for(dir: String) -> Dictionary:
 		if m is Dictionary:
 			meta = m
 	return {
-		"id": meta.get("id", -absi(hash(dir))),  # no library id: a stable one from the folder
-		"dir": dir, "title": meta.get("title", chart.title), "sub": str(meta.get("subtitle", chart.subtitle)).trim_prefix("--"),
-		"cat": meta.get("cat", "Other"), "tja": dir.path_join(tja), "audio": dir.path_join(audio),
-		"pv": meta.get("preview", chart.get("demostart", 0.0)), "courses": courses, "new": true,
+		"id": _m(meta, "id", -absi(hash(dir))),  # no library id: a stable one from the folder
+		"dir": dir, "title": _m(meta, "title", chart.title), "sub": str(_m(meta, "subtitle", chart.subtitle)).trim_prefix("--"),
+		"cat": _m(meta, "cat", "Other"), "tja": dir.path_join(tja), "audio": dir.path_join(audio),
+		"pv": _m(meta, "preview", chart.get("demostart", 0.0)), "courses": courses, "new": true,
 		"tkc": charts,  # this folder's own charts, after its TJA courses (see _chart_only_entry for one with none)
 	}
+
+
+## A meta.json field, or `fallback` when it is missing or null ("subtitle": null is common).
+static func _m(meta: Dictionary, key: String, fallback: Variant) -> Variant:
+	var v = meta.get(key)
+	return fallback if v == null else v
 
 
 ## A folder with only .tkc charts is a song of its own: its title and artist come from the
@@ -107,22 +112,22 @@ static func _chart_only_entry(dir: String, charts: Array) -> Dictionary:
 			sound = c
 			break
 	var meta := {}
-	var path := Settings.library.path_join(dir)
+	var path := Settings.song_path(dir)
 	if FileAccess.file_exists(path.path_join("meta.json")):
 		var m = JSON.parse_string(FileAccess.get_file_as_string(path.path_join("meta.json")))
 		if m is Dictionary:
 			meta = m
 	return {
-		"id": meta.get("id", -absi(hash(dir))),
-		"dir": dir, "title": meta.get("title", named.get("title", dir)), "sub": str(meta.get("subtitle", named.get("artist", ""))),
-		"cat": meta.get("cat", "Other"), "tja": "", "audio": (dir.path_join(str(sound.get("audio", ""))) if str(sound.get("audio", "")) != "" else ""),
+		"id": _m(meta, "id", -absi(hash(dir))),
+		"dir": dir, "title": _m(meta, "title", named.get("title", dir)), "sub": str(_m(meta, "subtitle", named.get("artist", ""))),
+		"cat": _m(meta, "cat", "Other"), "tja": "", "audio": (dir.path_join(str(sound.get("audio", ""))) if str(sound.get("audio", "")) != "" else ""),
 		"pv": float(sound.get("pv", 0.0)), "courses": {}, "new": true, "tkc": charts,
 	}
 
 
 ## The .tkc charts in one song folder (a library-relative dir), in file-name order.
 static func charts_in(dir: String) -> Array:
-	return charts_at(Settings.library.path_join(dir))
+	return charts_at(Settings.song_path(dir))
 
 
 ## The .tkc charts in one folder (an absolute path), in file-name order: every file whose

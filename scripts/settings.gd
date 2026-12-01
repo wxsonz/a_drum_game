@@ -17,15 +17,20 @@ const DEFAULTS := {
 	"fx_explosion": true, "fx_judge": true, "fx_rings": false, "fx_fly": true,  # hit effects, for any skin: which are drawn
 	"theme": "Night purple", "theme_bg": "120e26", "theme_accent": "ffcf3d",
 	"maker_pins": ["D", "K", "d.k.", "d.dd", "", ""],  # the chart maker's pinned brushes, on its radial (MakerBrush.PIN_AT): ring 1's last two slices, ring 3's last four
+	"song_folders": [],  # where the songs are (G-011), first one first; empty = default_library()
 }
 
+signal song_folders_changed
+
 var values := {}
-## taiko/ (the folder holding taiko_library, taiko_sim, taiko_coach)
+## taiko/ (the folder holding taiko_library, taiko_sim, taiko_coach): optional neighbours now
+## (practice marks, extra skins); the game runs without them.
 var root := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
-## The songs: this repo's own `library/` when it is there -- a symlink to ../taiko_library, so a
-## worktree borrows the same songs -- else the folder beside the repo, as it always was.
-var library := _library_path()
-var catalog_path := root.path_join("taiko_sim/catalog.json")
+## The first song folder (G-011): where the chart maker puts a new song, and where a song whose
+## folder isn't known yet is looked for. The others are in song_folders().
+var library := default_library()
+var _where := {}  ## song folder name -> the song folder holding it (Catalog.listing; the first folder wins)
+var _where_lock := Mutex.new()  ## workers resolve paths while the main thread swaps the map
 ## Rendering is paced separately from the loop: the loop runs up to 1000 times a second so
 ## key presses are timed within ~1 ms, but a frame is drawn and handed to the compositor only
 ## once per screen refresh. Drawing every pass (400+ frames/s on a 240 Hz screen) filled the
@@ -40,9 +45,9 @@ var _last_render := 0.0  ## usec, fractional: a whole-usec period (4166 for 4166
 var args := {}
 
 
-## The songs' folder: `library/` in the repo when the repo has one (a symlink to ../taiko_library,
-## which is how a task's worktree gets the same songs), else ../taiko_library as before.
-static func _library_path() -> String:
+## The song folder used when none is set: `library/` in the repo when the repo has one (a symlink
+## to ../taiko_library, which is how a task's worktree gets the same songs), else ../taiko_library.
+static func default_library() -> String:
 	var own := ProjectSettings.globalize_path("res://").path_join("library").simplify_path()
 	if DirAccess.dir_exists_absolute(own):
 		return own
@@ -71,6 +76,7 @@ func _ready() -> void:
 	for i in a.size():
 		if a[i].begins_with("--"):
 			args[a[i].substr(2)] = a[i + 1] if i + 1 < a.size() and not a[i + 1].begins_with("--") else true
+	library = song_folders()[0]
 	if DisplayServer.get_name() == "Wayland" and not args.has("no-key-thread"):
 		_keys = TaikoKeys.new()
 		if not _keys.start(DisplayServer.window_get_native_handle(DisplayServer.DISPLAY_HANDLE)):
@@ -162,6 +168,91 @@ func keys_text() -> String:
 	for k in get_v("keys"):
 		parts.append(OS.get_keycode_string(int(k)))
 	return " ".join(parts)
+
+
+# ---------- song folders (G-011) ----------
+
+## The folders the songs are in, first one first: --library PATH (this run only), else the ones
+## set in Settings > Songs, else default_library(). Each holds one folder per song.
+func song_folders() -> PackedStringArray:
+	if args.has("library") and args.library is String:
+		return PackedStringArray([_absolute(args.library)])
+	var out := PackedStringArray()
+	for f in get_v("song_folders"):
+		out.append(str(f))
+	if out.is_empty():
+		out.append(default_library())
+	return out
+
+
+## Adds a folder to the list (kept as given, made absolute). The default folder stays first when
+## the list was still the default. false when it is already there or isn't a folder.
+func add_song_folder(path: String) -> bool:
+	path = _absolute(path)
+	if not DirAccess.dir_exists_absolute(path):
+		return false
+	var list := _set_list()
+	if path in list:
+		return false
+	list.append(path)
+	_store_folders(list)
+	return true
+
+
+## Forgets a folder (nothing on disk is touched).
+func remove_song_folder(path: String) -> void:
+	var list := _set_list()
+	list.erase(path)
+	_store_folders(list)
+
+
+## The stored list, or the default folder when nothing was stored yet and it exists.
+func _set_list() -> Array:
+	var list: Array = (get_v("song_folders") as Array).duplicate()
+	if list.is_empty() and DirAccess.dir_exists_absolute(default_library()):
+		list.append(default_library())
+	return list
+
+
+func _store_folders(list: Array) -> void:
+	set_v("song_folders", list)
+	library = song_folders()[0]
+	song_folders_changed.emit()
+
+
+static func _absolute(path: String) -> String:
+	if path.begins_with("~"):
+		path = OS.get_environment("HOME") + path.substr(1)
+	if path.is_relative_path():
+		path = OS.get_environment("PWD").path_join(path)
+	return path.simplify_path()
+
+
+## Where song folders are: name -> the song folder holding it (Catalog.listing).
+func set_song_roots(where: Dictionary) -> void:
+	_where_lock.lock()
+	_where = where
+	_where_lock.unlock()
+
+
+## A song file's full path from its library-relative path (`<song folder>/<file>`), whichever
+## song folder holds it. Safe from workers. An absolute path is returned as it is.
+func song_path(rel: String) -> String:
+	if rel.is_absolute_path():
+		return rel
+	var dir := rel.get_slice("/", 0)
+	_where_lock.lock()
+	var at: String = _where.get(dir, library)
+	_where_lock.unlock()
+	return at.path_join(rel)
+
+
+## The game's own folder: the project when run from source, the executable's folder when
+## exported. Generated files the game keeps for itself (the song catalog) go here.
+func game_dir() -> String:
+	if OS.has_feature("template"):
+		return OS.get_executable_path().get_base_dir()
+	return ProjectSettings.globalize_path("res://").simplify_path()
 
 
 func get_v(k: String):

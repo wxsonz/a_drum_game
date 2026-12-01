@@ -29,7 +29,19 @@ const KNOWN_FILE := "user://known_songs.json"
 var known := {}  ## song folders already announced (or there at the first launch)
 var unknown_dirs := {}  ## folders that turned out not to be songs: not parsed again
 var fresh: Array = []  ## new songs not yet acknowledged, newest last
-var _scan_task := -1
+var _scan_task := -1  ## a batch of songs being built (a group task, Catalog.build)
+var _scan_queue: Array = []  ## song folders waiting to be built
+var _queued := {}  ## folders queued or being built
+var _scan_out: Array = []  ## the batch's results, one slot each
+var _scan_total := 0  ## folders queued since the queue was last empty (for the progress line)
+var _scan_done := 0
+var _scan_timer: Timer
+var _cache_dirty := false  ## songs were built or removed since the catalog was last saved
+var songs_cat: Catalog  ## the game's own song list (G-011): the cache and where each song is
+var _scan_label: Label  ## "Reading songs 340 / 2,477"
+var _empty_panel: Control  ## no songs at all: where to find some
+var folder_dialog: FileDialog
+const SCAN_BATCH := 64  ## songs built per group task: ~1 s on 4 cores, then the list grows
 var _list_task := -1  ## the folder and cover listing (see _watch)
 var _tkc_task := -1  ## the library's own charts, read on a worker (see _build_tkc_scan)
 var _tkc_result := {}
@@ -37,7 +49,6 @@ var _tkc_timer: Timer
 var _saved_tasks: Array = []  ## workers reading a saved chart's folder (see _on_maker_saved)
 var _list_result := {}
 var _last_dirs := PackedStringArray()
-var _scan_result: Array = []
 var _scan_mutex := Mutex.new()
 var notice: Button
 var maker: MakerScreen  ## the chart maker (scripts/maker/maker_screen.gd)
@@ -58,7 +69,12 @@ func _ready() -> void:
 	# the loop rate (default 1000 Hz) is set in Settings.apply_pacing
 	_apply_fullscreen()
 	get_window().title = "Taiko Practice"
-	catalog = JSON.parse_string(FileAccess.get_file_as_string(Settings.catalog_path))
+	NoteLog.song_path = Settings.song_path  # where a report's song is, whichever folder holds it
+	songs_cat = Catalog.new()
+	var opened := songs_cat.open()  # the cached songs still as they are on disk; the rest is built below
+	catalog = opened.songs
+	for d in opened.empty:
+		unknown_dirs[d] = true
 
 	player = Player.new()
 	player.visible = false
@@ -130,7 +146,16 @@ func _ready() -> void:
 	timer.timeout.connect(_watch)
 	add_child(timer)
 	timer.start()
-	_watch()  # songs added since the catalog was built
+	_scan_timer = Timer.new()
+	_scan_timer.wait_time = 0.2
+	_scan_timer.timeout.connect(_poll_scan)
+	add_child(_scan_timer)
+	_build_scan_ui()
+	_last_dirs = songs_cat.dirs
+	_diff_library(songs_cat.dirs, songs_cat.where)  # new and changed songs, built now
+	Settings.song_folders_changed.connect(_on_folders_changed)
+	get_window().files_dropped.connect(_on_files_dropped)
+	_watch()
 	_build_tkc_scan()  # and every folder's own .tkc charts (G-006)
 	_build_settings()
 	stats = Stats.new()
@@ -171,16 +196,6 @@ func _ready() -> void:
 func _watch() -> void:
 	if player.visible:
 		return
-	if _scan_task != -1:  # entries for new songs, being built
-		if not WorkerThreadPool.is_task_completed(_scan_task):
-			return
-		WorkerThreadPool.wait_for_task_completion(_scan_task)  # done; this releases it
-		_scan_task = -1
-		_scan_mutex.lock()
-		var built := _scan_result.duplicate()
-		_scan_result.clear()
-		_scan_mutex.unlock()
-		_take(built)
 	if _list_task != -1:
 		if not WorkerThreadPool.is_task_completed(_list_task):
 			return
@@ -191,40 +206,103 @@ func _watch() -> void:
 		_list_result = {}
 		_scan_mutex.unlock()
 		browser.apply_cover_scan(listing.covers)
-		if listing.dirs != _last_dirs:
+		if listing.dirs != _last_dirs or listing.where != songs_cat.where:
 			_last_dirs = listing.dirs
-			_diff_library(listing.dirs)
+			_diff_library(listing.dirs, listing.where)
+	var folders := Settings.song_folders()
 	_list_task = WorkerThreadPool.add_task(func():
-		var r := {"dirs": DirAccess.get_directories_at(Settings.library), "covers": Browser.scan_covers()}
+		var r := Catalog.listing(folders)
+		r.covers = Browser.scan_covers()
 		_scan_mutex.lock()
 		_list_result = r
 		_scan_mutex.unlock())
 
 
-func _diff_library(dirs: PackedStringArray) -> void:
+## `where`: song folder name -> the song folder holding it (Catalog.listing). A song now found in
+## another folder (one was removed, and another has the same name) is built again from there.
+func _diff_library(dirs: PackedStringArray, where: Dictionary) -> void:
+	var moved := {}
+	for d in where:
+		if songs_cat.where.has(d) and songs_cat.where[d] != where[d]:
+			moved[d] = true
+			unknown_dirs.erase(d)
+			songs_cat.stamps.erase(d)
+	songs_cat.where = where
+	songs_cat.dirs = dirs
+	Settings.set_song_roots(where)
 	var have := {}
 	for s in catalog:
 		have[s.dir] = true
 	var on_disk := {}
 	var todo: Array = []
+	var from_cache: Array = []
 	for d in dirs:
-		on_disk[d] = true
-		if not have.has(d) and not unknown_dirs.has(d):
-			todo.append(d)
+		if not moved.has(d):
+			on_disk[d] = true
+		if (moved.has(d) or not have.has(d)) and not unknown_dirs.has(d) and not _queued.has(d):
+			var c := songs_cat.cached(d)  # a folder added back, or found again: from the cache when it can be
+			if c.is_empty():
+				todo.append(d)
+				_queued[d] = true
+			else:
+				from_cache.append([d, c.entry, c.stamp])
 	var gone := have.keys().filter(func(d): return not on_disk.has(d))
 	if gone.size():
 		catalog = catalog.filter(func(s): return on_disk.has(s.dir))
 		fresh = fresh.filter(func(s): return on_disk.has(s.dir))
 		browser.remove_songs(gone)
 		_update_notice()
+		_cache_dirty = true
+	for d in unknown_dirs.keys():
+		if not where.has(d):
+			unknown_dirs.erase(d)
+			_cache_dirty = true
+	if from_cache.size():
+		_take(from_cache)
 	if todo.size():
-		_scan_task = WorkerThreadPool.add_task(func():
-			var out := []
-			for d in todo:
-				out.append([d, Library.entry_for(d)])
+		if _scan_queue.is_empty() and _scan_task == -1:
+			_scan_total = 0
+			_scan_done = 0
+		_scan_queue.append_array(todo)
+		_scan_total += todo.size()
+		_scan_timer.start()
+	_poll_scan()
+
+
+## The song builds, a batch at a time on every core but one (Catalog.build, ~55 ms a song): each
+## batch's songs join the list as it finishes, so a first start fills the list as it goes. No new
+## batch starts while a song is playing. When the queue is empty the catalog is saved.
+func _poll_scan() -> void:
+	if _scan_task != -1:
+		if not WorkerThreadPool.is_group_task_completed(_scan_task):
+			return
+		WorkerThreadPool.wait_for_group_task_completion(_scan_task)  # done; this releases it
+		_scan_task = -1
+		_scan_mutex.lock()
+		var built := _scan_out.duplicate()
+		_scan_mutex.unlock()
+		_scan_done += built.size()
+		for r in built:
+			if r is Array:
+				_queued.erase(r[0])
+		_take(built.filter(func(r): return r is Array and songs_cat.where.has(r[0])))
+	if not _scan_queue.is_empty() and not player.visible:
+		var batch := _scan_queue.slice(0, SCAN_BATCH)
+		_scan_queue = _scan_queue.slice(SCAN_BATCH)
+		_scan_out.clear()
+		_scan_out.resize(batch.size())
+		_scan_task = WorkerThreadPool.add_group_task(func(i: int):
+			var r := Catalog.build(batch[i])
 			_scan_mutex.lock()
-			_scan_result = out
-			_scan_mutex.unlock())
+			_scan_out[i] = r
+			_scan_mutex.unlock(), batch.size(), maxi(1, OS.get_processor_count() - 1))
+	elif _scan_task == -1:
+		if _scan_queue.is_empty():
+			_scan_timer.stop()
+			if _cache_dirty:
+				songs_cat.save(catalog, unknown_dirs)
+				_cache_dirty = false
+	_update_scan_ui()
 
 
 ## Every song folder's own charts (.tkc, G-006) are read on a worker: 2,475 folders, most with
@@ -270,6 +348,8 @@ func _take_tkc() -> void:
 func _take(built: Array) -> void:
 	var added: Array = []
 	for pair in built:
+		songs_cat.stamps[pair[0]] = pair[2]
+		_cache_dirty = true
 		if pair[1].is_empty():
 			unknown_dirs[pair[0]] = true  # no playable chart (yet): skip it from now on
 			continue
@@ -288,7 +368,7 @@ func _load_known() -> void:
 		for d in JSON.parse_string(FileAccess.get_file_as_string(KNOWN_FILE)):
 			known[d] = true
 		return
-	for d in DirAccess.get_directories_at(Settings.library):  # first launch: nothing is "new"
+	for d in songs_cat.dirs:  # first launch: nothing is "new"
 		known[d] = true
 	_save_known()
 
@@ -413,9 +493,21 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	for t in _saved_tasks:
 		WorkerThreadPool.wait_for_task_completion(t)
-	for t in [_scan_task, _list_task, _tkc_task]:  # quitting mid-scan: let it finish so it can be released
+	for t in [_list_task, _tkc_task]:  # quitting mid-scan: let it finish so it can be released
 		if t != -1:
 			WorkerThreadPool.wait_for_task_completion(t)
+	if _scan_task != -1:
+		WorkerThreadPool.wait_for_group_task_completion(_scan_task)
+		for r in _scan_out:  # kept for the next start (the browser is leaving too)
+			if r is Array:
+				songs_cat.stamps[r[0]] = r[2]
+				_cache_dirty = true
+				if r[1].is_empty():
+					unknown_dirs[r[0]] = true
+				else:
+					catalog.append(r[1])
+	if _cache_dirty:
+		songs_cat.save(catalog, unknown_dirs)  # what was built so far is kept for the next start
 
 
 # ---------- a test play from the maker ----------
@@ -515,6 +607,7 @@ func _build_settings() -> void:
 	settings_page.load_skin.connect(func(dir): _on_skin_picked_dialog(dir))
 	settings_page.stats_changed.connect(func(on): stats.show_stats(on))
 	settings_page.fullscreen_changed.connect(_apply_fullscreen)
+	settings_page.add_song_folder.connect(_pick_song_folder)
 	volume = VolumeOverlay.new()
 	volume.wheel_free = _wheel_free
 	add_child(volume)
@@ -526,6 +619,98 @@ func _build_settings() -> void:
 	skin_dialog.file_selected.connect(_add_skin)
 	skin_dialog.dir_selected.connect(_add_skin)
 	add_child(skin_dialog)
+	folder_dialog = FileDialog.new()
+	folder_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	folder_dialog.use_native_dialog = true
+	folder_dialog.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	folder_dialog.title = "The folder your songs are in (one folder per song)"
+	folder_dialog.dir_selected.connect(_add_song_folder)
+	add_child(folder_dialog)
+
+
+# ---------- song folders (G-011) ----------
+
+func _pick_song_folder() -> void:
+	folder_dialog.popup_centered_ratio(0.7)
+
+
+## A folder dropped on the window is added as a song folder.
+func _on_files_dropped(files: PackedStringArray) -> void:
+	for f in files:
+		if DirAccess.dir_exists_absolute(f):
+			_add_song_folder(f)
+
+
+## The songs already in a folder when it is added aren't announced as new: the whole folder is new.
+func _add_song_folder(path: String) -> void:
+	if not DirAccess.dir_exists_absolute(path):
+		return
+	for d in DirAccess.get_directories_at(path):
+		known[d] = true
+	_save_known()
+	Settings.add_song_folder(path)
+
+
+func _on_folders_changed() -> void:
+	_last_dirs = PackedStringArray()  # the next listing is compared again
+	if _list_task != -1:
+		return  # a listing is running; the next tick takes the new folders
+	var l := Catalog.listing(Settings.song_folders())
+	_last_dirs = l.dirs
+	_diff_library(l.dirs, l.where)
+
+
+func _build_scan_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 49
+	add_child(layer)
+	_scan_label = Label.new()
+	_scan_label.add_theme_font_size_override("font_size", 15)
+	_scan_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(_scan_label)
+	_empty_panel = VBoxContainer.new()
+	_empty_panel.add_theme_constant_override("separation", 14)
+	_empty_panel.alignment = BoxContainer.ALIGNMENT_CENTER
+	var title := Label.new()
+	title.text = "No songs yet"
+	title.add_theme_font_size_override("font_size", 34)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var body := Label.new()
+	body.text = ("Add the folder your songs are in: one folder per song, each holding a .tja chart\n"
+		+ "and its audio (.ogg or .mp3), or .tkc charts. Drop a folder on this window, or:")
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var add := Button.new()
+	add.text = "  ADD SONG FOLDER  "
+	add.focus_mode = Control.FOCUS_NONE
+	add.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	add.pressed.connect(_pick_song_folder)
+	var more := Label.new()
+	more.text = "More folders: Settings (F4) > Songs."
+	more.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for c in [title, body, add, more]:
+		_empty_panel.add_child(c)
+	layer.add_child(_empty_panel)
+	Palette.changed.connect(_update_scan_ui)
+
+
+func _update_scan_ui() -> void:
+	if _scan_label == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var busy := _scan_task != -1 or not _scan_queue.is_empty()
+	_scan_label.visible = busy and not player.visible
+	if busy:
+		_scan_label.text = "Reading songs  %d / %d" % [_scan_done, _scan_total]
+		_scan_label.add_theme_color_override("font_color", Palette.paper)
+		_scan_label.reset_size()
+		_scan_label.position = Vector2(vp.x - _scan_label.size.x - 24, vp.y - _scan_label.size.y - 18)
+	_empty_panel.visible = catalog.is_empty() and not busy and browser != null and browser.visible and not settings_open
+	if _empty_panel.visible:
+		for c in _empty_panel.get_children():
+			if c is Label:
+				c.add_theme_color_override("font_color", Palette.paper)
+		_empty_panel.reset_size()
+		_empty_panel.position = (vp - _empty_panel.size) / 2.0
 
 
 ## the page rises from the bottom over the song list, and sinks back down
@@ -536,6 +721,7 @@ func _toggle_settings() -> void:
 
 func _set_settings(on: bool) -> void:
 	settings_open = on
+	_update_scan_ui()
 	browser.set_process_input(not on)  # the song list's own keys rest; its preview keeps playing
 	if on:
 		browser.search.release_focus()
@@ -574,8 +760,8 @@ func _open_practice(s: Dictionary, course_name: String) -> void:
 	if entry.is_empty() or str(entry.get("tkc_path", "")) != "" or str(entry.get("tja", "")) == "":
 		push_warning("practice: charts made in the maker aren't shown on the practice page yet")
 		return
-	var path := Settings.library.path_join(str(entry.tja))
-	var audio_path := Settings.library.path_join(str(entry.get("audio", ""))) if str(entry.get("audio", "")) != "" else ""
+	var path := Settings.song_path(str(entry.tja))
+	var audio_path := Settings.song_path(str(entry.get("audio", ""))) if str(entry.get("audio", "")) != "" else ""
 	var box: Array = []
 	var task := WorkerThreadPool.add_task(func():
 		box.append(Tja.parse(Tja.read_file(path)))
@@ -624,8 +810,8 @@ func _skin_song() -> void:
 	if entry.is_empty() or str(entry.get("tkc_path", "")) != "" or str(entry.get("tja", "")) == "":
 		skin_page.song_failed("This chart shows in the demo only (a chart made in the maker)")
 		return
-	var path := Settings.library.path_join(str(entry.tja))
-	var audio_path := Settings.library.path_join(str(entry.get("audio", ""))) if str(entry.get("audio", "")) != "" else ""
+	var path := Settings.song_path(str(entry.tja))
+	var audio_path := Settings.song_path(str(entry.get("audio", ""))) if str(entry.get("audio", "")) != "" else ""
 	var box: Array = []
 	var task := WorkerThreadPool.add_task(func():
 		box.append(Tja.parse(Tja.read_file(path)))
@@ -745,6 +931,7 @@ func _show_browser() -> void:
 	calib.visible = false
 	browser.visible = true
 	browser.changed_at = Time.get_ticks_msec() / 1000.0  # restart its preview
+	_update_scan_ui()
 	if browser.pending_focus != "":
 		browser.focus_song(browser.pending_focus)
 		browser.pending_focus = ""
@@ -795,7 +982,7 @@ func _play(entry: Dictionary, course_name: String, opts: Dictionary, stream: Aud
 	player.stretched_stream = null
 	if Settings.get_v("keep_pitch") and not is_equal_approx(sp, 1.0) and str(entry.get("audio", "")) != "" and str(entry.get("tkc_path", "")) == "":
 		_loading = true  # one PLAY at a time while it's made
-		player.stretched_stream = await Stretch.make(Settings.library.path_join(str(entry.audio)), sp)
+		player.stretched_stream = await Stretch.make(Settings.song_path(str(entry.audio)), sp)
 		player.stretched_rate = sp
 		_loading = false
 	var cover = browser.cover_for(entry.dir)
@@ -855,7 +1042,7 @@ func _with_chart(entry: Dictionary, file: String) -> Dictionary:
 ## Whether the chart file `file` of this song carries `id` (its header's id): the key a run
 ## of that chart is saved under, so a renamed file is still found.
 func _chart_has_id(entry: Dictionary, file: String, id: String) -> bool:
-	var path := Settings.library.path_join(str(entry.get("dir", ""))).path_join(file)
+	var path := Settings.song_path(str(entry.get("dir", ""))).path_join(file)
 	return str(Library.read_header(path).get("id", "")) == id
 
 
@@ -866,16 +1053,16 @@ static func _load_song(entry: Dictionary, stream: AudioStream) -> Dictionary:
 	if str(entry.get("tkc_path", "")) != "":
 		# a .tkc chart: its audio is the one its header names, relative to the chart's folder —
 		# never the song's stream (a chart may bring its own audio)
-		var folder := Settings.library.path_join(str(entry.get("dir", "")))
-		var head := Library.read_header(Settings.library.path_join(str(entry.tkc_path)))
+		var folder := Settings.song_path(str(entry.get("dir", "")))
+		var head := Library.read_header(Settings.song_path(str(entry.tkc_path)))
 		var own: AudioStream = null
 		if head.get("ok", false):
 			own = Browser.load_audio(folder.path_join(str(head.get("audio", ""))))
 		return {"chart": {}, "tkc": head, "audio": own}
 	var audio: AudioStream = stream
 	if audio == null and str(entry.get("audio", "")) != "":
-		audio = Browser.load_audio(Settings.library.path_join(entry.audio))
-	return {"chart": Tja.parse(Tja.read_file(Settings.library.path_join(entry.tja))), "audio": audio}
+		audio = Browser.load_audio(Settings.song_path(entry.audio))
+	return {"chart": Tja.parse(Tja.read_file(Settings.song_path(entry.tja))), "audio": audio}
 
 
 ## Whether the player already holds this chart: its song folder and, for a .tkc chart, the file
@@ -885,7 +1072,7 @@ func _is_loaded(entry: Dictionary, course_name: String) -> bool:
 		return false
 	var path := str(entry.get("tkc_path", ""))
 	if path != "" or not player.tkc.is_empty():
-		return path != "" and player.chart_path() == Settings.library.path_join(path)
+		return path != "" and player.chart_path() == Settings.song_path(path)
 	return ("Ura" if player.course.name == "Edit" else player.course.name) == ("Ura" if course_name == "Edit" else course_name)
 
 

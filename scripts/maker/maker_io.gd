@@ -112,7 +112,7 @@ static func export_osz(docs: Array, audio: String, folder: String, base: String)
 ## Every `.tkc` of a song folder, in file-name order, with the chart in hand (its unsaved edits
 ## too) in the place of the file it came from. {ok, docs, warnings, why}
 static func song_docs(dir: String, here: TkcDoc, here_path: String) -> Dictionary:
-	var folder := Settings.library.path_join(dir)
+	var folder := Settings.song_path(dir)
 	var names: Array = []
 	for f in DirAccess.get_files_at(folder):
 		if str(f).get_extension().to_lower() == "tkc":

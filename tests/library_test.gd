@@ -1,10 +1,17 @@
 extends Node
-## Builds entries with Library.entry_for and compares them with taiko_sim/catalog.json.
+## Builds entries with Library.entry_for and compares them with taiko_sim/catalog.json (the web
+## player's; skipped without it): the game's own catalog (G-011) must give the same numbers.
 ## Run: godot --headless --path . res://tests/library_test.tscn
 
 
 func _ready() -> void:
-	var cat: Array = JSON.parse_string(FileAccess.get_file_as_string(Settings.catalog_path))
+	var path := Settings.root.path_join("taiko_sim/catalog.json")  # the web player's catalog, when it is beside the game
+	if not FileAccess.file_exists(path):
+		print("skipped: no %s to compare with" % path)
+		get_tree().quit()
+		return
+	Catalog.new().refresh_listing()  # where each song folder is
+	var cat: Array = JSON.parse_string(FileAccess.get_file_as_string(path))
 	var diffs := 0
 	var checked := 0
 	for s in cat.slice(0, 2500, 25):  # every 25th song

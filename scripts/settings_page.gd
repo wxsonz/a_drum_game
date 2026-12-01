@@ -10,6 +10,7 @@ extends Control
 ##   Sound    volumes, with a test hit (the mouse wheel sets them anywhere, too)
 ##   Look     colour theme, skin, what is drawn while you play
 ##   System   smoothness, fullscreen, the page swipe, the performance overlay
+##   Songs    the folders the songs are in (G-011): add one, forget one
 ##
 ## Practice is its own page now (PRACTICE by PLAY in the song list).
 ## Keys: up/down row, left/right change (Shift = coarse), Enter / Space switch or press, Tab / Shift+Tab
@@ -21,6 +22,7 @@ signal skin_chosen(value: String)
 signal load_skin(dir: bool)
 signal stats_changed(on: bool)
 signal fullscreen_changed
+signal add_song_folder  ## main opens the folder picker
 
 const INDEX_X := 40.0  ## the section index
 const INDEX_W := 200.0
@@ -66,6 +68,7 @@ func _ready() -> void:
 		add_child(p)
 		_tests[color] = p
 	_build()
+	Settings.song_folders_changed.connect(_on_folders_changed)
 
 
 func open(_cover) -> void:
@@ -171,7 +174,37 @@ func _build() -> void:
 				func(): return float(Settings.get_v("swipe_ms")), func(v): Settings.set_v("swipe_ms", int(v)), func(v): return "off" if v == 0 else "%d ms" % v),
 			_toggle("Performance overlay", "Frame rate, 1% low and a frame graph (F3)", "stats", func(on): stats_changed.emit(on)),
 		]},
+		{"name": "Songs", "rows": _song_rows()},
 	]
+
+
+## Settings > Songs: a row per song folder (the first gets new songs from the chart maker), and
+## a button to add one. Built again when the folders change.
+func _song_rows() -> Array:
+	var rows: Array = [_action("Add a folder", "A folder of songs: one folder per song, each with a .tja and its audio, or .tkc charts. Or drop a folder on the window",
+		"ADD FOLDER", func(): add_song_folder.emit())]
+	var folders := Settings.song_folders()
+	for i in folders.size():
+		var f: String = folders[i]
+		var n := DirAccess.get_directories_at(f).size() if DirAccess.dir_exists_absolute(f) else -1
+		var hint := f + ("  (not found)" if n < 0 else "  (%d folders)" % n)
+		if i == 0:
+			hint += "  · new songs from the chart maker go here"
+		if Settings.args.has("library"):
+			rows.append(_note("%s: set by --library for this run" % f))
+		elif folders.size() > 1 or Settings.get_v("song_folders").size() > 0:
+			rows.append(_action(f.get_file() if f.get_file() != "" else f, hint, "REMOVE", func(): Settings.remove_song_folder(f)))
+		else:
+			rows.append(_note("%s%s" % [f, hint.trim_prefix(f)]))
+	rows.append(_note("Removing a folder only takes its songs off the list; nothing is deleted. Your runs are kept by song folder name."))
+	return rows
+
+
+func _on_folders_changed() -> void:
+	_build()
+	var n := _rows().size()
+	row = clampi(row, 0, maxi(0, n - 1))
+	queue_redraw()
 
 
 ## Smoothness from the two rates: Standard (screen rate, loop auto), Smoothest (screen rate, loop

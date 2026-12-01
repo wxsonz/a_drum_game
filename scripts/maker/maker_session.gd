@@ -38,7 +38,7 @@ static func _no(why: String) -> Dictionary:
 
 
 static func song_folder(rel_dir: String) -> String:
-	return Settings.library.path_join(rel_dir)
+	return Settings.song_path(rel_dir)
 
 
 ## An existing chart file of a song folder.
@@ -71,8 +71,8 @@ static func new_for_song(song: Dictionary) -> Dictionary:
 	if rel_dir == "" or rel_audio == "":
 		return _no("this song has no audio file to make a chart for")
 	var tja := str(song.get("tja", ""))
-	var r := TkcNew.for_song(Settings.library.path_join(rel_audio),
-			Settings.library.path_join(tja) if tja != "" else "",
+	var r := TkcNew.for_song(Settings.song_path(rel_audio),
+			Settings.song_path(tja) if tja != "" else "",
 			rel_audio.trim_prefix(rel_dir + "/"))
 	if not r.ok:
 		return _no(r.why)

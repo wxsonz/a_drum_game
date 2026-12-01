@@ -1232,7 +1232,7 @@ func _start_preview(s: Dictionary, at := -1.0) -> void:
 		_fade_to(-40.0, 0.3, func(): preview.stop())  # a song without an audio file: no preview
 		return
 	loading[id] = true
-	var path := Settings.library.path_join(s.audio)
+	var path := Settings.song_path(s.audio)
 	# decode off the main thread: no stall while browsing. Every task must be waited on once
 	# (see _loaded), or Godot frees it twice at exit ("double free or corruption" on quit).
 	_tasks[id] = WorkerThreadPool.add_task(func():
@@ -1485,7 +1485,7 @@ func _grid(s: Dictionary) -> Dictionary:
 	if grids.has(key):
 		return grids[key]
 	if not _gtasks.has(key):
-		var path := Settings.library.path_join(s.tja)
+		var path := Settings.song_path(s.tja)
 		var cs = _course_of(s)
 		var want: String = cs.name if cs else ""
 		_gtasks[key] = WorkerThreadPool.add_task(func():
@@ -1542,7 +1542,7 @@ func _draw_chrome() -> void:
 	_draw_search_box()
 	_draw_filters(level_color(c.lv) if c else grey)
 	UI.text(_ch, "%s %s" % [UI.grouped(shown.size()), "SONG" if shown.size() == 1 else "SONGS"], Vector2(40.0, COUNT_Y), UI.LABEL, grey, UI.CAPS)
-	if shown.is_empty():
+	if shown.is_empty() and not songs.is_empty():  # no songs at all: main shows "No songs yet"
 		UI.text(_ch, "No songs match.", Vector2(LIST_X, LIST_TOP + 60.0), 18, paper)
 		UI.text(_ch, "Backspace clears the filters.", Vector2(LIST_X, LIST_TOP + 86.0), UI.SMALL, grey)
 	_draw_group_chips()

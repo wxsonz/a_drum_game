@@ -1,7 +1,7 @@
 extends Node
 ## The preview must come back to full volume after its end-of-preview fade (it used to stay near silent).
 func _ready() -> void:
-	var cat: Array = JSON.parse_string(FileAccess.get_file_as_string(Settings.catalog_path))
+	var cat: Array = Catalog.new().open().songs  # the game's cached catalog (G-011): run the game once first
 	var b := Browser.new()
 	add_child(b)
 	b.setup(cat.slice(0, 5))

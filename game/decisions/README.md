@@ -16,3 +16,4 @@ rules. One file per decision, `G-NNN-short-name.md`, in the same format as
 | G-008 | A key is judged by when it was pressed: the bridge's key thread (`TaikoKeys`) | accepted |
 | G-009 | A press too late for a note goes to the next one | accepted |
 | G-010 | The drum has its own sound output (`TaikoDrum`) | accepted |
+| G-011 | Songs from any folders (Settings > Songs); the game builds and caches its own catalog | accepted |

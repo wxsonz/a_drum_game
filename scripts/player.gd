@@ -228,7 +228,7 @@ func setup(entry: Dictionary, parsed: Dictionary, course_name: String, audio: Au
 	_course_name = course_name
 	_tja_path = str(entry.get("tja", ""))
 	if _tja_path != "" and not _tja_path.is_absolute_path():
-		_tja_path = Settings.library.path_join(_tja_path)
+		_tja_path = Settings.song_path(_tja_path)
 	chart_key = "Ura" if course.name == "Edit" else str(course.name)
 	_measure_m = {}
 	for m in course.get("measures", []):
@@ -248,7 +248,7 @@ func _setup_tkc(entry: Dictionary, course_name: String) -> void:
 		"offset": -float(tkc.get("offset", 0)) / maxf(1.0, float(tkc.get("rate", 1)))}
 	_tja_path = str(entry.get("tkc_path", ""))
 	if _tja_path != "" and not _tja_path.is_absolute_path():
-		_tja_path = Settings.library.path_join(_tja_path)
+		_tja_path = Settings.song_path(_tja_path)
 	_measure_m = {}
 
 

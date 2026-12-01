@@ -81,9 +81,10 @@ static func rows(t: float) -> Array:
 
 # ---------- import from debug reports ----------
 
-static func _library() -> String:
-	return ProjectSettings.globalize_path("res://").path_join("../taiko_library").simplify_path()
-
+## A song file's path from its library-relative path: main.gd sets Settings.song_path (G-011). This
+## file doesn't name the Settings autoload, so tests run with --script (no autoloads) still compile it.
+static var song_path := func(rel: String) -> String:
+	return ProjectSettings.globalize_path("res://").path_join("../taiko_library").path_join(rel).simplify_path()
 
 ## `history`: the saved runs, to give an imported run the same time as its record. Returns how many came in.
 static func import_reports(history: Array, report_dir := "") -> int:
@@ -144,7 +145,7 @@ static func parse_report(path: String, history: Array) -> Dictionary:
 	var at := song.find(" (")
 	while at >= 0:
 		var cand := song.substr(at + 2, song.length() - at - 3)
-		if DirAccess.dir_exists_absolute(_library().path_join(cand)):
+		if DirAccess.dir_exists_absolute(song_path.call(cand)):
 			dir = cand
 			title = song.left(at)
 			break
@@ -152,9 +153,9 @@ static func parse_report(path: String, history: Array) -> Dictionary:
 	if dir == "":
 		return {}
 	var tja := ""
-	for f in DirAccess.get_files_at(_library().path_join(dir)):
+	for f in DirAccess.get_files_at(song_path.call(dir)):
 		if f.get_extension().to_lower() == "tja":
-			tja = _library().path_join(dir).path_join(f)
+			tja = song_path.call(dir).path_join(f)
 	if tja == "":
 		return {}
 	var cp: PackedStringArray = str(field.get("course", "")).split(" ★")

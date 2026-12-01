@@ -172,7 +172,7 @@ func show_song(entry: Dictionary, parsed: Dictionary, course_name: String, audio
 	_spl.position = Vector2(0.0, VIEW_H / 2.0 - Player.LANE_Y)
 	_svp.add_child(_spl)
 	_spl.set_skin(_view)
-	_spl.preview_chart = FileAccess.get_file_as_bytes(Settings.library.path_join(str(entry.get("tja", ""))))  # a preview opens the core on bytes
+	_spl.preview_chart = FileAccess.get_file_as_bytes(Settings.song_path(str(entry.get("tja", ""))))  # a preview opens the core on bytes
 	_s_args = [entry, parsed, course_name, bar]
 	_song_name = str(entry.get("title", ""))
 	_song_note = ""

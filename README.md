@@ -1,8 +1,18 @@
 # taiko_game
 
 The practice player as a Godot 4 game (replacing the web player in `../taiko_sim`, which
-keeps working until this catches up). Reads the same `../taiko_library` and
-`../taiko_sim/catalog.json`.
+keeps working until this catches up).
+
+## Songs
+Bring your own: any folder that holds one folder per song, each with a `.tja` chart and its
+audio (`.ogg` / `.mp3`), or `.tkc` charts (game/CHART_FORMAT.md). Add it on the "No songs yet"
+screen, in Settings (F4) > Songs (any number of folders), or drop it on the window;
+`./play.sh --library PATH` uses one folder for that run. Without a folder set, the game
+looks in `library/` here, then `../taiko_library`.
+
+The game builds its own song list (G-011) and keeps it in `cache/catalog.json`: the first
+start reads every chart (about 45 s for 2,500 songs, the list fills as it goes), later starts
+only new or changed songs. Your runs are kept by song folder name, so moving a folder keeps them.
 
 ## Run
 ```
@@ -27,8 +37,9 @@ Needs Godot 4.7 (`godot` on PATH). Settings are saved in
 - Run page (after a run, or H in the song list): ← → run, 1-5 measure, Tab scope, W runs shown, P / L filters, G map counts, D diagnose, Space or ` play again, C copy the log row (paste into the chart's `progress.md`), Esc back.
 
 ## New songs (hot reload)
-The game watches `taiko_library/` every 3 s. A new song folder is parsed in the background
-(same numbers as `taiko_sim/tools/catalog.js`; `tests/library_test.tscn` compares them) and
+The game watches the song folders every 3 s. A new song folder is parsed in the background
+(`scripts/catalog.gd`; `tests/catalog_test.tscn`, and `tests/library_test.tscn` against the
+web player's catalog when it is there) and
 added to the browser, with a notice at the top right that stays until clicked; clicking it
 shows the song (clearing filters that hide it). Songs added while the game was closed are
 announced at the next start (`user://known_songs.json` remembers what was announced; the

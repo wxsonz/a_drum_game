@@ -12,6 +12,8 @@ logs/
 tests/out_gd.txt
 tests/out_js.txt
 data/ratings.json
+# the game's song catalog (G-011), built from the song folders
+/cache
 
 # Gathered content (songs live in ../taiko_library, outside this repo).
 # Their docs are copied to docs/covers*.md and docs/sounds_credits.md.
