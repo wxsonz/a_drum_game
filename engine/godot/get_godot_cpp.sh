@@ -11,10 +11,15 @@ cd "$(dirname "$0")"
 
 GODOT=${GODOT:-godot}
 
-# 1. the source, branch master, shallow
+# 1. the source, one pinned commit of master, shallow. master moves with
+# Godot's next release, so a new commit can stop building; move the pin on
+# purpose, after `make bridge && make check` pass with it.
+GODOT_CPP_REV=327ba4aadfd28837d46d7524e8e69283b9af0c62	# 2026-12-01
 if [ ! -d godot-cpp ]; then
-	git clone --depth 1 --branch master \
-		https://github.com/godotengine/godot-cpp godot-cpp
+	git init -q godot-cpp
+	git -C godot-cpp fetch -q --depth 1 \
+		https://github.com/godotengine/godot-cpp "$GODOT_CPP_REV"
+	git -C godot-cpp checkout -q FETCH_HEAD
 fi
 
 # 2. the API of the Godot on this machine (4.7), as godot-cpp's custom API

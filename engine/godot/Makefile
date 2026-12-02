@@ -1,5 +1,5 @@
 # engine/godot/Makefile: the TaikoCore GDExtension (ENGINE-10, ENGINE-12).
-#   make          godot-cpp once, then the bridge into bin/
+#   make          godot-cpp once (pinned in get_godot_cpp.sh), then the bridge into bin/
 #   make clean    remove bin/ (keeps the godot-cpp checkout)
 #
 # There is no scons: cmake builds godot-cpp, g++ builds the bridge, and both
