@@ -20,8 +20,10 @@ jobs:
       - name: toolchain (gcc, cmake, Godot 4, PipeWire and Wayland headers)
         run: >
           pacman -Syu --noconfirm --needed git gcc make cmake python diffutils
-          godot libpipewire wayland
+          pkgconf godot libpipewire wayland
       - uses: actions/checkout@v5
+      # the checkout belongs to another user than the container's root
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: make bridge
       - run: godot --headless --path . --import
       - run: make check
