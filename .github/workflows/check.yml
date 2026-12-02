@@ -1,0 +1,27 @@
+# make check: the core's structure checks and system tests, the replayed
+# game tests, and the old game's tests in headless Godot.
+#
+# A fresh clone first needs the TaikoCore GDExtension (make bridge: fetches
+# and builds godot-cpp) and one import, which registers the class_name
+# scripts (.godot/ is not in git).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container: archlinux:latest
+    steps:
+      - name: toolchain (gcc, cmake, Godot 4, PipeWire and Wayland headers)
+        run: >
+          pacman -Syu --noconfirm --needed git gcc make cmake python diffutils
+          godot libpipewire wayland
+      - uses: actions/checkout@v5
+      - run: make bridge
+      - run: godot --headless --path . --import
+      - run: make check
